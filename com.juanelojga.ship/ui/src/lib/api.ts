@@ -14,6 +14,7 @@ export interface Review {
   base: string;
   current: number;
   pushes?: string[];
+  push_verified?: boolean;
   created: number;
   result: {
     title: string;

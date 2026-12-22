@@ -124,11 +124,14 @@
     follow_up: 'Reviewing pushed fix',
     ci: 'Checking CI',
   };
+  function pushLabel(count: number) {
+    return count === 1 ? 'Fix pushed' : count + ' fixes pushed';
+  }
   function verdict(r: Review) {
     const status = r.result.status;
     const count = r.pushes?.length ?? 0;
     if (!count || status === 'fixed') return states[status][0];
-    const action = count === 1 ? 'Fix pushed' : count + ' fixes pushed';
+    const action = pushLabel(count);
     if (status === 'findings') return action + ' · findings remain';
     if (status === 'ci') return action + ' · CI ' + (r.result.ci?.state ?? 'unknown');
     return action + ' · ' + states[status][0].toLowerCase();
@@ -274,6 +277,9 @@
   >
     <summary>
       <span class="summary">
+        {#if (progress || earlier) && pushes.length && pr.head === r.head}
+          <span class="pana-badge pana-badge--info">{pushLabel(pushes.length)}</span>
+        {/if}
         {#if progress}
           <span class="pana-badge pana-badge--info">{progress}</span>
         {:else if earlier}
@@ -350,8 +356,8 @@
             {/each}
           </div>
         {/if}
-        {#if pushed}
-          {#if pushed.result.verification}
+        {#if pushed || r.push_verified !== undefined}
+          {#if r.push_verified ?? pushed?.result.verification}
             <p>Ship pushed a verified fix in this revision.</p>
           {:else}
             <p>Ship pushed this fix without running tests. Check CI for this revision.</p>

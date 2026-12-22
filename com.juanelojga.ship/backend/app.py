@@ -41,6 +41,10 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE projects ADD COLUMN active_pr INTEGER;
     ALTER TABLE projects ADD COLUMN phase TEXT;
     """,
+    """
+    CREATE INDEX review_pushes ON reviews(project,repository,id)
+    WHERE json_type(result,'$.fix')='text';
+    """,
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -129,13 +133,16 @@ def attach_pushes(conn: Connection, project: board.Data) -> None:
         review["pushes"] = []
         heads[number] = review["head"]
     for row in conn.execute(
-        """SELECT number,head,json_extract(result,'$.fix') AS pushed
+        """SELECT number,head,json_extract(result,'$.fix') AS pushed,
+           json_extract(result,'$.verification') AS verification
            FROM reviews WHERE project=? AND repository=? AND json_type(result,'$.fix')='text'
            ORDER BY id DESC""",
         (project["id"], project["repository"]),
     ):
         number = row["number"]
         if heads.get(number) == row["pushed"]:
+            if not reviews[number]["pushes"]:
+                reviews[number]["push_verified"] = bool(row["verification"])
             reviews[number]["pushes"].append(row["pushed"])
             heads[number] = row["head"]
 

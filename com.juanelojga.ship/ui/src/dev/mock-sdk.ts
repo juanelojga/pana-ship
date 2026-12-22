@@ -144,6 +144,9 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
+            push_verified: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
+              ? false
+              : undefined,
             pushes: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
               ? [r.head]
               : [],

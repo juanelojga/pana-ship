@@ -280,7 +280,9 @@ class Ship(unittest.TestCase):
         # Reviewing the same head again must neither erase nor double count a push.
         repeat = Host(self)
         repeat.pr = second.pr
-        repeat.scan(refresh=True)
+        for _ in range(6):
+            repeat.scan(refresh=True)
+        self.assertFalse(self.call("dashboard")["projects"][0]["reviews"][0]["push_verified"])
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["pushes"], ["e" * 40, "d" * 40]
         )

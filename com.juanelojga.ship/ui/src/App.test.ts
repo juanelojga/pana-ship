@@ -298,7 +298,9 @@ it('does not carry Ready across a change of Board ticket on the same commit', as
   dialog.showModal = () => {
     dialog.open = true;
   };
-  expect(await screen.findByText('Earlier revision')).toBeTruthy();
+  expect((await screen.findByText('Earlier revision')).closest('summary')?.textContent).toContain(
+    'Fix pushed',
+  );
   expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
   await fireEvent.click(await screen.findByRole('button', { name: 'Squash and merge PR #205' }));
   expect(dialog.textContent).toContain('Ship reviewed an earlier revision');
@@ -415,6 +417,7 @@ it('shows two pushes alongside remaining findings and missing CI without loading
   const data = await api.dashboard();
   const row = data.projects[0].reviews[0];
   row.pushes = [row.head, 'b'.repeat(40)];
+  row.push_verified = false;
   row.result.status = 'findings';
   row.result.severity = { medium: 2 };
   row.result.scope = undefined;
@@ -428,6 +431,7 @@ it('shows two pushes alongside remaining findings and missing CI without loading
   expect(summary.textContent).toContain('CI missing');
   expect(history).not.toHaveBeenCalled();
   await fireEvent.click(summary);
+  expect(await screen.findByText(/Ship pushed this fix without running tests/)).toBeTruthy();
   expect((await screen.findByRole('link', { name: 'bbbbbbbb' })).getAttribute('href')).toBe(
     'https://github.com/example/workspace/commit/' + 'b'.repeat(40),
   );
@@ -467,6 +471,7 @@ it('replaces the selected PR verdict with the active phase until the worker fini
   render(App, { api });
   const summary = (await screen.findByText('Review details for #205')).closest('summary')!;
   expect(summary.textContent).toContain('Preparing fix');
+  expect(summary.textContent).toContain('Fix pushed');
   expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
   expect(screen.getByText('Partial review')).toBeTruthy();
   project.phase = 'follow_up';
