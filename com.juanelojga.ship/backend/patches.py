@@ -69,7 +69,12 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 raise Fail("Sensitive path excluded")
             if SECRET.search(patch):
                 raise Fail("Potentially sensitive content excluded")
-            if patch and lines == item.get("changes"):
+            if (
+                patch.startswith("@@ -")
+                and "\0" not in patch
+                and lines > 0
+                and lines == item.get("changes")
+            ):
                 entry = {"patch": patch, "from": previous}
             else:
                 if attempts >= MAX_RECOVERIES:

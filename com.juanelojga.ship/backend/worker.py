@@ -304,7 +304,9 @@ class Scan:
                 )
                 save(self.project, pr, result)
                 return
-            repository = repository_context.collect(self.root, pr, diff)
+            repository = repository_context.collect(
+                self.root, pr, diff, excluded={s["path"] for s in scope["skipped"]}
+            )
             scope.update(
                 indexed=len(repository["paths"]),
                 sources=sorted(repository["files"]),

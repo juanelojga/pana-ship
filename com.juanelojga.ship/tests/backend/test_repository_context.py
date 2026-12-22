@@ -95,6 +95,15 @@ class RepositoryContext(unittest.TestCase):
         self.assertIn("header\nnew", result["files"]["src/main.py"]["head"])
         self.assertTrue(result["limitations"])
 
+    def test_excluded_rename_cannot_return_as_a_related_source(self) -> None:
+        self.tree[HEAD] = {"main.py": "import tests", "tests/test_new.py": "hidden"}
+        with patch("services.github", side_effect=self.github):
+            result = repository_context.collect(
+                ROOT, PR, {"main.py": {"patch": "@@ -1 +1 @@"}}, excluded={"tests/test_new.py"}
+            )
+        self.assertNotIn("tests/test_new.py", self.reads)
+        self.assertNotIn("tests/test_new.py", result["paths"])
+
     def test_unavailable_tree(self) -> None:
         with patch("services.github", side_effect=OSError):
             result = repository_context.collect(ROOT, PR, {"lib.py": {"patch": "x"}})

@@ -298,7 +298,7 @@ class Ship(unittest.TestCase):
         self.setup_project()
         host = Host(self)
         host.files = [
-            {"filename": "x.bin", "changes": 0},
+            {"filename": "x.bin", "changes": 0, "patch": "Binary files differ"},
             {"filename": ".env", "changes": 1, "patch": "+PRIVATE"},
         ]
         host.pr["changed_files"] = 2

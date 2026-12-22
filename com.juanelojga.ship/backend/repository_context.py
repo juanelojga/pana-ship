@@ -146,13 +146,13 @@ def excerpt(text: str, patch: str, revision: str, limits: set[str]) -> str:
     return text[start : start + MAX_EXCERPT]
 
 
-def collect(root: str, pr: Data, diff: Data) -> Data:
+def collect(root: str, pr: Data, diff: Data, *, excluded: set[str] | None = None) -> Data:
     limits: set[str] = set()
     files: Data = {}
     edges: Data = {}
     head, base = pr["head"]["sha"], pr["base"]["sha"]
-    paths = tree(root, head, limits)
-    previous = tree(root, base, limits)
+    paths = tree(root, head, limits) - (excluded or set())
+    previous = tree(root, base, limits) - (excluded or set())
     if len(diff) > MAX_DIFF:
         limits.add("Only the first changed files have surrounding source.")
     for name, change in list(diff.items())[:MAX_DIFF]:
