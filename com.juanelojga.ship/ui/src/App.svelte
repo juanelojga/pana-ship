@@ -836,10 +836,11 @@
           </span>
         {:else}
           For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code,
-          Markdown, TXT, related source and ticket details to Claude. Ship can push one fix with a
-          regression test to the eligible PR branch, even after a partial review. If configured, the
-          GitHub Actions verifier must pass. Otherwise Ship pushes without running tests. Ship
-          reviews the new commit and checks CI before marking it ready.
+          Markdown, TXT, source paths, related code and ticket details to Claude. Ship can push one
+          fix with a regression test to the eligible PR branch, even after a partial review. A
+          configured GitHub Actions verifier receives the proposed files and must pass. Otherwise
+          Ship pushes without running tests. Ship reviews the new commit and checks CI before
+          marking it ready.
         {/if}
       </span>
     </div>

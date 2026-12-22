@@ -227,7 +227,7 @@ class Ship(unittest.TestCase):
 
     def test_invalid_proposals_never_push_without_a_verifier(self) -> None:
         self.setup_project()
-        for invalid in ("overlap", "traversal", "existing", "outside"):
+        for invalid in ("overlap", "traversal", "existing", "outside", "empty", "wrong_language"):
             with self.subTest(invalid=invalid):
                 host = Host(self)
                 host.bug()
@@ -238,7 +238,11 @@ class Ship(unittest.TestCase):
                     "test_path": "tests/test_ship_x.py",
                     "test": "assert x()",
                 }
-                if invalid == "overlap":
+                if invalid == "empty":
+                    proposal["test"] = "# TODO: add coverage"
+                elif invalid == "wrong_language":
+                    proposal["test_path"] = "src/__tests__/ship_example.test.jsx"
+                elif invalid == "overlap":
                     proposal["edits"].append({**edit, "before": "y", "after": "x"})
                 elif invalid == "traversal":
                     proposal["test_path"] = "../tests/test_ship_x.py"
@@ -298,7 +302,7 @@ class Ship(unittest.TestCase):
         with sqlite3.connect(Path(self.folder) / "data.db") as db:
             db.execute(
                 """UPDATE reviews SET result=json_set(
-                   json_remove(result,'$.scope.excluded','$.scope.list_incomplete'),
+                   json_remove(result,'$.scope.includes_text'),
                    '$.draft',json('false'),'$.push_fixes',json('false')) WHERE id=?""",
                 (review,),
             )
@@ -317,7 +321,7 @@ class Ship(unittest.TestCase):
             self.assertTrue(self.call("ci_refreshed", review=review)["ok"])
             connector.assert_not_called()
             self.assertNotIn("/graphql", host.calls)
-            self.assertEqual(self.call("dashboard")["projects"][0]["error"], "")
+            self.assertIn("Review inputs changed", self.call("dashboard")["projects"][0]["error"])
         host.scan()
         self.assertEqual(host.calls.count("/graphql"), 1)
 

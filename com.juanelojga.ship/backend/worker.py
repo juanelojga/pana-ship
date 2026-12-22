@@ -14,7 +14,7 @@ import patches
 import repository_context
 from app import BASE, PAGE, trick
 from board import Data, Tickets, ticket_key
-from fixes import FIX_TASK, additions, commit_input, editable
+from fixes import FIX_TASK, additions, commit_input, editable, is_test
 from pana_trick import Fail
 from services import connector, github
 
@@ -191,7 +191,7 @@ def fingerprint(card: Data) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
 
 
-def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
+def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
     with trick.db() as db:
         row = db.execute(
             """SELECT id,head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
@@ -207,7 +207,7 @@ def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
         and old.get("ticket") == key
         and old.get("ci")
         and old.get("scope")
-        and (ci_only or ("excluded" in old["scope"] and old["scope"].get("includes_text")))
+        and old["scope"].get("includes_text")
         and old.get("complete")
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
@@ -324,11 +324,7 @@ class Scan:
         }
         if not originals:
             raise Fail("No editable source files for these findings. No fix pushed.")
-        tests = {
-            p: change
-            for p, change in diff.items()
-            if ".test." in p or ".spec." in p or p.split("/")[-1].startswith("test_")
-        }
+        tests = {p: change for p, change in diff.items() if is_test(p)}
         files = self.propose(
             {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests}
         )
@@ -449,7 +445,7 @@ class Scan:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
-        if not refresh and cached(self.project, pr, self.tickets, ci_only=ci_only):
+        if not refresh and cached(self.project, pr, self.tickets):
             return
         if ci_only:
             raise Fail("Review inputs changed. Review this PR again before checking CI.")

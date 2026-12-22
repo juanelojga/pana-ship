@@ -31,6 +31,13 @@ MUTATION = """mutation ShipFix($input:CreateCommitOnBranchInput!) {
 }"""
 
 
+WEB = (".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte")
+
+
+def is_test(path: str) -> bool:
+    return bool(re.search(r"(^|/)((tests?|__tests__)/|test_)|\.(test|spec)\.", path))
+
+
 def editable(path: str) -> bool:
     return (
         bool(
@@ -39,13 +46,18 @@ def editable(path: str) -> bool:
                 path,
             )
         )
-        and not re.search(r"(^|/)(test|tests|__tests__|scripts|vendor|gui|node_modules)/", path)
+        and not is_test(path)
+        and not re.search(r"(^|/)(scripts|vendor|gui|node_modules)/", path)
         and not sensitive(path)
-        and not re.search(r"(^|/)(test_|conftest\.|setup\.|pana_trick\.)|\.(test|spec)\.", path)
+        and not re.search(r"(^|/)(conftest\.|setup\.|pana_trick\.)", path)
     )
 
 
 def test_location(path: str, sources: set[str]) -> bool:
+    suffix = PurePosixPath(path).suffix
+    matching = {p for p in sources if p.endswith(WEB if suffix in WEB else suffix)}
+    if not matching:
+        return False
     if re.fullmatch(
         r"tests/test_ship_[a-zA-Z0-9_]+\.(py|jsx?|tsx?|go|rs|java|rb|php|cs|kt|swift)", path
     ):
@@ -56,7 +68,7 @@ def test_location(path: str, sources: set[str]) -> bool:
             + r"/ship_[a-zA-Z0-9_]+\.test\.(jsx?|tsx?)",
             path,
         )
-        for source in sources
+        for source in matching
     )
 
 
@@ -107,8 +119,13 @@ def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]
         raise Fail(
             "Use tests/test_ship_<name>.<ext> or an adjacent __tests__/ship_<name>.test.jsx."
         )
-    if not isinstance(test, str) or not test.strip():
+    if not isinstance(test, str) or not any(
+        line.strip() and not line.lstrip().startswith(("#", "//", "/*", "*"))
+        for line in test.splitlines()
+    ):
         raise Fail("Include a complete regression test.")
+    if test_path.endswith(WEB) and not re.search(r"\b(?:it|test)\s*\(", test):
+        raise Fail("Provide a runnable regression test using it() or test().")
     files = {test_path: test, **sources}
     if any("\0" in content or SECRET.search(content) for content in files.values()):
         raise Fail("Binary or potentially sensitive content is excluded.")
