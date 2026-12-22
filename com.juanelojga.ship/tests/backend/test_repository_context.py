@@ -44,7 +44,7 @@ class RepositoryContext(unittest.TestCase):
         self.tree[BASE] = {"old.py": "# before\nold"}
         self.tree[HEAD] = {"new name.py": "# after\nnew", "docs/usage.md": "intro"}
         result = self.collect("new name.py", "old.py")
-        self.assertIn("docs/usage.md", result["paths"])
+        self.assertNotIn("docs/usage.md", result["paths"])
         self.assertEqual(
             result["files"]["new name.py"], {"base": "# before\nold", "head": "# after\nnew"}
         )
@@ -63,6 +63,20 @@ class RepositoryContext(unittest.TestCase):
             self.assertEqual(result["dependencies"][name], ["src/lib.py"])
         self.assertEqual(result["files"]["src/rules.py"]["head"], "default = 42")
         self.assertNotIn("src/unrelated.py", result["files"])
+
+    def test_imports_and_manifests_cannot_add_excluded_files_to_context(self) -> None:
+        self.tree[HEAD] = {
+            "app.ts": 'import logo from "./logo.svg"; import data from "./data.json"',
+            "logo.svg": "image",
+            "data.json": "{}",
+            "package.json": "{}",
+            "requirements.txt": "pkg",
+            "test.config.js": "config",
+        }
+        result = self.collect("app.ts")
+        self.assertEqual(result["paths"], ["app.ts"])
+        self.assertEqual(result["dependencies"]["app.ts"], [])
+        self.assertEqual(self.reads, ["app.ts"])
 
     def test_typescript_reexports_and_index_imports(self) -> None:
         self.tree[HEAD] = {

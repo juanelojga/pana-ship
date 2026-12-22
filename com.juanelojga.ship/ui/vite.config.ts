@@ -12,7 +12,6 @@ export default defineConfig({
     panaTrick({
       components: [
         'alertdialog',
-        'checkbox',
         'badge',
         'selector',
         'textinput',

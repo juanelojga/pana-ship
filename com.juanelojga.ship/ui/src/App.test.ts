@@ -1,4 +1,4 @@
-import { cleanup, render, screen, fireEvent } from '@testing-library/svelte';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { afterEach, it, expect, vi } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
@@ -10,6 +10,12 @@ afterEach(() => {
 });
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
+
+async function openInvoiceReview() {
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  await fireEvent.click(screen.getByText('Review details for #208'));
+}
+
 it('shows Board setup before scanning', async () => {
   const api = setup();
   api.dashboard = async () => ({ ok: true, projects: [] });
@@ -21,26 +27,37 @@ it('reviews only on request and displays evidence as text', async () => {
   const history = vi.spyOn(api, 'reviewHistory');
   const start = vi.spyOn(api, 'prReviewStarted');
   render(App, { api });
-  const button = await screen.findByRole('button', { name: 'List open PRs' });
-  expect(start).not.toHaveBeenCalled();
-  expect(history).not.toHaveBeenCalled();
-  await fireEvent.click(screen.getByText('Keep invoice totals in sync'));
-  expect(await screen.findAllByText('src/invoices.py')).toHaveLength(2);
-  expect(history).toHaveBeenCalledTimes(1);
-  await fireEvent.click(button);
   const row = await screen.findByRole('button', { name: 'Review PR #211' });
   expect(start).not.toHaveBeenCalled();
+  expect(history).not.toHaveBeenCalled();
+  expect(screen.getAllByText('Keep invoice totals in sync')).toHaveLength(1);
+  await fireEvent.click(screen.getByText('Partial review'));
+  expect(await screen.findAllByText('src/invoices.py')).toHaveLength(2);
+  expect(history).toHaveBeenCalledTimes(1);
+
+  expect(start).not.toHaveBeenCalled();
   expect(screen.queryByText('Re-review all')).toBeNull();
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
   await fireEvent.click(row);
+  expect(start).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Review and fix' })).toBeTruthy();
+  expect(dialog.textContent).toContain('#211');
+  expect(dialog.textContent).toContain('example/workspace');
+  dialog.open = false;
+  dialog.returnValue = 'confirm';
+  await fireEvent(dialog, new Event('close'));
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
     project: 'demo',
     repository: 'example/workspace',
     number: 211,
     refresh: false,
-    fix_repository: '',
+    fix_repository: 'example/workspace',
   });
-  expect(await screen.findByText('Saved reviews · 4')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Review again PR #211' })).toBeTruthy();
 });
 it('offers a retry for failed reads', async () => {
   const api = setup();
@@ -49,30 +66,25 @@ it('offers a retry for failed reads', async () => {
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
-it('saves verified fixes per repository without asking for branch names', async () => {
+it('saves just the repository mapping and reloads the PR list', async () => {
   const api = setup();
+  const list = vi.spyOn(api, 'openPulls');
+  const save = vi.spyOn(api, 'projectSaved');
   render(App, { api });
-  await fireEvent.click(await screen.findByText('Repository settings · Review only'));
-  expect(screen.queryByLabelText('Trusted branches')).toBeNull();
-  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Push verified fixes/ });
-  expect(checkbox.checked).toBe(false);
-  await fireEvent.click(checkbox);
-  await fireEvent.click(screen.getByText('Save settings'));
-  await fireEvent.click(await screen.findByText('Repository settings · Verified fixes enabled'));
-  const saved = screen.getByRole<HTMLInputElement>('checkbox', { name: /Push verified fixes/ });
-  expect(saved.checked).toBe(true);
+  await fireEvent.click(await screen.findByText('Repository settings'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(list).toHaveBeenCalledExactlyOnceWith({ project: 'demo', page: '1' });
   await fireEvent.input(screen.getByLabelText('GitHub repository'), {
     target: { value: 'other/app' },
   });
-  expect(saved.disabled).toBe(true);
-  expect(saved.checked).toBe(false);
   await fireEvent.click(screen.getByText('Save settings'));
-  expect(await screen.findByText('Repository settings · Review only')).toBeTruthy();
+  expect(await screen.findByText('APP · other/app')).toBeTruthy();
+  expect(save).toHaveBeenCalledExactlyOnceWith({ project: 'demo', repository: 'other/app' });
+  expect(list).toHaveBeenCalledTimes(2);
 });
 
 it('confirms the repository before a single review can push fixes', async () => {
   const api = setup();
-  await api.projectSaved({ project: 'demo', repository: 'example/workspace', push_fixes: true });
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
   render(App, { api });
   // jsdom omits the native dialog methods.
@@ -80,7 +92,6 @@ it('confirms the repository before a single review can push fixes', async () => 
   modal.showModal = () => {
     modal.open = true;
   };
-  await fireEvent.click(await screen.findByRole('button', { name: 'List open PRs' }));
   const review = await screen.findByRole('button', { name: 'Review again PR #208' });
   await fireEvent.click(review);
   expect(start).not.toHaveBeenCalled();
@@ -111,13 +122,10 @@ it('can list PRs during another project’s review without allowing a second rev
   data.projects[1].repository = 'example/docs';
   api.dashboard = async () => data;
   render(App, { api });
-  const list = await screen.findByRole<HTMLButtonElement>('button', { name: 'List open PRs' });
-  expect(list.disabled).toBe(false);
-  await fireEvent.click(list);
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
   ).toBe(true);
-  await fireEvent.click(screen.getByText('Repository settings · Review only'));
+  await fireEvent.click(screen.getByText('Repository settings'));
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
     false,
   );
@@ -128,12 +136,14 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   const start = vi.spyOn(api, 'prReviewStarted');
   const list = vi.spyOn(api, 'openPulls');
   render(App, { api });
-  await fireEvent.click(await screen.findByText('List open PRs'));
   await screen.findByRole('button', { name: 'Review PR #211' });
+  await openInvoiceReview();
+  await screen.findByText('Manual review needed');
   list.mockRejectedValueOnce(new Error('Request failed: 500'));
   await fireEvent.click(screen.getByText('Refresh PRs'));
   expect((await screen.findByRole('alert')).textContent).toContain('Could not load open PRs');
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
   expect(start).not.toHaveBeenCalled();
 });
 
@@ -146,7 +156,6 @@ it('confirms a single squash merge, supports cancel, and preserves saved reviews
   dialog.showModal = () => {
     dialog.open = true;
   };
-  await fireEvent.click(await screen.findByText('List open PRs'));
   const button = await screen.findByRole('button', { name: 'Squash and merge PR #205' });
   await fireEvent.click(button);
   expect(dialog.textContent).toContain('example/workspace');
@@ -172,7 +181,10 @@ it('confirms a single squash merge, supports cancel, and preserves saved reviews
   });
   expect(await screen.findByText(/Squash merged PR #205/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Squash and merge PR #205' })).toBeNull();
-  expect(screen.getByText('Saved reviews · 3')).toBeTruthy();
+  expect(screen.queryByText(/^Saved reviews/)).toBeNull();
+  expect(screen.queryByText('Restore saved filters')).toBeNull();
+  expect(screen.getByRole('heading', { level: 1, name: 'Open PRs · 3' })).toBeTruthy();
+  expect((await api.reviewHistory({ review: '3' })).reviews[0].number).toBe(205);
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
   expect(review).not.toHaveBeenCalled();
 });
@@ -185,7 +197,6 @@ it('allows manual merge of a blocked PR and leaves it open if GitHub declines', 
   dialog.showModal = () => {
     dialog.open = true;
   };
-  await fireEvent.click(await screen.findByText('List open PRs'));
   const button = await screen.findByRole('button', { name: 'Squash and merge PR #199' });
   await fireEvent.click(button);
   expect(dialog.textContent).toContain('Blocked');
@@ -203,15 +214,44 @@ it('allows manual merge of a blocked PR and leaves it open if GitHub declines', 
 
 it('shows the covered files, missing patches and dependency evidence', async () => {
   render(App, { api: setup() });
-  await fireEvent.click(await screen.findByText('Keep invoice totals in sync'));
-  expect(await screen.findByText('Reviewed 2 of 3 changed files')).toBeTruthy();
-  expect(screen.getByText('public/logo.png')).toBeTruthy();
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  expect(screen.getByText('2 of 3 code files reviewed · 1 needs manual review')).toBeTruthy();
+  expect(screen.getByText('1 high')).toBeTruthy();
+  expect(screen.getByText('Binary or oversized file (1)')).toBeTruthy();
+  await fireEvent.click(screen.getByText('Partial review'));
+  expect(await screen.findByText('Reviewed 2 of 3 code files')).toBeTruthy();
+  expect(screen.getByText('src/rates.py')).toBeTruthy();
+  expect(screen.getByText('2 non-code files excluded')).toBeTruthy();
   expect(screen.getByText(/Possible imports.*src\/totals.py/)).toBeTruthy();
+});
+
+it('shows a no-code result without implying a review ran', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const review = data.projects[0].reviews[0];
+  const { title, branch, ticket, draft } = review.result;
+  review.result = {
+    title,
+    branch,
+    ticket,
+    draft,
+    model: '',
+    status: 'no_code',
+    scope: { total: 0, reviewed: 0, excluded: 1, incomplete: false },
+    reason: 'No source files changed. Ship skipped Claude and made no fixes.',
+  };
+  api.dashboard = async () => data;
+  api.reviewHistory = async () => ({ ok: true, reviews: [review] });
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('No code changes'));
+  expect(await screen.findByText(/Ship skipped Claude/)).toBeTruthy();
+  expect(screen.getByText('1 non-code file excluded')).toBeTruthy();
+  expect(screen.queryByText(/Reviewed 0 of 0|Manual review needed/)).toBeNull();
 });
 
 it('distinguishes reviewed risks, severity and observed CI from missing checks', async () => {
   render(App, { api: setup() });
-  await fireEvent.click(await screen.findByText('Keep invoice totals in sync'));
+  await openInvoiceReview();
   await screen.findByText('GitHub checks');
   for (const label of [
     'Security practices',
@@ -231,7 +271,8 @@ it('refreshes only GitHub checks without starting a review', async () => {
   const refresh = vi.spyOn(api, 'ciRefreshed');
   const start = vi.spyOn(api, 'prReviewStarted');
   render(App, { api });
-  await fireEvent.click(await screen.findByText('Restore saved filters'));
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  await fireEvent.click(screen.getByText('Ready for review'));
   await fireEvent.click(await screen.findByRole('button', { name: 'Recheck CI' }));
   expect(refresh).toHaveBeenCalledExactlyOnceWith({ review: 3 });
   expect(await screen.findByText(/CI checked ·/)).toBeTruthy();
@@ -255,8 +296,74 @@ it('does not carry Ready across a change of Board ticket on the same commit', as
   dialog.showModal = () => {
     dialog.open = true;
   };
-  await fireEvent.click(await screen.findByText('List open PRs'));
-  expect(await screen.findByText(/Last review · Earlier revision/)).toBeTruthy();
+  expect(await screen.findByText('Earlier revision')).toBeTruthy();
+  expect(screen.queryByText('Ready for review')).toBeNull();
   await fireEvent.click(await screen.findByRole('button', { name: 'Squash and merge PR #205' }));
   expect(dialog.textContent).toContain('Ship reviewed an earlier revision');
+});
+
+it('groups skipped files by reason without hiding gaps in the GitHub list', async () => {
+  const api = setup();
+  const history = await api.reviewHistory({ review: '4' });
+  history.reviews[0].result.scope = {
+    reviewed: 50,
+    total: 79,
+    incomplete: true,
+    skipped: [
+      { path: 'first.png', reason: 'Binary or oversized file' },
+      { path: 'second.png', reason: 'Binary or oversized file' },
+      { path: 'test.py', reason: 'Missing patch and recovery limit reached' },
+    ],
+  };
+  api.reviewHistory = async () => history;
+  render(App, { api });
+  await openInvoiceReview();
+  expect(await screen.findByText(/cannot mark this PR ready or push fixes/i)).toBeTruthy();
+  expect(screen.getByText('Reviewed 50 of 79 changed files')).toBeTruthy();
+  expect(screen.getByText('GitHub returned an incomplete file list.')).toBeTruthy();
+  const group = screen.getByText('2 PNG files · Binary or oversized file');
+  expect(group.closest('details')?.open).toBe(false);
+  await fireEvent.click(group);
+  expect(group.closest('details')?.textContent).toContain('first.png');
+  expect(group.closest('details')?.textContent).toContain('second.png');
+  expect(screen.getByText(/Missing patch and recovery limit reached/)).toBeTruthy();
+  expect(screen.getByText(/Removing the final item/)).toBeTruthy();
+});
+
+it('shows only confirmed open PRs after retrying an initial listing failure', async () => {
+  const api = setup();
+  const list = vi.spyOn(api, 'openPulls').mockRejectedValueOnce(new Error('offline'));
+  render(App, { api });
+  expect((await screen.findByRole('alert')).textContent).toContain('Refresh PRs');
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(list).toHaveBeenCalledTimes(1);
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
+  await openInvoiceReview();
+  expect(await screen.findByText('Manual review needed')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getAllByText('Keep invoice totals in sync')).toHaveLength(1);
+});
+
+it('keeps pagination manual and refreshes the selected page', async () => {
+  const api = setup();
+  const first = await api.openPulls({ project: 'demo', page: '1' });
+  const list = vi.spyOn(api, 'openPulls').mockResolvedValueOnce({ ...first, more: true });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('No more open PRs')).toBeTruthy();
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByText(/^Saved reviews/)).toBeNull();
+  await fireEvent.click(screen.getByText('Refresh PRs'));
+  expect(list).toHaveBeenNthCalledWith(3, { project: 'demo', page: '2' });
+  const previous = screen.getByRole<HTMLButtonElement>('button', { name: 'Previous' });
+  await waitFor(() => expect(previous.disabled).toBe(false));
+  await fireEvent.click(previous);
+  expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+});
+
+it('links a partial review directly to the changed files for manual inspection', async () => {
+  render(App, { api: setup() });
+  await openInvoiceReview();
+  const link = await screen.findByRole('link', { name: 'View changed files on GitHub' });
+  expect(link.getAttribute('href')).toBe('https://github.com/example/workspace/pull/208/files');
 });

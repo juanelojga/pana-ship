@@ -20,12 +20,15 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'ci';
+    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'no_code' | 'ci';
     scope?: {
       reviewed: number;
       total: number;
       incomplete: boolean;
+      list_incomplete?: boolean;
+      excluded?: number;
       indexed?: number;
+      skip_reasons?: Record<string, number>;
       skipped?: { path: string; reason: string }[];
       recovered?: string[];
       sources?: string[];
@@ -55,7 +58,6 @@ export interface Project {
   id: string;
   prefix: string;
   repository: string;
-  push_fixes: boolean;
   run: string;
   scanned: number;
   error: string;
@@ -88,7 +90,7 @@ export function createApi(trick: TrickSdk) {
   return {
     trickId: trick.id,
     projectsSynced: () => call(trick.sendEvent<Result & { count: number }>('projects_synced')),
-    projectSaved: (input: { project: string; repository: string; push_fixes: boolean }) =>
+    projectSaved: (input: { project: string; repository: string }) =>
       call(trick.sendEvent<Result>('project_saved', input)),
     dashboard: () => call(trick.query<DashboardReply>('dashboard')),
     reviewHistory: (input: { review: string }) =>

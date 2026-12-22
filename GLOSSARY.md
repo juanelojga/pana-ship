@@ -66,16 +66,13 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
 **Review**:
-Ship's assessment of one revision of a pull request the owner selected against repository standards and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when a **Verified fix** triggers another review of that same pull request.
+Ship's assessment of the source code changes in one selected pull request revision against code conventions and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when a **Verified fix** triggers another review of that same pull request.
 
 **Verified fix**:
-A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward.
-
-**Review only**:
-Ship's default mode for a repository. A **Review** reports findings without pushing a **Verified fix** to the pull request's source branch.
+A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward. Confirming a **Review** authorizes Ship to push one such fix to the selected pull request’s eligible source branch and review the new revision.
 
 **Squash and merge**:
 The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.
 
 **Partial review**:
-A **Review** that leaves at least one changed file unassessed. Ship names the gaps so the owner can inspect them before deciding whether to merge.
+A **Review** with an incomplete GitHub file list or at least one unassessed code change. Excluded non-code files do not make a review partial. Ship identifies files that need manual inspection and explains why they were skipped. A partial review cannot mark a pull request ready or trigger a **Verified fix**.

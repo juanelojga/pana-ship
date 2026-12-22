@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from sqlite3 import Row
 
@@ -35,6 +36,7 @@ CREATE TABLE queue(
 ALTER TABLE projects DROP COLUMN trusted;
 ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
 """,
+    "ALTER TABLE projects DROP COLUMN push_fixes;",
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -79,16 +81,14 @@ def project_saved() -> Result:
     owner()
     project = trick.payload("project")
     repo = trick.payload("repository").strip()
-    push_fixes = trick.payload("push_fixes", bool)
     if not board.valid_repo(repo):
         raise Fail("Enter a GitHub repository as owner/name.")
     with trick.db() as conn:
         if not conn.execute(
             """UPDATE projects SET repository=?,
-          push_fixes=CASE WHEN repository='' OR repository=? THEN ? ELSE 0 END,
           scanned=CASE WHEN repository=? THEN scanned ELSE 0 END,error='',run=''
           WHERE id=? AND active=1 AND (run='' OR updated<=?)""",
-            (repo, repo, push_fixes, repo, project, time.time() - LEASE),
+            (repo, repo, project, time.time() - LEASE),
         ).rowcount:
             raise Fail("Select an available project and wait for any review to finish.")
     return None
@@ -106,6 +106,15 @@ def saved_review(row: Row) -> board.Data:
     return {**dict(row), "result": result}
 
 
+def dashboard_review(row: Row) -> board.Data:
+    review = saved_review(row)
+    scope = review["result"].get("scope")
+    if scope:
+        # Keep paths in review_history. Only the counts travel on every dashboard poll.
+        scope["skip_reasons"] = dict(Counter(item["reason"] for item in scope.pop("skipped", [])))
+    return review
+
+
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -113,12 +122,11 @@ def dashboard() -> Result:
         projects = []
         for row in conn.execute("SELECT * FROM projects WHERE active=1 ORDER BY prefix"):
             project = dict(row)
-            project["push_fixes"] = bool(row["push_fixes"])
             if project["run"] and project["updated"] <= time.time() - LEASE:
                 project.update(run="", error="Review interrupted. Start again to resume.")
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
-                json_remove(r.result,'$.standards','$.requirements','$.scope.skipped','$.scope.sources',
+                json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
@@ -126,7 +134,7 @@ def dashboard() -> Result:
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
-            project["reviews"] = [saved_review(r) for r in rows]
+            project["reviews"] = [dashboard_review(r) for r in rows]
             projects.append(project)
     return {"projects": projects}
 
@@ -197,17 +205,15 @@ def pr_review_started() -> Result:
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
-        settings = conn.execute(
+        if not conn.execute(
             """UPDATE projects SET run=?,updated=?,error=''
           WHERE id=? AND active=1 AND repository=? AND repository!=''
-          AND NOT EXISTS (SELECT 1 FROM projects WHERE run!='' AND updated>?)
-          RETURNING repository,push_fixes""",
+          AND NOT EXISTS (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
             (run, now, project, repository, now - LEASE),
-        ).fetchone()
-        if not settings:
+        ).rowcount:
             raise Fail("Choose a connected project with no review running.")
-        if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
-            raise Fail("Repository settings changed. Refresh and confirm the review again.")
+        if fix_repository != repository:
+            raise Fail("Confirm the review and verified fix for this repository.")
     return launch(run, number, str(int(refresh)))
 
 

@@ -1,4 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
+import { skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
@@ -54,11 +55,12 @@ function seed(): Db {
   invoice.result.scope = {
     total: 3,
     reviewed: 2,
+    excluded: 2,
     incomplete: true,
     indexed: 84,
     sources: ['src/invoices.py', 'src/totals.py', 'tests/test_invoice.py'],
     dependencies: { 'src/invoices.py': ['src/totals.py'] },
-    skipped: [{ path: 'public/logo.png', reason: 'Binary or oversized file' }],
+    skipped: [{ path: 'src/rates.py', reason: 'Binary or oversized file' }],
     recovered: ['tests/test_invoice.py'],
     limitations: ['Only a sample of potential callers and tests was searched.'],
   };
@@ -86,7 +88,6 @@ function seed(): Db {
         id: 'demo',
         prefix: 'APP',
         repository: 'example/workspace',
-        push_fixes: false,
         run: '',
         scanned: now() - 300,
         error: '',
@@ -101,7 +102,6 @@ function seed(): Db {
         id: 'docs',
         prefix: 'DOC',
         repository: '',
-        push_fixes: false,
         run: '',
         scanned: 0,
         error: '',
@@ -155,6 +155,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
               ci: r.result.ci && { ...r.result.ci, checks: undefined },
               scope: r.result.scope && {
                 ...r.result.scope,
+                skip_reasons: Object.fromEntries(
+                  skippedGroups(r.result.scope.skipped).map(({ reason, paths }) => [
+                    reason,
+                    paths.length,
+                  ]),
+                ),
                 skipped: undefined,
                 sources: undefined,
                 dependencies: undefined,
@@ -202,9 +208,6 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
-      if (!('push_fixes' in input)) return { ok: false, error: 'Missing push_fixes.' };
-      if (typeof input.push_fixes !== 'boolean')
-        return { ok: false, error: 'push_fixes must be true or false.' };
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
       const p = db.projects.find((p) => p.id === input.project);
@@ -217,8 +220,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         p.reviews = [];
         p.scanned = 0;
       }
-      const push_fixes = (!p.repository || p.repository === repository) && input.push_fixes;
-      Object.assign(p, { repository, push_fixes, error: '' });
+      Object.assign(p, { repository, error: '' });
       return { ok: true };
     },
     pr_review_started: (db, { project, repository, number, refresh, fix_repository }) => {
@@ -239,10 +241,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
       if (typeof fix_repository !== 'string')
         return { ok: false, error: 'fix_repository must be text.' };
-      if (fix_repository !== (p.push_fixes ? p.repository : ''))
+      if (fix_repository !== p.repository)
         return {
           ok: false,
-          error: 'Repository settings changed. Refresh and confirm the review again.',
+          error: 'Confirm the review and verified fix for this repository.',
         };
       const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);

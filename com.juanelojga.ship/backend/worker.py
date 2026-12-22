@@ -27,7 +27,8 @@ or claim tests ran. Return only JSON. Report actionable defects introduced by th
 Each finding must identify a changed path, a triggering input, observed consequence and
 a falsifiable regression check. Separate uncertain concerns as notes in the summary.
 Do not turn style preferences into bugs. A diff may contain full before/after text
-instead of a patch. Use only the supplied changes. Mention any context limits."""
+instead of a patch. Assess only the supplied code changes. Non-code files are outside
+the review. Mention any context limits."""
 REPORT = """Each report must be {"summary":"short coverage and any uncertainty","findings":[
 {"path":"exact changed filename","severity":"high","evidence":"location, cause and impact",
 "test":"regression check"}]}. Severity must be critical (data loss or outage), high (major
@@ -36,7 +37,7 @@ Do not duplicate findings across sections. Do not claim runtime evidence from so
 SECTIONS = ("standards", "security", "performance", "coverage", "ux")
 TECHNICAL = (
     """Return one JSON object with five required report keys:
-standards: correctness, regressions, error handling and documented rules. Trace callers,
+standards: correctness, regressions, error handling and observed code conventions. Trace callers,
 imports, tests and API contracts. Treat inferred dependencies as hints.
 security: check adherence to documented defensive practices, approved libraries, access
 control conventions, data handling and logging requirements. Never reproduce private data.
@@ -205,10 +206,10 @@ def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
         and old.get("ticket") == key
         and old.get("ci")
         and old.get("scope")
+        and (ci_only or "excluded" in old["scope"])
         and old.get("complete")
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
-        and (ci_only or old.get("push_fixes", False) == bool(project["push_fixes"]))
     ):
         return False
     if old.get("fingerprint") != fingerprint(tickets.get(key)):
@@ -237,22 +238,11 @@ class Scan:
         self.root = "/repos/" + project["repository"]
         self.tickets = Tickets(project["id"])
         self.model = ""
-        self.rules: dict[str, Data] = {}
-
-    def standards(self, sha: str) -> Data:
-        if sha not in self.rules:
-            self.rules[sha] = {
-                name: text
-                for name in ("AGENTS.md", "CONTRIBUTING.md", "CODING_STANDARDS.md")
-                if (text := source(self.root, name, sha))
-            }
-        return self.rules[sha]
 
     def read_only(self, pr: Data) -> bool:
         branch = pr["head"]["ref"]
         return bool(
             pr["draft"]
-            or not self.project["push_fixes"]
             or not branch
             or branch in {"main", "master", "HEAD", "release"}
             or branch.startswith(("refs/", "release/"))
@@ -272,7 +262,7 @@ class Scan:
             raise Fail("Protected or changed branch. No fix pushed.")
         with trick.db() as db:
             if not db.execute(
-                "UPDATE projects SET updated=? WHERE run=? AND push_fixes=1 AND repository=?",
+                "UPDATE projects SET updated=? WHERE run=? AND repository=? AND active=1",
                 (
                     int(time.time()),
                     self.project["run"],
@@ -349,12 +339,18 @@ class Scan:
             "title": pr["title"],
             "branch": pr["head"]["ref"],
             "draft": pr["draft"],
-            "push_fixes": bool(self.project["push_fixes"]),
             "model": "",
         }
         try:
             diff, scope = diff_for(self.root, pr)
             result["scope"] = scope
+            if not diff and not scope["incomplete"]:
+                result.update(
+                    status="no_code",
+                    reason="No source files changed. Ship skipped Claude and made no fixes.",
+                )
+                save(self.project, pr, result)
+                return
             if not diff:
                 result["ci"] = checks.collect(self.root, pr["head"]["sha"])
                 result.update(
@@ -375,9 +371,7 @@ class Scan:
             current(self.root, pr)
             self.model = self.model or model_id()
             result["model"] = self.model
-            technical = ask(
-                self.model, TECHNICAL, {**context, "standards": self.standards(pr["base"]["sha"])}
-            )
+            technical = ask(self.model, TECHNICAL, context)
             for name in SECTIONS:
                 result[name] = validate_report(technical.get(name, {}), context)
             if not key:
