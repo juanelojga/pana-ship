@@ -1,4 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
+import { skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
@@ -155,6 +156,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
               ci: r.result.ci && { ...r.result.ci, checks: undefined },
               scope: r.result.scope && {
                 ...r.result.scope,
+                skip_reasons: Object.fromEntries(
+                  skippedGroups(r.result.scope.skipped).map(({ reason, paths }) => [
+                    reason,
+                    paths.length,
+                  ]),
+                ),
                 skipped: undefined,
                 sources: undefined,
                 dependencies: undefined,

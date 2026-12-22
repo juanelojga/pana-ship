@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
   import { skippedGroups } from './lib/review';
@@ -61,7 +61,7 @@
       page: currentList?.page ?? 1,
       data: currentList?.data,
       loading: true,
-      failed: false,
+      failed: currentList?.failed ?? false,
     };
     const request = listing;
     try {
@@ -72,6 +72,7 @@
         void store.refresh();
         return;
       }
+      request.failed = false;
       request.page = page;
       request.data = data;
     } catch {
@@ -104,6 +105,7 @@
   ];
   const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
+  const expanded = new SvelteSet<number>();
   const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
@@ -238,8 +240,12 @@
   {@const scope = r.result.scope}
   <details
     class="review"
+    open={expanded.has(r.id)}
     ontoggle={(event) => {
-      if (event.currentTarget.open && !histories[r.id]) loadReview(r.id);
+      if (event.currentTarget.open) {
+        expanded.add(r.id);
+        if (!histories[r.id]) loadReview(r.id);
+      } else expanded.delete(r.id);
     }}
   >
     <summary>
@@ -271,6 +277,13 @@
           <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
         </span>
       </span>
+      {#if !earlier && r.result.status === 'partial' && scope?.skip_reasons && !expanded.has(r.id)}
+        <span class="meta reasons">
+          {Object.entries(scope.skip_reasons)
+            .map(([reason, count]) => reason + ' (' + count + ')')
+            .join(' · ')}
+        </span>
+      {/if}
     </summary>
     {#if earlier}
       <p>
@@ -359,6 +372,9 @@
     {#if r.result.status === 'partial'}
       <div class="pana-banner-frame">
         <div class="pana-banner pana-banner--warning">
+          <div class="pana-banner__icon-wrap" aria-hidden="true">
+            <span class="pana-banner__icon"><Icon name="alert-02" /></span>
+          </div>
           <div class="pana-banner__content">
             <div class="pana-banner__title">Manual review needed</div>
             <div class="pana-banner__description">
@@ -532,6 +548,9 @@
     {#if store.status === 'error' || store.stale || error}
       <div class="pana-banner-frame" role="alert">
         <div class="pana-banner pana-banner--warning">
+          <div class="pana-banner__icon-wrap" aria-hidden="true">
+            <span class="pana-banner__icon"><Icon name="alert-02" /></span>
+          </div>
           <div class="pana-banner__content">
             <div class="pana-banner__description">
               {store.stale

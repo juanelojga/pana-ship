@@ -10,6 +10,12 @@ afterEach(() => {
 });
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
+
+async function openInvoiceReview() {
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  await fireEvent.click(screen.getByText('Review details for #208'));
+}
+
 it('shows Board setup before scanning', async () => {
   const api = setup();
   api.dashboard = async () => ({ ok: true, projects: [] });
@@ -203,6 +209,7 @@ it('shows the covered files, missing patches and dependency evidence', async () 
   await screen.findByRole('region', { name: 'Open pull requests' });
   expect(screen.getByText('2 of 3 files reviewed · 1 needs manual review')).toBeTruthy();
   expect(screen.getByText('1 high')).toBeTruthy();
+  expect(screen.getByText('Binary or oversized file (1)')).toBeTruthy();
   await fireEvent.click(screen.getByText('Partial review'));
   expect(await screen.findByText('Reviewed 2 of 3 changed files')).toBeTruthy();
   expect(screen.getByText('public/logo.png')).toBeTruthy();
@@ -211,8 +218,7 @@ it('shows the covered files, missing patches and dependency evidence', async () 
 
 it('distinguishes reviewed risks, severity and observed CI from missing checks', async () => {
   render(App, { api: setup() });
-  await screen.findByRole('region', { name: 'Open pull requests' });
-  await fireEvent.click(screen.getByText('Partial review'));
+  await openInvoiceReview();
   await screen.findByText('GitHub checks');
   for (const label of [
     'Security practices',
@@ -278,8 +284,7 @@ it('groups skipped files by reason without hiding gaps in the GitHub list', asyn
   };
   api.reviewHistory = async () => history;
   render(App, { api });
-  await screen.findByRole('region', { name: 'Open pull requests' });
-  await fireEvent.click(screen.getByText('Partial review'));
+  await openInvoiceReview();
   expect(await screen.findByText(/cannot mark this PR ready or push fixes/i)).toBeTruthy();
   expect(screen.getByText('GitHub returned an incomplete file list.')).toBeTruthy();
   const group = screen.getByText('2 PNG files · Binary or oversized file');
@@ -298,8 +303,21 @@ it('keeps saved reviews available after an initial listing failure and recovers 
   expect((await screen.findByRole('alert')).textContent).toContain('Refresh PRs');
   expect(screen.getByText('Saved reviews · 3')).toBeTruthy();
   expect(list).toHaveBeenCalledTimes(1);
+  await fireEvent.click(screen.getByText('Partial review'));
+  await screen.findByText('Manual review needed');
+  const pulls = await setup().openPulls({ project: 'demo', page: '1' });
+  let complete!: () => void;
+  list.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = () => resolve(pulls);
+      }),
+  );
   await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
+  expect(screen.getByText('Manual review needed')).toBeTruthy();
+  complete();
   await screen.findByRole('region', { name: 'Open pull requests' });
+  expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getAllByText('Keep invoice totals in sync')).toHaveLength(1);
 });
@@ -322,8 +340,7 @@ it('keeps pagination manual and refreshes the selected page', async () => {
 
 it('links a partial review directly to the changed files for manual inspection', async () => {
   render(App, { api: setup() });
-  await screen.findByRole('region', { name: 'Open pull requests' });
-  await fireEvent.click(screen.getByText('Partial review'));
+  await openInvoiceReview();
   const link = await screen.findByRole('link', { name: 'View changed files on GitHub' });
   expect(link.getAttribute('href')).toBe('https://github.com/example/workspace/pull/208/files');
 });

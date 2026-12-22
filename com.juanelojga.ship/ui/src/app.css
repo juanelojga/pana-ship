@@ -122,6 +122,10 @@ summary {
   font-size: var(--pana-font-size-secondary);
   gap: var(--pana-space-2) var(--pana-space-3);
 }
+.reasons {
+  display: block;
+  margin-top: var(--pana-space-2);
+}
 .disclosure {
   margin-inline-start: auto;
   display: inline-flex;

@@ -26,6 +26,7 @@ export interface Review {
       total: number;
       incomplete: boolean;
       indexed?: number;
+      skip_reasons?: Record<string, number>;
       skipped?: { path: string; reason: string }[];
       recovered?: string[];
       sources?: string[];

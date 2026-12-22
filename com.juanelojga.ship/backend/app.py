@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from sqlite3 import Row
 
@@ -106,6 +107,15 @@ def saved_review(row: Row) -> board.Data:
     return {**dict(row), "result": result}
 
 
+def dashboard_review(row: Row) -> board.Data:
+    review = saved_review(row)
+    scope = review["result"].get("scope")
+    if scope:
+        # Keep paths in review_history. Only the counts travel on every dashboard poll.
+        scope["skip_reasons"] = dict(Counter(item["reason"] for item in scope.pop("skipped", [])))
+    return review
+
+
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -118,7 +128,7 @@ def dashboard() -> Result:
                 project.update(run="", error="Review interrupted. Start again to resume.")
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
-                json_remove(r.result,'$.standards','$.requirements','$.scope.skipped','$.scope.sources',
+                json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
@@ -126,7 +136,7 @@ def dashboard() -> Result:
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
-            project["reviews"] = [saved_review(r) for r in rows]
+            project["reviews"] = [dashboard_review(r) for r in rows]
             projects.append(project)
     return {"projects": projects}
 
