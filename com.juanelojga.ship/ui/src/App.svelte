@@ -43,8 +43,10 @@
       : null,
   );
 
-  let otherReviews = $derived(
-    reviews.filter((review) => !currentList?.data?.pulls.some((pr) => pr.number === review.number)),
+  let openCount = $derived(
+    currentList?.page === 1 && currentList.data && !currentList.data.more
+      ? currentList.data.pulls.length
+      : undefined,
   );
 
   // A local dashboard poll must not trigger another GitHub request.
@@ -227,15 +229,8 @@
   }
 </script>
 
-{#snippet identity(number: number, pr: Pick<Pull, 'title' | 'draft' | 'ticket'>)}
-  <div class="identity">
-    <span class="meta">#{number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}</span>
-    <h3>{pr.title}</h3>
-  </div>
-{/snippet}
-
-{#snippet savedReview(r: Review, pr?: Pull)}
-  {@const earlier = pr && outdated(r, pr)}
+{#snippet savedReview(r: Review, pr: Pull)}
+  {@const earlier = outdated(r, pr)}
   {@const historyRequest = histories[r.id]}
   {@const scope = r.result.scope}
   <details
@@ -522,7 +517,7 @@
 <main class="page">
   <header class="row spread">
     <div>
-      <h1>Pull requests</h1>
+      <h1>Open PRs{openCount === undefined ? '' : ' · ' + openCount}</h1>
       <p class="meta">Targeting <code>release/next</code></p>
     </div>
     {#if store.status === 'ready' && project}
@@ -554,7 +549,7 @@
           <div class="pana-banner__content">
             <div class="pana-banner__description">
               {store.stale
-                ? 'Showing saved reviews. Refresh failed.'
+                ? 'Dashboard refresh failed. Showing previous data.'
                 : store.status === 'error'
                   ? 'Could not load your review queue.'
                   : error}
@@ -713,7 +708,6 @@
           {#if currentList.data}
             {@const data = currentList.data}
             <section class="stack" aria-label="Open pull requests">
-              <h2>Open PRs{data.more || currentList.page > 1 ? '' : ' · ' + data.pulls.length}</h2>
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
                   Reviewing a PR uses Claude credits. Ship sends its changes, repository paths,
@@ -724,7 +718,12 @@
                     {@const saved = reviews.find((r) => r.number === pr.number)}
                     <article class="pull">
                       <div class="pull-top">
-                        {@render identity(pr.number, pr)}
+                        <div class="identity">
+                          <span class="meta">
+                            #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
+                          </span>
+                          <h2>{pr.title}</h2>
+                        </div>
                         <div class="pull-actions">
                           <button
                             class="pana-button pana-button--sm {saved
@@ -804,20 +803,6 @@
               {/if}
             </section>
           {/if}
-        {/if}
-        {#if (currentList?.data || currentList?.failed) && otherReviews.length}
-          <h2>Saved reviews · {otherReviews.length}</h2>
-          {#if currentList?.data}<p class="meta">
-              For PRs outside the current list, including closed PRs.
-            </p>{/if}
-          <div class="panel queue">
-            {#each otherReviews as r (r.id)}
-              <article class="pull">
-                {@render identity(r.number, r.result)}
-                {@render savedReview(r)}
-              </article>
-            {/each}
-          </div>
         {/if}
       {/if}
     {/if}

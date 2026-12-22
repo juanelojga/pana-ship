@@ -134,10 +134,13 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   const list = vi.spyOn(api, 'openPulls');
   render(App, { api });
   await screen.findByRole('button', { name: 'Review PR #211' });
+  await openInvoiceReview();
+  await screen.findByText('Manual review needed');
   list.mockRejectedValueOnce(new Error('Request failed: 500'));
   await fireEvent.click(screen.getByText('Refresh PRs'));
   expect((await screen.findByRole('alert')).textContent).toContain('Could not load open PRs');
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
   expect(start).not.toHaveBeenCalled();
 });
 
@@ -175,8 +178,10 @@ it('confirms a single squash merge, supports cancel, and preserves saved reviews
   });
   expect(await screen.findByText(/Squash merged PR #205/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Squash and merge PR #205' })).toBeNull();
-  expect(await screen.findByText('Saved reviews · 1')).toBeTruthy();
-  expect(screen.getByText('Restore saved filters')).toBeTruthy();
+  expect(screen.queryByText(/^Saved reviews/)).toBeNull();
+  expect(screen.queryByText('Restore saved filters')).toBeNull();
+  expect(screen.getByRole('heading', { level: 1, name: 'Open PRs · 3' })).toBeTruthy();
+  expect((await api.reviewHistory({ review: '3' })).reviews[0].number).toBe(205);
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
   expect(review).not.toHaveBeenCalled();
 });
@@ -296,28 +301,16 @@ it('groups skipped files by reason without hiding gaps in the GitHub list', asyn
   expect(screen.getByText(/Removing the final item/)).toBeTruthy();
 });
 
-it('keeps saved reviews available after an initial listing failure and recovers on retry', async () => {
+it('shows only confirmed open PRs after retrying an initial listing failure', async () => {
   const api = setup();
   const list = vi.spyOn(api, 'openPulls').mockRejectedValueOnce(new Error('offline'));
   render(App, { api });
   expect((await screen.findByRole('alert')).textContent).toContain('Refresh PRs');
-  expect(screen.getByText('Saved reviews · 3')).toBeTruthy();
+  expect(screen.queryByRole('article')).toBeNull();
   expect(list).toHaveBeenCalledTimes(1);
-  await fireEvent.click(screen.getByText('Partial review'));
-  await screen.findByText('Manual review needed');
-  const pulls = await setup().openPulls({ project: 'demo', page: '1' });
-  let complete!: () => void;
-  list.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        complete = () => resolve(pulls);
-      }),
-  );
   await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
-  expect(screen.getByText('Manual review needed')).toBeTruthy();
-  complete();
-  await screen.findByRole('region', { name: 'Open pull requests' });
-  expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
+  await openInvoiceReview();
+  expect(await screen.findByText('Manual review needed')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getAllByText('Keep invoice totals in sync')).toHaveLength(1);
 });
@@ -329,7 +322,8 @@ it('keeps pagination manual and refreshes the selected page', async () => {
   render(App, { api });
   await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
   expect(await screen.findByText('No more open PRs')).toBeTruthy();
-  expect(screen.getByText('Saved reviews · 3')).toBeTruthy();
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByText(/^Saved reviews/)).toBeNull();
   await fireEvent.click(screen.getByText('Refresh PRs'));
   expect(list).toHaveBeenNthCalledWith(3, { project: 'demo', page: '2' });
   const previous = screen.getByRole<HTMLButtonElement>('button', { name: 'Previous' });
