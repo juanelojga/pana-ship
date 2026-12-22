@@ -75,4 +75,4 @@ A change that reproduces the reported bug with a failing check before the change
 The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.
 
 **Partial review**:
-A **Review** with an incomplete GitHub file list or at least one unassessed code change. Excluded non-code files do not make a review partial. Ship identifies files that need manual inspection and explains why they were skipped. A partial review cannot mark a pull request ready or trigger a **Verified fix**.
+A **Review** with an incomplete GitHub file list or at least one unassessed code change, excluding non-code files. Findings in reviewed code can trigger a **Verified fix**, but the pull request still needs manual inspection and cannot be marked ready on that assessment.

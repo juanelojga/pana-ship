@@ -96,6 +96,8 @@ def project_saved() -> Result:
 
 def saved_review(row: Row) -> board.Data:
     result = json.loads(row["result"])
+    if result.get("reason") == "Some files need manual review. Automatic fixes are off.":
+        result["reason"] = "This review skipped automatic fixes. Choose Review again to try them."
     ci = result.get("ci") or {}
     if result["status"] == "ready" and (
         ci.get("state") != "passed" or ci.get("head") != row["head"]

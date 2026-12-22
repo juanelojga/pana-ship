@@ -245,7 +245,7 @@
           </span>
           {#if scope?.list_incomplete}
             <span>Incomplete GitHub file list</span>
-          {:else if scope && r.result.status === 'partial'}
+          {:else if scope?.incomplete}
             {@const gap = scope.total - scope.reviewed}
             <span>
               {scope.reviewed} of {scope.total}
@@ -267,7 +267,7 @@
           <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
         </span>
       </span>
-      {#if !earlier && r.result.status === 'partial' && scope?.skip_reasons && !expanded.has(r.id)}
+      {#if !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
         <span class="meta reasons">
           {Object.entries(scope.skip_reasons)
             .map(([reason, count]) => reason + ' (' + count + ')')
@@ -287,6 +287,9 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
+        {#if history[0]?.result.fix === r.head}
+          <p>Ship pushed a verified fix in this revision.</p>
+        {/if}
         {@render evidence(data.reviews[0])}
         {#if history.length}
           <div class="history">
@@ -359,7 +362,7 @@
         ? ' · ' + r.result.model
         : ''}
     </p>
-    {#if r.result.status === 'partial'}
+    {#if r.result.scope?.incomplete || r.result.status === 'partial'}
       <div class="pana-banner-frame">
         <div class="pana-banner pana-banner--warning">
           <div class="pana-banner__icon-wrap" aria-hidden="true">
@@ -368,10 +371,12 @@
           <div class="pana-banner__content">
             <div class="pana-banner__title">Manual review needed</div>
             <div class="pana-banner__description">
-              {r.result.scope?.reviewed === 0
-                ? 'Ship found no readable changes and skipped Claude.'
-                : 'Ship could only assess part of the changes.'}
-              Ship cannot mark this PR ready or push fixes from this review.
+              {#if r.result.scope?.reviewed === 0}
+                Ship skipped Claude and made no fixes.
+              {:else if r.result.status === 'partial' && !r.result.reason}
+                Ship can fix findings in reviewed files.
+              {/if}
+              Ship cannot mark this PR ready until all code changes are reviewed.
               <a
                 class="pana-link"
                 href={'https://github.com/' + project.repository + '/pull/' + r.number + '/files'}
@@ -384,7 +389,8 @@
           </div>
         </div>
       </div>
-    {:else if r.result.reason}<p>{r.result.reason}</p>{/if}
+    {/if}
+    {#if r.result.reason}<p>{r.result.reason}</p>{/if}
     {#if r.result.scope}
       {@const scope = r.result.scope}
       <section class="axis">
@@ -828,8 +834,8 @@
         {:else}
           For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code
           changes, source paths, related code and ticket details to Claude and proposed fixes to
-          GitHub Actions. If the branch is eligible and verification passes, Ship pushes one fix to
-          this PR’s source branch and reviews it again.
+          GitHub Actions. Ship can fix reviewed files even if the review is partial. If verification
+          passes, Ship pushes one fix to the eligible PR branch and reviews it once more.
         {/if}
       </span>
     </div>

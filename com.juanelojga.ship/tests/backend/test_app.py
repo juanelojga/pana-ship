@@ -412,28 +412,87 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_unreadable_code_prevents_auto_fix_or_ready(self) -> None:
+    def test_partial_review_fixes_reviewed_code_once_and_still_withholds_ready(self) -> None:
         self.setup_project()
         host = Host(self)
         host.bug()
         host.files.append({"filename": "src/unreadable.py", "changes": 0, "status": "added"})
         host.pr["changed_files"] = 2
         host.scan()
-        self.assertEqual(host.jobs, 2)
-        for data in host.inputs:
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(host.jobs, 5)
+        for data in host.inputs[:2]:
             self.assertEqual(list(data["diff"]), ["src/app.py"])
             self.assertIn("return y", data["repository"]["files"]["src/app.py"]["head"])
+        self.assertEqual(host.inputs[2]["files"], {"src/app.py": "return y\n"})
         row = self.call("dashboard")["projects"][0]["reviews"][0]
-        self.assertEqual(row["result"]["status"], "partial")
-        row = trick.call(
+        latest, original = trick.call(
             "review_history",
             app_support=self.folder,
             env={"TRICK_CALLER_ROLE": "owner"},
             params={"review": str(row["id"])},
-        )["reviews"][0]
-        self.assertEqual(row["result"]["scope"]["skipped"][0]["path"], "src/unreadable.py")
+        )["reviews"]
+        self.assertEqual(original["result"]["fix"], latest["head"])
+        self.assertEqual(original["result"]["verification"], 42)
+        self.assertEqual(latest["result"]["status"], "partial")
+        self.assertFalse(latest["result"]["severity"])
+        for review in (original, latest):
+            result = review["result"]
+            self.assertFalse(result.get("complete"))
+            self.assertEqual(result["scope"]["skipped"][0]["path"], "src/unreadable.py")
+
+    def test_saved_partial_review_explains_how_to_retry_with_fixes(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["changed_files"] = 2
+        host.scan()
+        with sqlite3.connect(Path(self.folder) / "data.db") as db:
+            db.execute(
+                "UPDATE reviews SET result=json_set(result,'$.reason',?)",
+                ("Some files need manual review. Automatic fixes are off.",),
+            )
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertIn("Review again", result["reason"])
+        self.assertNotIn("Automatic fixes are off", result["reason"])
+
+    def test_incomplete_file_list_allows_only_one_verified_fix(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.unresolved = True
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(sum(path.endswith("/dispatches") for path in host.calls), 1)
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["scope"]["list_incomplete"])
+        self.assertEqual(result["severity"], {"medium": 1})
+
+    def test_partial_review_keeps_failed_verification_and_coverage_visible(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.verified = False
+        host.pr["changed_files"] = 2
+        host.scan()
         self.assertNotIn("/graphql", host.calls)
-        self.assertFalse(any("/dispatches" in path for path in host.calls))
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "blocked")
+        self.assertTrue(result["scope"]["incomplete"])
+        self.assertIn("Verification failed", result["reason"])
+
+    def test_partial_review_cannot_restore_a_skipped_test_as_the_regression_test(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.files.append({"filename": "tests/test_ship_missing.py", "status": "removed"})
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertNotIn("/graphql", host.calls)
+        self.assertFalse(any(path.endswith("/dispatches") for path in host.calls))
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertIn("skipped", result["reason"])
 
     def test_recovers_missing_patch_using_merge_base(self) -> None:
         self.setup_project()

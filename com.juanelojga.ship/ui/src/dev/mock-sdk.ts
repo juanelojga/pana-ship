@@ -49,9 +49,7 @@ const sample = (
   },
 });
 function seed(): Db {
-  const invoice = sample(4, 208, 'Keep invoice totals in sync', 'APP-84', 'a2d28c3', 'findings');
-  invoice.result.status = 'partial';
-  invoice.result.reason = 'Some files need manual review. Automatic fixes are off.';
+  const invoice = sample(4, 208, 'Keep invoice totals in sync', 'APP-84', 'a2d28c3', 'partial');
   invoice.result.scope = {
     total: 3,
     reviewed: 2,
