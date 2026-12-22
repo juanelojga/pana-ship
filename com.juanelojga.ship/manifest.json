@@ -12,7 +12,7 @@
       "handler": "scripts/run.sh"
     },
     "review_started": {
-      "schema": { "project": "string", "refresh": "boolean" },
+      "schema": { "project": "string", "refresh": "boolean", "fix_repository": "string" },
       "handler": "scripts/run.sh"
     }
   },

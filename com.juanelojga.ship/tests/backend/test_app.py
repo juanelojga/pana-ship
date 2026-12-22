@@ -163,11 +163,23 @@ class Ship(unittest.TestCase):
         )
         self.assertIs(self.call("dashboard")["projects"][0]["push_fixes"], False)
 
+    def test_write_scan_requires_confirmation_for_current_repository(self) -> None:
+        self.setup_project(push_fixes=True)
+        with patch("subprocess.Popen") as start:
+            for repo in ("", "other/app"):
+                reply = self.call("review_started", project="a", refresh=False, fix_repository=repo)
+                self.assertFalse(reply["ok"])
+            start.assert_not_called()
+
     def test_limits_active_scans(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            self.assertTrue(self.call("review_started", project="a", refresh=False)["ok"])
-            self.assertFalse(self.call("review_started", project="a", refresh=False)["ok"])
+            self.assertTrue(
+                self.call("review_started", project="a", refresh=False, fix_repository="")["ok"]
+            )
+            self.assertFalse(
+                self.call("review_started", project="a", refresh=False, fix_repository="")["ok"]
+            )
             self.assertEqual(start.call_count, 1)
 
     def test_ticket_change_refreshes_review(self) -> None:
@@ -382,6 +394,12 @@ class Host:
             patch("time.sleep"),
         ):
             start.side_effect = lambda args, **kw: worker.run(args[-2], bool(int(args[-1])))
-            assert self.test.call("review_started", project="a", refresh=refresh)["ok"]
+            project = self.test.call("dashboard")["projects"][0]
+            assert self.test.call(
+                "review_started",
+                project="a",
+                refresh=refresh,
+                fix_repository=project["repository"] if project["push_fixes"] else "",
+            )["ok"]
             project = self.test.call("dashboard")["projects"][0]
             assert not project["error"], project

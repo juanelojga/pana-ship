@@ -94,16 +94,21 @@ def review_started() -> Result:
     owner()
     project = trick.payload("project")
     refresh = trick.payload("refresh", bool)
+    fix_repository = trick.payload("fix_repository")
     host_python = "/opt/mano/system/.venv/bin/python"
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
-        if not conn.execute(
+        settings = conn.execute(
             """UPDATE projects SET run=?,updated=?,error=''
-          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)""",
+          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)
+          RETURNING repository,push_fixes""",
             (run, now, project, now - LEASE),
-        ).rowcount:
+        ).fetchone()
+        if not settings:
             raise Fail("Choose a connected project with no review running.")
+        if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
+            raise Fail("Repository settings changed. Refresh and confirm the scan again.")
     try:
         subprocess.Popen(  # noqa: S603
             [

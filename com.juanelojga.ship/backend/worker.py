@@ -209,6 +209,7 @@ class Scan:
         )
 
     def require_writable(self, pr: Data) -> None:
+        pr = current(self.root, pr)
         branch = pr["head"]["ref"]
         if self.read_only(pr):
             raise Fail("Read-only branch. Review these findings manually.")
@@ -229,7 +230,7 @@ class Scan:
                 raise Fail("Project settings changed. No fix pushed.")
 
     def verify(self, pr: Data, files: list[dict[str, str]], result: Data) -> None:
-        self.require_writable(current(self.root, pr))
+        self.require_writable(pr)
         dispatch = github(
             self.root + "/actions/workflows/ship-verify.yml/dispatches",
             {"ref": BASE, "inputs": {"head": pr["head"]["sha"], "files": json.dumps(files)}},
@@ -251,7 +252,7 @@ class Scan:
         raise Fail("Verification failed, expired or used another base. No fix pushed.")
 
     def fix(self, pr: Data, result: Data, issues: list[Data], card: Data) -> str:
-        self.require_writable(current(self.root, pr))
+        self.require_writable(pr)
         sha = pr["head"]["sha"]
         paths = {issue["path"] for issue in issues if editable(issue["path"])}
         if not paths or len(paths) > EDIT_LIMIT:
@@ -267,7 +268,7 @@ class Scan:
         latest = Tickets(self.project["id"]).get(result["ticket"])
         if fingerprint(latest) != result["fingerprint"]:
             raise Fail("Board requirements changed. Scan again before fixing.")
-        self.require_writable(current(self.root, pr))
+        self.require_writable(pr)
         reply = github("/graphql", commit_input(self.project["repository"], pr, files))
         if reply.get("errors"):
             raise Fail("GitHub declined the commit. Check the branch and scan again.")

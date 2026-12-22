@@ -55,7 +55,7 @@ export function createApi(trick: TrickSdk) {
     projectsSynced: () => call(trick.sendEvent<Result & { count: number }>('projects_synced')),
     projectSaved: (input: { project: string; repository: string; push_fixes: boolean }) =>
       call(trick.sendEvent<Result>('project_saved', input)),
-    reviewStarted: (input: { project: string; refresh: boolean }) =>
+    reviewStarted: (input: { project: string; refresh: boolean; fix_repository: string }) =>
       call(trick.sendEvent<Result & { run: string }>('review_started', input)),
     dashboard: () => call(trick.query<DashboardReply>('dashboard')),
     reviewHistory: (input: { review: string }) =>

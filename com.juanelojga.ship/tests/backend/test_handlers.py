@@ -65,7 +65,9 @@ class Handlers(unittest.TestCase):
         self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
 
     def test_review_started_replies(self) -> None:
-        reply = self.run_handler("EVENT", "review_started", project="a", refresh=False)
+        reply = self.run_handler(
+            "EVENT", "review_started", project="a", refresh=False, fix_repository=""
+        )
         self.assertEqual(
             reply, {"ok": False, "error": "Choose a connected project with no review running."}
         )

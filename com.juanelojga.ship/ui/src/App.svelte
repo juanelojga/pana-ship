@@ -46,10 +46,31 @@
     selected = value;
     store.error = '';
   }
+  let dialog: HTMLDialogElement;
+  let pending = $state<Parameters<Api['reviewStarted']>[0] | null>(null);
+
   function scan(refresh: boolean) {
-    const id = project.id;
-    void store.act(() => api.reviewStarted({ project: id, refresh }));
+    const request = {
+      project: project.id,
+      refresh,
+      fix_repository: project.push_fixes ? project.repository : '',
+    };
+    if (!request.fix_repository) {
+      void store.act(() => api.reviewStarted(request));
+      return;
+    }
+    pending = request;
+    dialog.returnValue = '';
+    dialog.showModal();
   }
+
+  function confirmScan() {
+    const request = pending;
+    pending = null;
+    if (dialog.returnValue === 'confirm' && request)
+      void store.act(() => api.reviewStarted(request));
+  }
+
   function save(e: SubmitEvent) {
     e.preventDefault();
     const data = new FormData(e.currentTarget as HTMLFormElement);
@@ -366,3 +387,38 @@
     {/if}
   {/if}
 </main>
+
+<dialog
+  bind:this={dialog}
+  onclose={confirmScan}
+  class="pana-dialog pana-dialog--alert"
+  id="confirm-scan"
+  role="alertdialog"
+  aria-labelledby="confirm-title"
+  aria-describedby="confirm-text"
+  style="--pana-dialog-width: 400px"
+>
+  <form method="dialog" class="pana-dialog__form">
+    <div class="pana-dialog__header">
+      <div class="pana-dialog__titles">
+        <h2 class="pana-dialog__title" id="confirm-title">
+          {pending?.refresh ? 'Re-review all' : 'Review changes'} and push verified fixes?
+        </h2>
+      </div>
+    </div>
+    <div class="pana-dialog__content">
+      <span id="confirm-text">
+        For PRs targeting release/next in <strong>{pending?.fix_repository}</strong>, Ship sends
+        changes and ticket details to Claude and proposed fixes to GitHub Actions. This scan can
+        push one verified commit to each eligible PR’s source branch.
+      </span>
+    </div>
+    <div class="pana-dialog__footer">
+      <!-- svelte-ignore a11y_autofocus -->
+      <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
+      <button class="pana-button pana-button--primary" value="confirm" disabled={busy}>
+        Review and fix
+      </button>
+    </div>
+  </form>
+</dialog>

@@ -1,0 +1,90 @@
+/*
+ * Group: a titled set of rows on one card, like a page of Pana's Settings.
+ * A page stacks groups; dialogs and bottom sheets use the same markup (they import this file).
+ *
+ *   <section class="pana-group" aria-labelledby="g-account">
+ *     <h2 class="pana-group__label" id="g-account">Account</h2>
+ *     <div class="pana-group__card">
+ *       <div class="pana-group__row"><span>Name</span><span class="pana-group__value">Ana</span></div>
+ *       <a class="pana-group__row" href="#connection"><span>Connection</span><span class="pana-group__value">Connected</span>
+ *         <svg class="pana-icon pana-icon--sm pana-group__chevron" …data-icon="arrow-right-01">…</svg></a>
+ *     </div>
+ *     <p class="pana-group__helper">Pana uses this name when it writes for you.</p>
+ *   </section>
+ *
+ * Parts: __label (the section title, uppercase secondary text), __card, __row (a <div>, or an <a> or
+ * <button> that opens or does something), __value (trailing muted text), __chevron, __helper.
+ * A row holds any control at its end: a Switch, a Selector, a Button.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-group { margin: 0; }
+.pana-group + .pana-group { margin-top: var(--pana-space-6); }
+/* Wins over host typography (e.g. .pana-markdown h4) through specificity. */
+.pana-group > .pana-group__label,
+.pana-markdown .pana-group > .pana-group__label {
+  margin: 0 0 var(--pana-space-2); padding-inline: var(--pana-space-4);
+  font-family: var(--pana-font-family-code); font-size: var(--pana-font-size-secondary);
+  font-weight: var(--pana-font-weight-medium); line-height: var(--pana-font-line-height-secondary);
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--pana-color-text-secondary);
+}
+.pana-group__card {
+  background-color: var(--pana-color-background-group);
+  border-radius: var(--pana-radius-container); overflow: hidden;
+}
+.pana-group__row {
+  position: relative; isolation: isolate;
+  display: flex; align-items: center; gap: var(--pana-space-3);
+  min-height: var(--pana-sheet-header-height); padding: var(--pana-space-3) var(--pana-space-4);
+  color: var(--pana-color-text-primary);
+}
+/* Keep row geometry; paint inset dividers independently of the hover surface. */
+.pana-group__row + .pana-group__row { border-top: var(--pana-border-width) solid transparent; }
+.pana-group__row + .pana-group__row::after {
+  content: ""; position: absolute; top: calc(-1 * var(--pana-border-width));
+  inset-inline: var(--pana-space-4);
+  border-top: var(--pana-border-width) solid var(--pana-color-border-subtle);
+  pointer-events: none;
+}
+.pana-group__row > :first-child { flex: 1; min-width: 0; }
+:is(a, button).pana-group__row {
+  width: 100%; box-sizing: border-box; border-inline: 0; border-bottom: 0; margin: 0;
+  background-color: transparent; font: inherit; text-align: start; text-decoration: none; cursor: pointer;
+}
+:is(a, button).pana-group__row:first-child { border-top: 0; }
+/* Match contained List's inset surface, without moving Group content. */
+:is(a, button).pana-group__row::before {
+  content: ""; position: absolute; inset: 0 var(--pana-list-pill-inset);
+  z-index: -1; border-radius: var(--pana-radius-pill-flush); pointer-events: none;
+  background-image: linear-gradient(var(--_group-state, transparent), var(--_group-state, transparent));
+}
+:is(a, button).pana-group__row:first-child::before { top: var(--pana-list-pill-inset); }
+:is(a, button).pana-group__row:last-child::before { bottom: var(--pana-list-pill-inset); }
+:is(a, button).pana-group__row:focus-visible:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) {
+  --_group-state: var(--pana-color-state-hover); outline: none;
+}
+:is(a, button).pana-group__row:focus-visible:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"])::before {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+}
+:is(a, button).pana-group__row:focus:where(html[data-pana-input="touch"] *) { outline: none; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  :is(a, button).pana-group__row:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) { --_group-state: var(--pana-color-state-hover); }
+  :is(a, button).pana-group__row:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"])::after,
+  :is(a, button).pana-group__row:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) + .pana-group__row::after { opacity: 0; }
+}
+:is(a, button).pana-group__row:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"]) { --_group-state: var(--pana-color-state-pressed); }
+:is(a, button).pana-group__row:focus-visible:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"])::after,
+:is(a, button).pana-group__row:focus-visible:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) + .pana-group__row::after,
+:is(a, button).pana-group__row:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"])::after,
+:is(a, button).pana-group__row:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"]) + .pana-group__row::after { opacity: 0; }
+.pana-group__value { flex: none; color: var(--pana-color-text-secondary); }
+.pana-group__chevron { flex: none; color: var(--pana-color-text-secondary); }
+.pana-group__helper {
+  margin: var(--pana-space-2) 0 0; padding-inline: var(--pana-space-4);
+  font-size: var(--pana-font-size-secondary); color: var(--pana-color-text-secondary);
+}
+
+@media (forced-colors: active) { .pana-group__card { border: 1px solid CanvasText; } }

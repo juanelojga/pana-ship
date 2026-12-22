@@ -78,14 +78,14 @@ code {
   font-size: var(--pana-font-size-secondary);
 }
 header .meta,
-form {
+.settings + form {
   margin-block-start: var(--pana-space-3);
 }
 summary {
   cursor: pointer;
 }
 .review + .review,
-form {
+.settings + form {
   border-top: 1px solid var(--pana-color-border-strong);
 }
 .review > summary {
@@ -109,7 +109,7 @@ form {
   border-radius: var(--pana-radius-inner);
   margin-block-start: var(--pana-space-2);
 }
-form {
+.settings + form {
   padding-top: var(--pana-space-4);
 }
 @media (max-width: 540px) {

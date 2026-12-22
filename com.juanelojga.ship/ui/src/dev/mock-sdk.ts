@@ -118,6 +118,9 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
+      if (!('push_fixes' in input)) return { ok: false, error: 'Missing push_fixes.' };
+      if (typeof input.push_fixes !== 'boolean')
+        return { ok: false, error: 'push_fixes must be true or false.' };
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
       const p = db.projects.find((p) => p.id === input.project);
@@ -130,15 +133,22 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         p.reviews = [];
         p.scanned = 0;
       }
-      const push_fixes =
-        (!p.repository || p.repository === repository) && input.push_fixes === true;
+      const push_fixes = (!p.repository || p.repository === repository) && input.push_fixes;
       Object.assign(p, { repository, push_fixes, error: '' });
       return { ok: true };
     },
-    review_started: (db, { project, refresh }) => {
+    review_started: (db, { project, refresh, fix_repository }) => {
+      if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
+      if (typeof fix_repository !== 'string')
+        return { ok: false, error: 'fix_repository must be text.' };
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.run)
         return { ok: false, error: 'Choose a connected project with no review running.' };
+      if (fix_repository !== (p.push_fixes ? p.repository : ''))
+        return {
+          ok: false,
+          error: 'Repository settings changed. Refresh and confirm the scan again.',
+        };
       p.scanned = now();
       if (refresh) for (const r of p.reviews) if (r.current) r.created = p.scanned;
       return { ok: true, run: 'demo' };

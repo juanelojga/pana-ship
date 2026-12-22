@@ -28,7 +28,7 @@ it('reviews only on request and displays evidence as text', async () => {
   expect(await screen.findByText('src/invoices.py')).toBeTruthy();
   expect(history).toHaveBeenCalledTimes(1);
   await fireEvent.click(button);
-  expect(start).toHaveBeenCalledWith({ project: 'demo', refresh: false });
+  expect(start).toHaveBeenCalledWith({ project: 'demo', refresh: false, fix_repository: '' });
 });
 it('offers a retry for failed reads', async () => {
   const api = setup();
@@ -56,4 +56,34 @@ it('saves verified fixes per repository without asking for branch names', async 
   expect(saved.checked).toBe(false);
   await fireEvent.click(screen.getByText('Save settings'));
   expect(await screen.findByText('Repository settings · Review only')).toBeTruthy();
+});
+
+it('confirms the repository before a scan can push fixes', async () => {
+  const api = setup();
+  await api.projectSaved({ project: 'demo', repository: 'example/workspace', push_fixes: true });
+  const start = vi.spyOn(api, 'reviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
+  render(App, { api });
+  // jsdom omits the native dialog methods.
+  const modal = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  modal.showModal = () => {
+    modal.open = true;
+  };
+  const review = await screen.findByRole('button', { name: 'Review changes' });
+  await fireEvent.click(review);
+  expect(start).not.toHaveBeenCalled();
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog');
+  expect(dialog.textContent).toContain('example/workspace');
+  dialog.open = false;
+  dialog.returnValue = 'cancel';
+  await fireEvent(dialog, new Event('close'));
+  expect(start).not.toHaveBeenCalled();
+  await fireEvent.click(review);
+  dialog.open = false;
+  dialog.returnValue = 'confirm';
+  await fireEvent(dialog, new Event('close'));
+  expect(start).toHaveBeenCalledWith({
+    project: 'demo',
+    refresh: false,
+    fix_repository: 'example/workspace',
+  });
 });
