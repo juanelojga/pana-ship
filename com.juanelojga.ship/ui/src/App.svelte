@@ -15,9 +15,6 @@
   });
   let selected = $state('');
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
-  let repository = $derived(project?.repository ?? '');
-  let remapping = $derived(!!project?.repository && repository.trim() !== project.repository);
-  let pushFixes = $derived(!remapping && !!project?.push_fixes);
   let options = $derived(
     store.projects.map((p) => ({
       value: p.id,
@@ -188,18 +185,13 @@
   }
 
   function review(number: number, refresh: boolean) {
-    const request = {
+    pending = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
-      fix_repository: project.push_fixes ? project.repository : '',
+      fix_repository: project.repository,
     };
-    if (!request.fix_repository) {
-      void store.act(() => api.prReviewStarted(request));
-      return;
-    }
-    pending = request;
     dialog.returnValue = '';
     dialog.showModal();
   }
@@ -223,7 +215,6 @@
     const input = {
       project: project.id,
       repository: String(data.get('repo')),
-      push_fixes: data.has('push_fixes'),
     };
     void store.act(() => api.projectSaved(input));
   }
@@ -622,11 +613,9 @@
             </button>
           {/if}
         </div>
-        {#key JSON.stringify([project.id, project.repository, project.push_fixes])}
+        {#key JSON.stringify([project.id, project.repository])}
           <details open={!project.repository}>
-            <summary class="settings">
-              Repository settings · {project.push_fixes ? 'Verified fixes enabled' : 'Review only'}
-            </summary>
+            <summary class="settings">Repository settings</summary>
             <form class="stack" onsubmit={save}>
               <div class="pana-field">
                 <div class="pana-field__labels">
@@ -639,29 +628,9 @@
                     name="repo"
                     required
                     placeholder="owner/repository"
-                    bind:value={repository}
+                    value={project.repository}
                   />
                 </div>
-              </div>
-              <div class="pana-checkbox-input">
-                <label class="pana-checkbox-input__row">
-                  <input
-                    type="checkbox"
-                    class="pana-checkbox"
-                    name="push_fixes"
-                    aria-describedby="fixes-help"
-                    bind:checked={pushFixes}
-                    disabled={remapping}
-                  />
-                  <span class="pana-checkbox-input__labels">
-                    <span class="pana-checkbox-input__label">Push verified fixes</span>
-                    <span class="pana-checkbox-input__description" id="fixes-help">
-                      {remapping
-                        ? 'Save the new repository before enabling fixes.'
-                        : 'After ship-verify.yml passes, Ship can push one fix to the selected PR’s source branch.'}
-                    </span>
-                  </span>
-                </label>
               </div>
               <div class="row">
                 <button
@@ -710,8 +679,8 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Reviewing a PR uses Claude credits. Ship sends its changes, repository paths,
-                  related source, guidance and Board ticket to Claude.
+                  Reviews use Claude credits. If Ship finds and verifies a fix, it pushes one commit
+                  to the eligible PR branch and reviews it again.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
@@ -844,8 +813,8 @@
         {:else}
           For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends
           changes, repository paths, related source, guidance and ticket details to Claude and
-          proposed fixes to GitHub Actions. Ship can push one verified commit to this PR’s source
-          branch.
+          proposed fixes to GitHub Actions. If the branch is eligible and verification passes, Ship
+          pushes one fix to this PR’s source branch and reviews it again.
         {/if}
       </span>
     </div>

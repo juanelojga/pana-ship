@@ -56,7 +56,6 @@ export interface Project {
   id: string;
   prefix: string;
   repository: string;
-  push_fixes: boolean;
   run: string;
   scanned: number;
   error: string;
@@ -89,7 +88,7 @@ export function createApi(trick: TrickSdk) {
   return {
     trickId: trick.id,
     projectsSynced: () => call(trick.sendEvent<Result & { count: number }>('projects_synced')),
-    projectSaved: (input: { project: string; repository: string; push_fixes: boolean }) =>
+    projectSaved: (input: { project: string; repository: string }) =>
       call(trick.sendEvent<Result>('project_saved', input)),
     dashboard: () => call(trick.query<DashboardReply>('dashboard')),
     reviewHistory: (input: { review: string }) =>

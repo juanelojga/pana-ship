@@ -37,14 +37,25 @@ it('reviews only on request and displays evidence as text', async () => {
 
   expect(start).not.toHaveBeenCalled();
   expect(screen.queryByText('Re-review all')).toBeNull();
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
   await fireEvent.click(row);
+  expect(start).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Review and fix' })).toBeTruthy();
+  expect(dialog.textContent).toContain('#211');
+  expect(dialog.textContent).toContain('example/workspace');
+  dialog.open = false;
+  dialog.returnValue = 'confirm';
+  await fireEvent(dialog, new Event('close'));
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
     project: 'demo',
     repository: 'example/workspace',
     number: 211,
     refresh: false,
-    fix_repository: '',
+    fix_repository: 'example/workspace',
   });
   expect(await screen.findByRole('button', { name: 'Review again PR #211' })).toBeTruthy();
 });
@@ -55,33 +66,25 @@ it('offers a retry for failed reads', async () => {
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
-it('saves verified fixes per repository without asking for branch names', async () => {
+it('saves just the repository mapping and reloads the PR list', async () => {
   const api = setup();
   const list = vi.spyOn(api, 'openPulls');
+  const save = vi.spyOn(api, 'projectSaved');
   render(App, { api });
-  await fireEvent.click(await screen.findByText('Repository settings · Review only'));
-  expect(screen.queryByLabelText('Trusted branches')).toBeNull();
-  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Push verified fixes/ });
-  expect(checkbox.checked).toBe(false);
-  await fireEvent.click(checkbox);
-  await fireEvent.click(screen.getByText('Save settings'));
-  await fireEvent.click(await screen.findByText('Repository settings · Verified fixes enabled'));
-  const saved = screen.getByRole<HTMLInputElement>('checkbox', { name: /Push verified fixes/ });
-  expect(saved.checked).toBe(true);
+  await fireEvent.click(await screen.findByText('Repository settings'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
   expect(list).toHaveBeenCalledExactlyOnceWith({ project: 'demo', page: '1' });
   await fireEvent.input(screen.getByLabelText('GitHub repository'), {
     target: { value: 'other/app' },
   });
-  expect(saved.disabled).toBe(true);
-  expect(saved.checked).toBe(false);
   await fireEvent.click(screen.getByText('Save settings'));
-  expect(await screen.findByText('Repository settings · Review only')).toBeTruthy();
+  expect(await screen.findByText('APP · other/app')).toBeTruthy();
+  expect(save).toHaveBeenCalledExactlyOnceWith({ project: 'demo', repository: 'other/app' });
   expect(list).toHaveBeenCalledTimes(2);
 });
 
 it('confirms the repository before a single review can push fixes', async () => {
   const api = setup();
-  await api.projectSaved({ project: 'demo', repository: 'example/workspace', push_fixes: true });
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
   render(App, { api });
   // jsdom omits the native dialog methods.
@@ -122,7 +125,7 @@ it('can list PRs during another project’s review without allowing a second rev
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
   ).toBe(true);
-  await fireEvent.click(screen.getByText('Repository settings · Review only'));
+  await fireEvent.click(screen.getByText('Repository settings'));
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
     false,
   );

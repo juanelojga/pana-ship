@@ -59,9 +59,7 @@ class Handlers(unittest.TestCase):
         )
 
     def test_project_saved_replies(self) -> None:
-        reply = self.run_handler(
-            "EVENT", "project_saved", project="a", repository="demo", push_fixes=False
-        )
+        reply = self.run_handler("EVENT", "project_saved", project="a", repository="demo")
         self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
 
     def test_dashboard_replies(self) -> None:
@@ -83,7 +81,7 @@ class Handlers(unittest.TestCase):
             repository="acme/app",
             number=7,
             refresh=False,
-            fix_repository="",
+            fix_repository="acme/app",
         )
         self.assertEqual(
             reply, {"ok": False, "error": "Choose a connected project with no review running."}

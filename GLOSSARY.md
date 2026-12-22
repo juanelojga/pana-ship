@@ -69,10 +69,7 @@ The work item in Board that describes what a pull request should deliver. Its ac
 Ship's assessment of one revision of a pull request the owner selected against repository standards and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when a **Verified fix** triggers another review of that same pull request.
 
 **Verified fix**:
-A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward.
-
-**Review only**:
-Ship's default mode for a repository. A **Review** reports findings without pushing a **Verified fix** to the pull request's source branch.
+A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward. Confirming a **Review** authorizes Ship to push one such fix to the selected pull request’s eligible source branch and review the new revision.
 
 **Squash and merge**:
 The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.

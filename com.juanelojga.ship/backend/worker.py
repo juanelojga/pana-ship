@@ -208,7 +208,8 @@ def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
         and old.get("complete")
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
-        and (ci_only or old.get("push_fixes", False) == bool(project["push_fixes"]))
+        # A legacy review-only report must not suppress a newly confirmed fix.
+        and (ci_only or old["status"] != "findings" or old.get("push_fixes") is not False)
     ):
         return False
     if old.get("fingerprint") != fingerprint(tickets.get(key)):
@@ -252,7 +253,6 @@ class Scan:
         branch = pr["head"]["ref"]
         return bool(
             pr["draft"]
-            or not self.project["push_fixes"]
             or not branch
             or branch in {"main", "master", "HEAD", "release"}
             or branch.startswith(("refs/", "release/"))
@@ -272,7 +272,7 @@ class Scan:
             raise Fail("Protected or changed branch. No fix pushed.")
         with trick.db() as db:
             if not db.execute(
-                "UPDATE projects SET updated=? WHERE run=? AND push_fixes=1 AND repository=?",
+                "UPDATE projects SET updated=? WHERE run=? AND repository=? AND active=1",
                 (
                     int(time.time()),
                     self.project["run"],
@@ -349,7 +349,6 @@ class Scan:
             "title": pr["title"],
             "branch": pr["head"]["ref"],
             "draft": pr["draft"],
-            "push_fixes": bool(self.project["push_fixes"]),
             "model": "",
         }
         try:

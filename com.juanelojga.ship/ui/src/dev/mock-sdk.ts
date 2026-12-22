@@ -87,7 +87,6 @@ function seed(): Db {
         id: 'demo',
         prefix: 'APP',
         repository: 'example/workspace',
-        push_fixes: false,
         run: '',
         scanned: now() - 300,
         error: '',
@@ -102,7 +101,6 @@ function seed(): Db {
         id: 'docs',
         prefix: 'DOC',
         repository: '',
-        push_fixes: false,
         run: '',
         scanned: 0,
         error: '',
@@ -209,9 +207,6 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
-      if (!('push_fixes' in input)) return { ok: false, error: 'Missing push_fixes.' };
-      if (typeof input.push_fixes !== 'boolean')
-        return { ok: false, error: 'push_fixes must be true or false.' };
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
       const p = db.projects.find((p) => p.id === input.project);
@@ -224,8 +219,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         p.reviews = [];
         p.scanned = 0;
       }
-      const push_fixes = (!p.repository || p.repository === repository) && input.push_fixes;
-      Object.assign(p, { repository, push_fixes, error: '' });
+      Object.assign(p, { repository, error: '' });
       return { ok: true };
     },
     pr_review_started: (db, { project, repository, number, refresh, fix_repository }) => {
@@ -246,10 +240,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
       if (typeof fix_repository !== 'string')
         return { ok: false, error: 'fix_repository must be text.' };
-      if (fix_repository !== (p.push_fixes ? p.repository : ''))
+      if (fix_repository !== p.repository)
         return {
           ok: false,
-          error: 'Repository settings changed. Refresh and confirm the review again.',
+          error: 'Confirm the review and verified fix for this repository.',
         };
       const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);

@@ -30,26 +30,24 @@ it('sends typed parameters for a forced review', async () => {
     repository: 'example/workspace',
     number: 208,
     refresh: true,
-    fix_repository: '',
+    fix_repository: 'example/workspace',
   });
   expect(sendEvent).toHaveBeenCalledWith('pr_review_started', {
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
     refresh: true,
-    fix_repository: '',
+    fix_repository: 'example/workspace',
   });
 });
 
-it('rejects missing or non-boolean push permissions like the host', async () => {
-  const sdk = Trick({ id: 'com.test' });
+it('requires the current repository confirmation for every review', async () => {
+  const api = createApi(Trick({ id: 'com.test' }));
   const mapping = { project: 'demo', repository: 'example/workspace' };
-  expect(await sdk.sendEvent('project_saved', mapping)).toEqual({
-    ok: false,
-    error: 'Missing push_fixes.',
-  });
-  expect(await sdk.sendEvent('project_saved', { ...mapping, push_fixes: 'false' })).toEqual({
-    ok: false,
-    error: 'push_fixes must be true or false.',
-  });
+  await api.projectSaved(mapping);
+  for (const fix_repository of ['', 'other/app']) {
+    await expect(
+      api.prReviewStarted({ ...mapping, number: 211, refresh: false, fix_repository }),
+    ).rejects.toThrow('Confirm the review and verified fix for this repository.');
+  }
 });

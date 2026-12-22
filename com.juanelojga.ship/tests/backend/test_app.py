@@ -26,12 +26,12 @@ class Ship(unittest.TestCase):
             name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "owner"}, payload=fields
         )
 
-    def setup_project(self, push_fixes: bool = False) -> None:
+    def setup_project(self) -> None:
         with patch("subprocess.run") as tool:
             tool.return_value.stdout = json.dumps(BOARDS)
             self.assertEqual(self.call("projects_synced"), {"ok": True, "count": 2})
         self.assertEqual(
-            self.call("project_saved", project="a", repository="acme/app", push_fixes=push_fixes),
+            self.call("project_saved", project="a", repository="acme/app"),
             {"ok": True},
         )
 
@@ -41,18 +41,9 @@ class Ship(unittest.TestCase):
         self.assertEqual([p["repository"] for p in data["projects"]], ["acme/app", "acme/web"])
         for project in data["projects"]:
             self.assertNotIn("trusted", project)
-            self.assertIs(project["push_fixes"], False)
-        self.assertFalse(
-            self.call("project_saved", project="a", repository="../bad", push_fixes=False)["ok"]
-        )
-        self.assertFalse(
-            self.call("project_saved", project="a", repository="acme/app", push_fixes="true")["ok"]
-        )
-        self.assertFalse(
-            self.call("project_saved", project="none", repository="acme/app", push_fixes=False)[
-                "ok"
-            ]
-        )
+            self.assertNotIn("push_fixes", project)
+        self.assertFalse(self.call("project_saved", project="a", repository="../bad")["ok"])
+        self.assertFalse(self.call("project_saved", project="none", repository="acme/app")["ok"])
         for name in [
             "projects_synced",
             "project_saved",
@@ -102,7 +93,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(host.jobs, 2)
 
     def test_ci_only_recheck_never_calls_claude_or_pushes(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.ci = "pending"
         host.scan()
@@ -124,7 +115,6 @@ class Ship(unittest.TestCase):
             self.assertEqual(row["id"], latest["id"])
             self.assertEqual(row["created"], latest["created"])
             self.assertEqual(self.call("overview")["count"], 1)
-            self.call("project_saved", project="a", repository="acme/app", push_fixes=False)
             host.ci = "failure"
             self.assertTrue(self.call("ci_refreshed", review=row["id"])["ok"])
             self.assertEqual(
@@ -145,6 +135,7 @@ class Ship(unittest.TestCase):
     def test_specialist_findings_and_severity_survive_history(self) -> None:
         self.setup_project()
         host = Host(self)
+        host.pr["draft"] = True  # Inspect the report without a follow-up fix.
         host.performance = [
             {
                 "path": "src/app.py",
@@ -177,11 +168,17 @@ class Ship(unittest.TestCase):
         host = Host(self)
         host.bug()
         host.scan()
-        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertEqual(result["severity"], {"medium": 1})
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(row["id"])},
+        )
+        self.assertEqual(history["reviews"][1]["result"]["severity"], {"medium": 1})
 
     def test_verified_commit_and_second_review(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.pr["head"]["ref"] = "bugfix/app-1-new-branch"
@@ -201,25 +198,20 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_pushes_require_opt_in_even_after_a_cached_review(self) -> None:
-        self.setup_project()
-        first = Host(self)
-        first.bug()
-        first.scan()
-        self.assertFalse(any(path.endswith("/dispatches") for path in first.calls))
-        self.assertNotIn("/graphql", first.calls)
-        row = self.call("dashboard")["projects"][0]["reviews"][0]
-        self.assertEqual(row["result"]["status"], "findings")
-        self.assertTrue(
-            self.call("project_saved", project="a", repository="acme/app", push_fixes=True)["ok"]
-        )
-        second = Host(self)
-        second.bug()
-        second.scan()
-        self.assertEqual(second.commit_branch, "feature/app-1")
+    def test_board_mapping_needs_no_settings_save_before_a_confirmed_fix(self) -> None:
+        with patch("subprocess.run") as tool:
+            tool.return_value.stdout = json.dumps(
+                {"boards": [{"id": "a", "prefix": "APP", "github_sync": {"repo": "acme/app"}}]}
+            )
+            self.assertTrue(self.call("projects_synced")["ok"])
+        host = Host(self)
+        host.bug()
+        host.scan()
+        self.assertEqual(host.commit_branch, "feature/app-1")
+        self.assertEqual(host.calls.count("/graphql"), 1)
 
     def test_no_unsafe_push(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         for scenario in (
             "draft",
             "fork",
@@ -259,16 +251,22 @@ class Ship(unittest.TestCase):
                 if scenario in {"failed", "moved"}:
                     self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
 
-    def test_remapping_disables_verified_fixes(self) -> None:
-        self.setup_project(push_fixes=True)
-        self.assertIs(self.call("dashboard")["projects"][0]["push_fixes"], True)
-        self.assertTrue(
-            self.call("project_saved", project="a", repository="other/app", push_fixes=True)["ok"]
-        )
-        self.assertIs(self.call("dashboard")["projects"][0]["push_fixes"], False)
+    def test_remapping_requires_confirmation_for_the_new_repository(self) -> None:
+        self.setup_project()
+        self.assertTrue(self.call("project_saved", project="a", repository="other/app")["ok"])
+        with patch("subprocess.Popen") as start:
+            args = {"project": "a", "repository": "other/app", "number": 7, "refresh": False}
+            self.assertFalse(
+                self.call("pr_review_started", **args, fix_repository="acme/app")["ok"]
+            )
+            start.assert_not_called()
+            self.assertTrue(
+                self.call("pr_review_started", **args, fix_repository="other/app")["ok"]
+            )
+            start.assert_called_once()
 
     def test_write_scan_requires_confirmation_for_current_repository(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         with patch("subprocess.Popen") as start:
             for repo in ("", "other/app"):
                 reply = self.call(
@@ -296,7 +294,7 @@ class Ship(unittest.TestCase):
                     repository=repo,
                     number=number,
                     refresh=False,
-                    fix_repository="",
+                    fix_repository=repo,
                 )
                 self.assertEqual(reply["ok"], accepted)
             self.assertEqual(start.call_count, 1)
@@ -310,7 +308,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.jobs, 4)
 
     def test_failed_verification_does_not_rebill_review(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.verified = False
@@ -319,7 +317,7 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs), (1, 3))
 
     def test_stale_after_push_stops_without_reviewing_other_prs(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.after_push_changed = True
@@ -330,7 +328,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.diffs, 1)
 
     def test_changed_ticket_during_verification_blocks_commit(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.change_during_verification = True
@@ -339,7 +337,7 @@ class Ship(unittest.TestCase):
         self.assertNotIn("/graphql", host.calls)
 
     def test_no_second_attempt_on_unresolved_findings(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.unresolved = True
@@ -351,7 +349,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.jobs, 5)
 
     def test_mixed_patch_reviews_text_without_auto_fix_or_ready(self) -> None:
-        self.setup_project(push_fixes=True)
+        self.setup_project()
         host = Host(self)
         host.bug()
         host.files.append({"filename": "public/logo.png", "changes": 0, "status": "added"})
@@ -535,7 +533,7 @@ class Ship(unittest.TestCase):
     def test_no_bulk_fallback_or_stale_repository(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            args = {"project": "a", "refresh": False, "fix_repository": ""}
+            args = {"project": "a", "refresh": False, "fix_repository": "acme/app"}
             self.assertFalse(self.call("review_started", **args)["ok"])
             for fields in (
                 {},
@@ -754,7 +752,7 @@ class Host:
                 repository="acme/app",
                 number=number,
                 refresh=refresh,
-                fix_repository=project["repository"] if project["push_fixes"] else "",
+                fix_repository=project["repository"],
             )["ok"]
             project = self.test.call("dashboard")["projects"][0]
             assert project["error"] == error, project
