@@ -105,7 +105,8 @@ def dashboard() -> Result:
                 project.update(run="", error="Review interrupted. Start again to resume.")
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
-                json_remove(r.result,'$.standards','$.requirements',
+                json_remove(r.result,'$.standards','$.requirements','$.scope.skipped','$.scope.sources',
+                '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",

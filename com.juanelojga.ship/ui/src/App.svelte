@@ -79,6 +79,7 @@
   const states = {
     ready: ['Ready for review', 'success'],
     blocked: ['Blocked', 'warning'],
+    partial: ['Partial review', 'warning'],
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
@@ -215,6 +216,39 @@
       {r.result.branch} · {when(r.created)}{r.result.model ? ' · ' + r.result.model : ''}
     </p>
     {#if r.result.reason}<p>{r.result.reason}</p>{/if}
+    {#if r.result.scope}
+      {@const scope = r.result.scope}
+      <section class="axis">
+        <h3>Reviewed {scope.reviewed} of {scope.total} changed files</h3>
+        {#if scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
+          <p>GitHub returned an incomplete file list.</p>
+        {/if}
+        {#each scope.skipped ?? [] as item, i (i)}
+          <p>Skipped <code>{item.path}</code> · {item.reason}</p>
+        {/each}
+        {#each scope.recovered ?? [] as path, i (i)}
+          <p>Compared full revisions of <code>{path}</code></p>
+        {/each}
+        {#if scope.indexed !== undefined}
+          <details>
+            <summary>
+              Repository context · {scope.indexed} paths · {scope.sources?.length ?? 0} sources
+            </summary>
+            {#each scope.sources ?? [] as path, i (i)}
+              <p>
+                <code>{path}</code>
+                {#if scope.dependencies?.[path]?.length}
+                  <span class="meta">
+                    · Possible imports · {scope.dependencies[path].join(', ')}
+                  </span>
+                {/if}
+              </p>
+            {/each}
+          </details>
+          {#each scope.limitations ?? [] as limit, i (i)}<p class="meta">{limit}</p>{/each}
+        {/if}
+      </section>
+    {/if}
     {@render report('Code & standards', r.result.standards)}
     {@render report('Ticket requirements', r.result.requirements)}
     <div class="row">
@@ -439,8 +473,8 @@
               </div>
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Choosing Review sends that PR’s changes, repository guidance and Board ticket to
-                  Claude.
+                  Choosing Review sends changes, repository paths, related source, guidance and the
+                  Board ticket to Claude.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
@@ -627,8 +661,9 @@
           </span>
         {:else}
           For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends
-          changes, repository guidance and ticket details to Claude and proposed fixes to GitHub
-          Actions. Ship can push one verified commit to this PR’s source branch.
+          changes, repository paths, related source, guidance and ticket details to Claude and
+          proposed fixes to GitHub Actions. Ship can push one verified commit to this PR’s source
+          branch.
         {/if}
       </span>
     </div>

@@ -76,3 +76,6 @@ Ship's default mode for a repository. A **Review** reports findings without push
 
 **Squash and merge**:
 The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.
+
+**Partial review**:
+A **Review** that leaves at least one changed file unassessed. Ship names the gaps so the owner can inspect them before deciding whether to merge.
