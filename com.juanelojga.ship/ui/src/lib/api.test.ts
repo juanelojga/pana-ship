@@ -25,13 +25,17 @@ describe('call', () => {
 
 it('sends typed parameters for a forced review', async () => {
   const sendEvent = vi.fn().mockResolvedValue({ ok: true, run: '1' });
-  await createApi(stub({ sendEvent })).reviewStarted({
+  await createApi(stub({ sendEvent })).prReviewStarted({
     project: 'demo',
+    repository: 'example/workspace',
+    number: 208,
     refresh: true,
     fix_repository: '',
   });
-  expect(sendEvent).toHaveBeenCalledWith('review_started', {
+  expect(sendEvent).toHaveBeenCalledWith('pr_review_started', {
     project: 'demo',
+    repository: 'example/workspace',
+    number: 208,
     refresh: true,
     fix_repository: '',
   });

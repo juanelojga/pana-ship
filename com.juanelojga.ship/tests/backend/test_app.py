@@ -53,7 +53,15 @@ class Ship(unittest.TestCase):
                 "ok"
             ]
         )
-        for name in ["projects_synced", "project_saved", "review_started", "dashboard", "overview"]:
+        for name in [
+            "projects_synced",
+            "project_saved",
+            "pr_review_started",
+            "pr_squash_merged",
+            "open_pulls",
+            "dashboard",
+            "overview",
+        ]:
             self.assertFalse(
                 trick.call(name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "guest"})["ok"]
             )
@@ -167,19 +175,34 @@ class Ship(unittest.TestCase):
         self.setup_project(push_fixes=True)
         with patch("subprocess.Popen") as start:
             for repo in ("", "other/app"):
-                reply = self.call("review_started", project="a", refresh=False, fix_repository=repo)
+                reply = self.call(
+                    "pr_review_started",
+                    project="a",
+                    repository="acme/app",
+                    number=7,
+                    refresh=False,
+                    fix_repository=repo,
+                )
                 self.assertFalse(reply["ok"])
             start.assert_not_called()
 
-    def test_limits_active_scans(self) -> None:
+    def test_one_review_at_a_time_across_projects(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            self.assertTrue(
-                self.call("review_started", project="a", refresh=False, fix_repository="")["ok"]
-            )
-            self.assertFalse(
-                self.call("review_started", project="a", refresh=False, fix_repository="")["ok"]
-            )
+            for project, repo, number, accepted in (
+                ("a", "acme/app", 7, True),
+                ("a", "acme/app", 9, False),
+                ("b", "acme/web", 8, False),
+            ):
+                reply = self.call(
+                    "pr_review_started",
+                    project=project,
+                    repository=repo,
+                    number=number,
+                    refresh=False,
+                    fix_repository="",
+                )
+                self.assertEqual(reply["ok"], accepted)
             self.assertEqual(start.call_count, 1)
 
     def test_ticket_change_refreshes_review(self) -> None:
@@ -199,16 +222,16 @@ class Ship(unittest.TestCase):
         host.scan()
         self.assertEqual((host.diffs, host.jobs), (1, 3))
 
-    def test_stale_after_push_does_not_abort_other_prs(self) -> None:
+    def test_stale_after_push_stops_without_reviewing_other_prs(self) -> None:
         self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
         host.after_push_changed = True
         host.scan()
         rows = self.call("dashboard")["projects"][0]["reviews"]
-        self.assertEqual([r["number"] for r in rows], [9, 7])
-        self.assertEqual(rows[0]["result"]["status"], "ready")
-        self.assertEqual(rows[1]["result"]["status"], "blocked")
+        self.assertEqual([r["number"] for r in rows], [7])
+        self.assertEqual(rows[0]["result"]["status"], "blocked")
+        self.assertEqual(host.diffs, 1)
 
     def test_changed_ticket_during_verification_blocks_commit(self) -> None:
         self.setup_project(push_fixes=True)
@@ -248,19 +271,147 @@ class Ship(unittest.TestCase):
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
 
-    def test_paged_listing_and_closed_pr(self) -> None:
+    def test_listing_open_prs_never_starts_a_review(self) -> None:
         self.setup_project()
         host = Host(self)
         host.paged = True
+        with patch("services.github", side_effect=host.github), patch("subprocess.Popen") as start:
+
+            def page(n: int) -> dict[str, Any]:
+                return trick.call(
+                    "open_pulls",
+                    app_support=self.folder,
+                    env={"TRICK_CALLER_ROLE": "owner"},
+                    params={"project": "a", "page": str(n)},
+                )
+
+            self.assertTrue(page(1)["more"])
+            second = page(2)
+            self.assertFalse(second["more"])
+            self.assertEqual(second["repository"], "acme/app")
+            self.assertEqual(
+                second["pulls"],
+                [
+                    {
+                        "number": 7,
+                        "title": "Fix wallet",
+                        "draft": False,
+                        "ticket": "APP-1",
+                        "head": "a" * 40,
+                        "base": "c" * 40,
+                    }
+                ],
+            )
+            start.assert_not_called()
+        self.assertEqual(len(host.calls), 2)
+        self.assertEqual(self.call("overview")["count"], 0)
+
+    def test_squash_only_selected_pr_at_confirmed_revision(self) -> None:
+        self.setup_project()
+        host = Host(self)
         host.scan()
-        self.assertIn(
-            "/repos/acme/app/pulls?state=open&base=release%2Fnext&per_page=100&page=2", host.calls
+        with (
+            patch("services.credentials", return_value={}),
+            patch("services.HTTPSConnection") as https,
+        ):
+            conn = https.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [
+                json.dumps(host.pr).encode(),
+                json.dumps({"merged": True, "sha": "b" * 40}).encode(),
+            ]
+            reply = self.call(
+                "pr_squash_merged",
+                project="a",
+                repository="acme/app",
+                number=7,
+                head="a" * 40,
+                base="c" * 40,
+            )
+            self.assertEqual(reply, {"ok": True, "sha": "b" * 40})
+            get, put = conn.request.call_args_list
+            self.assertEqual(get.args[:2], ("GET", "/repos/acme/app/pulls/7"))
+            self.assertEqual(put.args[:2], ("PUT", "/repos/acme/app/pulls/7/merge"))
+            self.assertEqual(json.loads(put.args[2]), {"merge_method": "squash", "sha": "a" * 40})
+        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_no_merge_if_selection_or_live_pr_changed(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        args = {
+            "project": "a",
+            "repository": "acme/app",
+            "number": 7,
+            "head": "a" * 40,
+            "base": "c" * 40,
+        }
+        with patch("services.github") as github:
+            for change in (
+                {"repository": "elsewhere/app"},
+                {"number": 0},
+                {"head": ""},
+                {"base": "?"},
+            ):
+                self.assertFalse(self.call("pr_squash_merged", **(args | change))["ok"])
+            github.assert_not_called()
+            for live_change in (
+                {"draft": True},
+                {"state": "closed"},
+                {"number": 9},
+                {"base": {"ref": "main", "sha": "c" * 40}},
+                {"base": {"ref": "release/next", "sha": "b" * 40}},
+                {"head": {"sha": "d" * 40}},
+            ):
+                github.reset_mock()
+                github.return_value = host.pr | live_change
+                self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
+                self.assertEqual(github.call_count, 1)
+            github.side_effect = [host.pr, {"merged": False}]
+            self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
+
+    def test_only_selected_pr_is_read_and_other_results_survive(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan(number=9)
+        self.assertFalse(any("/pulls?" in call or "/pulls/7" in call for call in host.calls))
+        self.assertEqual((host.diffs, host.jobs), (1, 2))
+        host.scan()
+        self.assertEqual(
+            [r["number"] for r in self.call("dashboard")["projects"][0]["reviews"]], [9, 7]
         )
-        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_no_bulk_fallback_or_stale_repository(self) -> None:
+        self.setup_project()
+        with patch("subprocess.Popen") as start:
+            args = {"project": "a", "refresh": False, "fix_repository": ""}
+            self.assertFalse(self.call("review_started", **args)["ok"])
+            for fields in (
+                {},
+                {"number": 0},
+                {"number": -1},
+                {"number": True},
+                {"number": "7"},
+                {"number": [7, 9]},
+            ):
+                self.assertFalse(
+                    self.call("pr_review_started", repository="acme/app", **args, **fields)["ok"]
+                )
+            self.assertFalse(
+                self.call("pr_review_started", repository="acme/other", number=7, **args)["ok"]
+            )
+            start.assert_not_called()
+
+    def test_closed_or_retargeted_pr_never_starts_claude(self) -> None:
+        self.setup_project()
+        host = Host(self)
         host.pr["state"] = "closed"
-        host.scan()
-        self.assertEqual(self.call("dashboard")["projects"][0]["reviews"], [])
-        self.assertEqual(self.call("overview")["count"], 1)
+        host.scan(error="Choose an open PR targeting release/next.")
+        host.pr["state"] = "open"
+        host.pr["base"]["ref"] = "main"
+        host.scan(error="Choose an open PR targeting release/next.")
+        self.assertEqual((host.diffs, host.jobs), (0, 0))
 
 
 class Host:
@@ -384,7 +535,7 @@ class Host:
         )
         return {"key": "APP-1", "description": "New goal" if changed else self.requirement}
 
-    def scan(self, refresh: bool = False) -> None:
+    def scan(self, refresh: bool = False, number: int = 7, error: str = "") -> None:
 
         with (
             patch("subprocess.Popen") as start,
@@ -393,13 +544,17 @@ class Host:
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),
         ):
-            start.side_effect = lambda args, **kw: worker.run(args[-2], bool(int(args[-1])))
+            start.side_effect = lambda args, **kw: worker.run(
+                args[-3], int(args[-2]), bool(int(args[-1]))
+            )
             project = self.test.call("dashboard")["projects"][0]
             assert self.test.call(
-                "review_started",
+                "pr_review_started",
                 project="a",
+                repository="acme/app",
+                number=number,
                 refresh=refresh,
                 fix_repository=project["repository"] if project["push_fixes"] else "",
             )["ok"]
             project = self.test.call("dashboard")["projects"][0]
-            assert not project["error"], project
+            assert project["error"] == error, project

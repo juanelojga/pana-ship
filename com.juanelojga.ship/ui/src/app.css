@@ -84,6 +84,30 @@ header .meta,
 summary {
   cursor: pointer;
 }
+.pull {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--pana-space-3);
+  padding-block: var(--pana-space-4);
+}
+.pull-actions {
+  display: flex;
+  gap: var(--pana-space-2);
+  flex-wrap: wrap;
+}
+.merge-summary {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .pull {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pull-actions > button {
+    flex: 1 0 auto;
+  }
+}
+.pull + .pull,
 .review + .review,
 .settings + form {
   border-top: 1px solid var(--pana-color-border-strong);

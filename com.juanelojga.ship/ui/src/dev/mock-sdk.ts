@@ -4,6 +4,7 @@ import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
+  merged?: string[];
 }
 const KEY = 'mock-com.juanelojga.ship-v2';
 const now = () => Math.floor(Date.now() / 1000);
@@ -19,8 +20,8 @@ const sample = (
   number,
   current: 1,
   created: now() - 300,
-  head,
-  base: '0d2e1ab',
+  head: head.padEnd(40, '0'),
+  base: '0d2e1ab'.padEnd(40, '0'),
   result: {
     title,
     ticket,
@@ -80,6 +81,28 @@ function seed(): Db {
     ],
   };
 }
+const openPulls = [
+  {
+    number: 211,
+    title: 'Add a payment reminder',
+    ticket: 'APP-86',
+    draft: false,
+    head: 'd8f3b24'.padEnd(40, '0'),
+    base: '0d2e1ab'.padEnd(40, '0'),
+  },
+  ...seed()
+    .projects[0].reviews.filter((r) => r.current)
+    .map(({ number, head, base, result: { title, ticket, draft } }) => ({
+      number,
+      head,
+      base,
+      title,
+      ticket,
+      draft,
+    })),
+];
+const availablePulls = (db: Db, repository: string) =>
+  openPulls.filter((pr) => !db.merged?.includes(repository + '#' + pr.number));
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
@@ -106,6 +129,21 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           };
       }
       return { ok: false, error: 'Review changed. Refresh the queue.' };
+    },
+    open_pulls: (db, { project, page }) => {
+      if (project === undefined) return { ok: false, error: 'Missing project.' };
+      if (page === undefined) return { ok: false, error: 'Missing page.' };
+      if (!/^[+-]?[0-9]+$/.test(String(page).trim()))
+        return { ok: false, error: 'page must be a whole number.' };
+      const p = db.projects.find((p) => p.id === project);
+      if (!p?.repository) return { ok: false, error: 'Choose a connected project.' };
+      if (Number(page) < 1) return { ok: false, error: 'Choose a positive page number.' };
+      return {
+        ok: true,
+        repository: p.repository,
+        pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
+        more: false,
+      };
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
@@ -137,21 +175,65 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       Object.assign(p, { repository, push_fixes, error: '' });
       return { ok: true };
     },
-    review_started: (db, { project, refresh, fix_repository }) => {
+    pr_review_started: (db, { project, repository, number, refresh, fix_repository }) => {
+      if (project === undefined) return { ok: false, error: 'Missing project.' };
+      if (typeof project !== 'string') return { ok: false, error: 'project must be text.' };
+      if (repository === undefined) return { ok: false, error: 'Missing repository.' };
+      if (typeof repository !== 'string') return { ok: false, error: 'repository must be text.' };
+      if (number === undefined) return { ok: false, error: 'Missing number.' };
+      if (typeof number !== 'number' || !Number.isInteger(number))
+        return { ok: false, error: 'number must be a whole number.' };
+      if (refresh === undefined) return { ok: false, error: 'Missing refresh.' };
+      if (typeof refresh !== 'boolean')
+        return { ok: false, error: 'refresh must be true or false.' };
+      if (number < 1) return { ok: false, error: 'Choose a positive PR number.' };
+      const p = db.projects.find((p) => p.id === project);
+      if (!p?.repository || p.repository !== repository || db.projects.some((x) => x.run))
+        return { ok: false, error: 'Choose a connected project with no review running.' };
       if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
       if (typeof fix_repository !== 'string')
         return { ok: false, error: 'fix_repository must be text.' };
-      const p = db.projects.find((p) => p.id === project);
-      if (!p?.repository || p.run)
-        return { ok: false, error: 'Choose a connected project with no review running.' };
       if (fix_repository !== (p.push_fixes ? p.repository : ''))
         return {
           ok: false,
-          error: 'Repository settings changed. Refresh and confirm the scan again.',
+          error: 'Repository settings changed. Refresh and confirm the review again.',
         };
-      p.scanned = now();
-      if (refresh) for (const r of p.reviews) if (r.current) r.created = p.scanned;
+      const pr = availablePulls(db, p.repository).find((r) => r.number === number);
+      const old = p.reviews.find((r) => r.number === number && r.current);
+      p.error = pr ? '' : 'Choose an open PR targeting release/next.';
+      if (pr && (refresh || !old || old.result.status === 'blocked')) {
+        const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
+        const row = old
+          ? structuredClone(old)
+          : sample(id, number, pr.title, pr.ticket, 'd8f3b24', 'ready');
+        if (old) old.current = 0;
+        p.scanned = now();
+        p.reviews.unshift({ ...row, id, created: p.scanned });
+      }
       return { ok: true, run: 'demo' };
+    },
+    pr_squash_merged: (db, { project, repository, number, head, base }) => {
+      for (const [key, value] of Object.entries({ project, repository, number, head, base })) {
+        if (value === undefined) return { ok: false, error: 'Missing ' + key + '.' };
+        if (key === 'number' ? !Number.isInteger(value) : typeof value !== 'string')
+          return {
+            ok: false,
+            error: key + ' must be ' + (key === 'number' ? 'a whole number.' : 'text.'),
+          };
+      }
+      if (Number(number) < 1 || ![head, base].every((sha) => /^[0-9a-f]{40}$/.test(String(sha))))
+        return { ok: false, error: 'Refresh open PRs and select a valid revision.' };
+      const p = db.projects.find((p) => p.id === project);
+      if (!p?.repository || p.repository !== repository || p.run)
+        return { ok: false, error: 'Check the repository and wait for any review to finish.' };
+      const pr = availablePulls(db, p.repository).find((pr) => pr.number === number);
+      if (!pr || pr.draft || pr.head !== head || pr.base !== base)
+        return {
+          ok: false,
+          error: 'PR or target changed. Refresh open PRs and check the revision.',
+        };
+      (db.merged ??= []).push(p.repository + '#' + pr.number);
+      return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },

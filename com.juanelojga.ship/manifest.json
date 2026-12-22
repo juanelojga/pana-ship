@@ -11,8 +11,24 @@
       "schema": { "project": "string", "repository": "string", "push_fixes": "boolean" },
       "handler": "scripts/run.sh"
     },
-    "review_started": {
-      "schema": { "project": "string", "refresh": "boolean", "fix_repository": "string" },
+    "pr_review_started": {
+      "schema": {
+        "project": "string",
+        "repository": "string",
+        "number": "integer",
+        "refresh": "boolean",
+        "fix_repository": "string"
+      },
+      "handler": "scripts/run.sh"
+    },
+    "pr_squash_merged": {
+      "schema": {
+        "project": "string",
+        "repository": "string",
+        "number": "integer",
+        "head": "string",
+        "base": "string"
+      },
       "handler": "scripts/run.sh"
     }
   },
@@ -21,6 +37,11 @@
     "dashboard": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
     "review_history": {
       "params": { "review": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "open_pulls": {
+      "params": { "project": "string", "page": "string" },
       "handler": "scripts/run.sh",
       "returns": "object"
     }

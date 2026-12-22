@@ -40,6 +40,16 @@ export type DashboardReply = Result & { projects: Project[] };
 
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
+export type Pull = {
+  number: number;
+  head: string;
+  base: string;
+  title: string;
+  ticket: string;
+  draft: boolean;
+};
+export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more: boolean };
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
@@ -55,11 +65,25 @@ export function createApi(trick: TrickSdk) {
     projectsSynced: () => call(trick.sendEvent<Result & { count: number }>('projects_synced')),
     projectSaved: (input: { project: string; repository: string; push_fixes: boolean }) =>
       call(trick.sendEvent<Result>('project_saved', input)),
-    reviewStarted: (input: { project: string; refresh: boolean; fix_repository: string }) =>
-      call(trick.sendEvent<Result & { run: string }>('review_started', input)),
     dashboard: () => call(trick.query<DashboardReply>('dashboard')),
     reviewHistory: (input: { review: string }) =>
       call(trick.query<ReviewHistoryReply>('review_history', input)),
+    openPulls: (input: { project: string; page: string }) =>
+      call(trick.query<OpenPullsReply>('open_pulls', input)),
+    prReviewStarted: (input: {
+      project: string;
+      repository: string;
+      number: number;
+      refresh: boolean;
+      fix_repository: string;
+    }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
+    prSquashMerged: (input: {
+      project: string;
+      repository: string;
+      number: number;
+      head: string;
+      base: string;
+    }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

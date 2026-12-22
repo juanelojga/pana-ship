@@ -64,20 +64,43 @@ class Handlers(unittest.TestCase):
         )
         self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
 
-    def test_review_started_replies(self) -> None:
-        reply = self.run_handler(
-            "EVENT", "review_started", project="a", refresh=False, fix_repository=""
-        )
-        self.assertEqual(
-            reply, {"ok": False, "error": "Choose a connected project with no review running."}
-        )
-
     def test_dashboard_replies(self) -> None:
         self.assertEqual(self.run_handler("QUERY", "dashboard"), {"ok": True, "projects": []})
 
     def test_review_history_replies(self) -> None:
         reply = self.run_handler("QUERY", "review_history", review="1")
         self.assertEqual(reply, {"ok": False, "error": "Review changed. Refresh the queue."})
+
+    def test_open_pulls_replies(self) -> None:
+        reply = self.run_handler("QUERY", "open_pulls", project="a", page="1")
+        self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
+
+    def test_pr_review_started_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT",
+            "pr_review_started",
+            project="a",
+            repository="acme/app",
+            number=7,
+            refresh=False,
+            fix_repository="",
+        )
+        self.assertEqual(
+            reply, {"ok": False, "error": "Choose a connected project with no review running."}
+        )
+
+    def test_pr_squash_merged_replies(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        reply = self.run_handler(
+            "EVENT",
+            "pr_squash_merged",
+            project="a",
+            repository="acme/app",
+            number=7,
+            head="a" * 40,
+            base="c" * 40,
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
