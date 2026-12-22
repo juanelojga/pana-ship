@@ -102,6 +102,16 @@ class Handlers(unittest.TestCase):
         )
         self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
 
+    def test_ci_refreshed_replies(self) -> None:
+        reply = self.run_handler("EVENT", "ci_refreshed", review=1)
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Select a current completed review and wait for any running review.",
+            },
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

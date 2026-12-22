@@ -12,6 +12,16 @@ Both review passes see a repository map at the selected revision. Ship reads the
 
 If a patch is missing or incomplete, Ship tries to compare full text at the merge base and head, including additions, deletions and renames. It attempts up to twelve recoveries. Binary, oversized, likely sensitive or inaccessible files stay listed with reasons. Other readable changes still get reviewed. A **Partial review** cannot become Ready or push fixes. With no readable changes Ship skips Claude entirely. Raw source context is transient. Saved reports include file names and may quote evidence.
 
+## Findings and GitHub checks
+
+The first Claude call reviews code and repository standards, defensive coding practices, performance, test coverage and visual design or UX. The second checks Board requirements independently. Each finding includes severity (critical, high, medium or low), a changed path, evidence and a regression check. These are source assessments. Ship does not run tests, measure performance or inspect browser screenshots on the host.
+
+**Ready for review** requires all changes to be readable, no findings and at least one successful GitHub check run or commit status for the exact head. All reported checks must pass. Missing, pending, failed, cancelled, skipped, neutral or unreadable results withhold Ready. The GitHub connection needs read access to Checks and Commit statuses. Ship reads up to 1,000 results per source and treats incomplete responses as unknown. It cannot infer which required jobs should have been created. GitHub still enforces its own merge rules.
+
+Open a completed review and choose **Recheck CI** to refresh that snapshot without spending Claude credits or proposing fixes. Changed review inputs require a new review. Earlier reviews without CI evidence need a fresh review before they can show Ready.
+
+The [optional browser, visual and coverage workflow](verification/README.md) runs in the target repository. Adapt its tests, thresholds and approved screenshots there. Ship displays the reported check results. An absent optional category says **Not reported** and does not by itself block Ready. A reported failure does.
+
 ## Squash and merge one PR
 
 Choose **List open PRs**, then **Squash and merge** on a non-draft PR. The dialog shows the repository, PR, revision, destination and Ship review status. Confirm to combine the changes into one commit on `release/next` and close the PR. Cancel leaves it open. Only the owner can confirm a merge in the dialog. Pana directs chat requests to this button so the owner sees the exact revision before merging. This manual action works independently of reviews and verified fixes. A missing or blocked Ship review does not prevent a manual merge.

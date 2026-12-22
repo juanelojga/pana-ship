@@ -1,9 +1,11 @@
 // The only file that knows handler names. Components and stores call this, never the SDK.
 import type { Result, TrickSdk } from './sdk';
 
+export type Severity = 'critical' | 'high' | 'medium' | 'low';
+export type CheckState = 'passed' | 'pending' | 'failed' | 'unknown' | 'missing';
 export interface Report {
   summary: string;
-  findings: { path: string; evidence: string; test: string }[];
+  findings: { severity?: Severity; path: string; evidence: string; test: string }[];
 }
 export interface Review {
   id: number;
@@ -18,7 +20,7 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial';
+    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'ci';
     scope?: {
       reviewed: number;
       total: number;
@@ -30,6 +32,18 @@ export interface Review {
       dependencies?: Record<string, string[]>;
       limitations?: string[];
     };
+    severity?: Partial<Record<Severity, number>>;
+    ci?: {
+      checked?: number;
+      state: CheckState;
+      head: string;
+      summary: string;
+      checks?: { name: string; kind: string; state: CheckState }[];
+    };
+    security?: Report;
+    performance?: Report;
+    coverage?: Report;
+    ux?: Report;
     standards?: Report;
     requirements?: Report;
     reason?: string;
@@ -95,6 +109,8 @@ export function createApi(trick: TrickSdk) {
       head: string;
       base: string;
     }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
+    ciRefreshed: (input: { review: number }) =>
+      call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

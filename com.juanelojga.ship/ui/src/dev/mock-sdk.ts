@@ -6,7 +6,7 @@ interface Db {
   projects: Project[];
   merged?: string[];
 }
-const KEY = 'mock-com.juanelojga.ship-v3';
+const KEY = 'mock-com.juanelojga.ship-v4';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -29,6 +29,20 @@ const sample = (
     draft: false,
     model: 'Claude · demo',
     status,
+    ci: {
+      state: 'passed',
+      head: head.padEnd(40, '0'),
+      summary: 'All reported GitHub checks passed.',
+      checks: [
+        { name: 'Build', kind: 'ci', state: 'passed' },
+        { name: 'Ship / Coverage', kind: 'coverage', state: 'passed' },
+        { name: 'Ship / Browser', kind: 'browser', state: 'passed' },
+      ],
+    },
+    security: { summary: 'The change keeps existing access checks in place.', findings: [] },
+    performance: { summary: 'No additional requests in the update loop.', findings: [] },
+    coverage: { summary: 'The supplied tests exercise the main update path.', findings: [] },
+    ux: { summary: 'Check keyboard focus and the empty state in a browser.', findings: [] },
     standards: { summary: 'Checked exception handling and repository conventions.', findings: [] },
     requirements: { summary: 'The change covers the acceptance criteria.', findings: [] },
   },
@@ -48,10 +62,12 @@ function seed(): Db {
     recovered: ['tests/test_invoice.py'],
     limitations: ['Only a sample of potential callers and tests was searched.'],
   };
+  invoice.result.severity = { high: 1 };
   invoice.result.requirements = {
     summary: 'A removed line still counts toward the subtotal.',
     findings: [
       {
+        severity: 'high',
         path: 'src/invoices.py',
         evidence: 'Removing the final item leaves its previous price in the subtotal.',
         test: 'Remove the last item and expect a zero balance.',
@@ -128,7 +144,24 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
-            result: { ...r.result, standards: undefined, requirements: undefined },
+            result: {
+              ...r.result,
+              standards: undefined,
+              requirements: undefined,
+              coverage: undefined,
+              performance: undefined,
+              ux: undefined,
+              security: undefined,
+              ci: r.result.ci && { ...r.result.ci, checks: undefined },
+              scope: r.result.scope && {
+                ...r.result.scope,
+                skipped: undefined,
+                sources: undefined,
+                dependencies: undefined,
+                limitations: undefined,
+                recovered: undefined,
+              },
+            },
           })),
       })),
     }),
@@ -247,6 +280,33 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         };
       (db.merged ??= []).push(p.repository + '#' + pr.number);
       return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
+    },
+    ci_refreshed: (db, { review }) => {
+      if (review === undefined) return { ok: false, error: 'Missing review.' };
+      if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
+      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+      const row = project?.reviews.find((r) => r.id === review);
+      if (
+        !project ||
+        !row?.result.ci ||
+        !['ci', 'ready', 'findings'].includes(row.result.status) ||
+        db.projects.some((p) => p.run)
+      )
+        return {
+          ok: false,
+          error: 'Select a current completed review and wait for any running review.',
+        };
+      const open = availablePulls(db, project.repository).some(
+        (pr) => pr.number === row.number && pr.head === row.head,
+      );
+      project.error = open ? '' : 'Choose an open PR targeting release/next.';
+      const ci = row.result.ci;
+      ci.checked = Date.now() / 1000;
+      ci.state = open ? 'passed' : 'unknown';
+      ci.summary = project.error || 'All reported GitHub checks passed.';
+      ci.checks = open ? ci.checks?.map((c) => ({ ...c, state: 'passed' })) : [];
+      if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
+      return { ok: true, run: 'demo' };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },

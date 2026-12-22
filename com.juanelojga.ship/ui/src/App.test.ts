@@ -208,3 +208,55 @@ it('shows the covered files, missing patches and dependency evidence', async () 
   expect(screen.getByText('public/logo.png')).toBeTruthy();
   expect(screen.getByText(/Possible imports.*src\/totals.py/)).toBeTruthy();
 });
+
+it('distinguishes reviewed risks, severity and observed CI from missing checks', async () => {
+  render(App, { api: setup() });
+  await fireEvent.click(await screen.findByText('Keep invoice totals in sync'));
+  await screen.findByText('GitHub checks');
+  for (const label of [
+    'Security practices',
+    'Performance',
+    'Test coverage',
+    'Visual design & UX',
+    'high',
+    'Ship / Browser',
+    'Visual regression · Not reported',
+  ]) {
+    expect(screen.getByText(label)).toBeTruthy();
+  }
+});
+
+it('refreshes only GitHub checks without starting a review', async () => {
+  const api = setup();
+  const refresh = vi.spyOn(api, 'ciRefreshed');
+  const start = vi.spyOn(api, 'prReviewStarted');
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Restore saved filters'));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Recheck CI' }));
+  expect(refresh).toHaveBeenCalledExactlyOnceWith({ review: 3 });
+  expect(await screen.findByText(/CI checked ·/)).toBeTruthy();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it('does not carry Ready across a change of Board ticket on the same commit', async () => {
+  const api = setup();
+  const list = api.openPulls;
+  api.openPulls = async (input) => {
+    const data = await list(input);
+    return {
+      ...data,
+      pulls: data.pulls.map((pr) =>
+        pr.number === 205 ? { ...pr, title: 'APP-96 Change filters', ticket: 'APP-96' } : pr,
+      ),
+    };
+  };
+  render(App, { api });
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  await fireEvent.click(await screen.findByText('List open PRs'));
+  expect(await screen.findByText(/Last review · Earlier revision/)).toBeTruthy();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Squash and merge PR #205' }));
+  expect(dialog.textContent).toContain('Ship reviewed an earlier revision');
+});

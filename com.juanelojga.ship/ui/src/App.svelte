@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
   import { Queue } from './lib/queue.svelte';
@@ -78,13 +79,28 @@
     });
   const states = {
     ready: ['Ready for review', 'success'],
+    ci: ['CI unverified', 'warning'],
     blocked: ['Blocked', 'warning'],
     partial: ['Partial review', 'warning'],
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
+  const ciKinds = [
+    { kind: 'security', label: 'Security' },
+    { kind: 'coverage', label: 'Coverage' },
+    { kind: 'browser', label: 'Browser tests' },
+    { kind: 'visual', label: 'Visual regression' },
+  ];
+  const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
+  const loadedAt = new SvelteMap<number, number | undefined>();
+  $effect(() => {
+    for (const r of reviews) {
+      if (loadedAt.has(r.id) && loadedAt.get(r.id) !== r.result.ci?.checked) loadReview(r.id);
+    }
+  });
   function loadReview(id: number) {
+    loadedAt.set(id, reviews.find((r) => r.id === id)?.result.ci?.checked);
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
@@ -103,6 +119,15 @@
   } | null>(null);
   let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
 
+  function outdated(saved: Review, pr: Pull) {
+    return (
+      saved.head !== pr.head ||
+      saved.base !== pr.base ||
+      saved.result.title !== pr.title ||
+      saved.result.draft !== pr.draft ||
+      saved.result.ticket !== pr.ticket
+    );
+  }
   function askMerge(pr: Pull, saved?: Review) {
     const { number, head, base, title } = pr;
     merge = {
@@ -110,7 +135,7 @@
       title,
       status: !saved
         ? 'No Ship review'
-        : saved.head !== head || saved.base !== base
+        : outdated(saved, pr)
           ? 'Ship reviewed an earlier revision'
           : states[saved.result.status][0],
     };
@@ -202,7 +227,14 @@
       <p>{pass.summary}</p>
       {#each pass.findings as issue, i (i)}
         <div class="finding">
-          <code>{issue.path}</code>
+          <div class="row">
+            {#if issue.severity}<span
+                class={'pana-badge pana-badge--' + severityColors[issue.severity]}
+              >
+                {issue.severity}
+              </span>{/if}
+            <code>{issue.path}</code>
+          </div>
           <p>{issue.evidence}</p>
           <p><strong>Regression check</strong> · {issue.test}</p>
         </div>
@@ -249,8 +281,57 @@
         {/if}
       </section>
     {/if}
+    {#if r.result.ci}
+      {@const ci = r.result.ci}
+      <section class="axis">
+        <div class="row spread">
+          <h3>GitHub checks</h3>
+          <span
+            class={'pana-badge pana-badge--' +
+              (ci.state === 'passed' ? 'success' : ci.state === 'failed' ? 'error' : 'warning')}
+          >
+            {ci.state}
+          </span>
+        </div>
+        <p>{ci.summary}</p>
+        {#if ci.checked}<p class="meta">CI checked · {when(ci.checked)}</p>{/if}
+        {#if r.current && ['ci', 'ready', 'findings'].includes(r.result.status)}
+          <div class="row">
+            <button
+              class="pana-button pana-button--secondary pana-button--sm"
+              type="button"
+              disabled={busy}
+              onclick={() => store.act(() => api.ciRefreshed({ review: r.id }))}
+            >
+              Recheck CI
+            </button>
+            <span class="meta">No Claude credits</span>
+          </div>
+        {/if}
+        {#each ci.checks ?? [] as check, i (i)}
+          <div class="row spread"><span>{check.name}</span><strong>{check.state}</strong></div>
+        {/each}
+        {#each ciKinds as group (group.kind)}
+          {#if !ci.checks?.some((c) => c.kind === group.kind)}
+            <p class="meta">{group.label} · Not reported</p>
+          {/if}
+        {/each}
+        <a
+          class="pana-link"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={'https://github.com/' + project.repository + '/commit/' + r.head}
+        >
+          View commit {r.head.slice(0, 8)} ↗
+        </a>
+      </section>
+    {/if}
     {@render report('Code & standards', r.result.standards)}
     {@render report('Ticket requirements', r.result.requirements)}
+    {@render report('Security practices', r.result.security)}
+    {@render report('Performance', r.result.performance)}
+    {@render report('Test coverage', r.result.coverage)}
+    {@render report('Visual design & UX', r.result.ux)}
     <div class="row">
       <a
         class="pana-link"
@@ -486,7 +567,9 @@
                           #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
                         </span>
                         {#if saved}<span class="meta">
-                            Last review · {states[saved.result.status][0]} · {when(saved.created)}
+                            Last review · {outdated(saved, pr)
+                              ? 'Earlier revision'
+                              : states[saved.result.status][0]} · {when(saved.created)}
                           </span>{/if}
                       </span>
                       <div class="pull-actions">
@@ -583,6 +666,13 @@
                         #{r.number} · {r.result.ticket || 'No ticket'} ·
                         <code>{r.head.slice(0, 8)}</code>{r.result.draft ? ' · Draft' : ''}
                       </span>
+                      {#if r.result.severity && Object.keys(r.result.severity).length}
+                        <span class="meta">
+                          {Object.entries(r.result.severity)
+                            .map(([level, count]) => count + ' ' + level)
+                            .join(' · ')}
+                        </span>
+                      {/if}
                     </span>{@render status(r)}<Icon
                       name="arrow-down-01"
                       class="pana-icon pana-icon--sm pana-icon--secondary"
