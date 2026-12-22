@@ -1,7 +1,6 @@
 """Owner-only Ship handlers. Network work runs outside SQLite transactions."""
 
 import json
-import re
 import subprocess
 import sys
 import time
@@ -27,7 +26,12 @@ CREATE TABLE queue(
  project TEXT, repository TEXT, number INTEGER, review INTEGER REFERENCES reviews(id),
  PRIMARY KEY(project,repository,number)
 );
-"""
+""",
+    # A list of individual branches never grants permission across a repository.
+    """
+ALTER TABLE projects DROP COLUMN trusted;
+ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
+""",
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -70,26 +74,16 @@ def project_saved() -> Result:
     owner()
     project = trick.payload("project")
     repo = trick.payload("repository").strip()
-    names = trick.payload("trusted").split()
+    push_fixes = trick.payload("push_fixes", bool)
     if not board.valid_repo(repo):
         raise Fail("Enter a GitHub repository as owner/name.")
-    for name in names:
-        if (
-            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", name)
-            or name in {"main", "master", "HEAD", "release"}
-            or name.startswith(("refs/", "release/"))
-            or ".." in name
-            or "//" in name
-            or name.endswith((".", "/"))
-        ):
-            raise Fail("Use exact feature branch names separated by spaces.")
     with trick.db() as conn:
         if not conn.execute(
             """UPDATE projects SET repository=?,
-          trusted=CASE WHEN repository='' OR repository=? THEN ? ELSE '' END,
+          push_fixes=CASE WHEN repository='' OR repository=? THEN ? ELSE 0 END,
           scanned=CASE WHEN repository=? THEN scanned ELSE 0 END,error='',run=''
           WHERE id=? AND active=1 AND (run='' OR updated<=?)""",
-            (repo, repo, " ".join(dict.fromkeys(names)), repo, project, time.time() - LEASE),
+            (repo, repo, push_fixes, repo, project, time.time() - LEASE),
         ).rowcount:
             raise Fail("Select an available project and wait for any review to finish.")
     return None
@@ -100,16 +94,21 @@ def review_started() -> Result:
     owner()
     project = trick.payload("project")
     refresh = trick.payload("refresh", bool)
+    fix_repository = trick.payload("fix_repository")
     host_python = "/opt/mano/system/.venv/bin/python"
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
-        if not conn.execute(
+        settings = conn.execute(
             """UPDATE projects SET run=?,updated=?,error=''
-          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)""",
+          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)
+          RETURNING repository,push_fixes""",
             (run, now, project, now - LEASE),
-        ).rowcount:
+        ).fetchone()
+        if not settings:
             raise Fail("Choose a connected project with no review running.")
+        if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
+            raise Fail("Repository settings changed. Refresh and confirm the scan again.")
     try:
         subprocess.Popen(  # noqa: S603
             [
@@ -138,12 +137,13 @@ def dashboard() -> Result:
         projects = []
         for row in conn.execute("SELECT * FROM projects WHERE active=1 ORDER BY prefix"):
             project = dict(row)
+            project["push_fixes"] = bool(row["push_fixes"])
             if project["run"] and project["updated"] <= time.time() - LEASE:
                 project.update(run="", error="Review interrupted. Start again to resume.")
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
                 json_remove(r.result,'$.standards','$.requirements',
-                '$.trusted','$.fingerprint') AS result
+                '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
@@ -160,7 +160,7 @@ def review_history() -> Result:
     with trick.db() as conn:
         rows = conn.execute(
             """SELECT r.id,r.number,r.head,r.base,r.created,r.id=q.review AS current,
-        json_remove(r.result,'$.trusted','$.fingerprint') AS result
+        json_remove(r.result,'$.trusted','$.push_fixes','$.fingerprint') AS result
         FROM queue q JOIN reviews r USING(project,repository,number)
         JOIN projects p ON p.id=q.project AND p.repository=q.repository
         WHERE p.active=1 AND q.review=? ORDER BY r.id DESC LIMIT 6""",

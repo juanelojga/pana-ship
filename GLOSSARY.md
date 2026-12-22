@@ -70,3 +70,6 @@ Ship's assessment of one revision of a pull request against repository standards
 
 **Verified fix**:
 A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward.
+
+**Review only**:
+Ship's default mode for a repository. A **Review** reports findings without pushing a **Verified fix** to the pull request's source branch.

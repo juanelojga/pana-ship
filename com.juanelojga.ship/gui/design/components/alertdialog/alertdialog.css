@@ -1,0 +1,19 @@
+/*
+ * AlertDialog = the Dialog alert variant (pana-dialog--alert, see dialog.css).
+ * It looks exactly like the Dialog confirmation; only behavior differs (alertdialog.js):
+ * role="alertdialog", no close X, the scrim never dismisses, Escape or a footer button closes it.
+ *
+ *   <dialog class="pana-dialog pana-dialog--alert" id="del" role="alertdialog" aria-labelledby="del-t" aria-describedby="del-d">
+ *     <form method="dialog" class="pana-dialog__form">
+ *       <div class="pana-dialog__header"><div class="pana-dialog__titles"><h2 class="pana-dialog__title" id="del-t">…</h2></div></div>
+ *       <div class="pana-dialog__content"><span id="del-d">…</span></div>
+ *       <div class="pana-dialog__footer">secondary Cancel [autofocus] + primary/destructive confirm</div>
+ *     </form>
+ *   </dialog>
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+@import "../button/button.css";
+@import "../dialog/dialog.css";

@@ -5,7 +5,7 @@ import type { Project, Review } from '../lib/api';
 interface Db {
   projects: Project[];
 }
-const KEY = 'mock-com.juanelojga.ship';
+const KEY = 'mock-com.juanelojga.ship-v2';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -56,7 +56,7 @@ function seed(): Db {
         id: 'demo',
         prefix: 'APP',
         repository: 'example/workspace',
-        trusted: '',
+        push_fixes: false,
         run: '',
         scanned: now() - 300,
         error: '',
@@ -71,7 +71,7 @@ function seed(): Db {
         id: 'docs',
         prefix: 'DOC',
         repository: '',
-        trusted: '',
+        push_fixes: false,
         run: '',
         scanned: 0,
         error: '',
@@ -118,17 +118,11 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
-      let names = String(input.trusted).trim().split(/\s+/).filter(Boolean);
+      if (!('push_fixes' in input)) return { ok: false, error: 'Missing push_fixes.' };
+      if (typeof input.push_fixes !== 'boolean')
+        return { ok: false, error: 'push_fixes must be true or false.' };
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
-      if (
-        names.some(
-          (n) =>
-            !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(n) ||
-            /^(main|master|HEAD|release)$|^(refs|release)\/|\.\.|\/\/|[./]$/.test(n),
-        )
-      )
-        return { ok: false, error: 'Use exact feature branch names separated by spaces.' };
       const p = db.projects.find((p) => p.id === input.project);
       if (!p || p.run)
         return {
@@ -136,17 +130,25 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           error: 'Select an available project and wait for any review to finish.',
         };
       if (repository !== p.repository) {
-        if (p.repository) names = [];
         p.reviews = [];
         p.scanned = 0;
       }
-      Object.assign(p, { repository, trusted: [...new Set(names)].join(' '), error: '' });
+      const push_fixes = (!p.repository || p.repository === repository) && input.push_fixes;
+      Object.assign(p, { repository, push_fixes, error: '' });
       return { ok: true };
     },
-    review_started: (db, { project, refresh }) => {
+    review_started: (db, { project, refresh, fix_repository }) => {
+      if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
+      if (typeof fix_repository !== 'string')
+        return { ok: false, error: 'fix_repository must be text.' };
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.run)
         return { ok: false, error: 'Choose a connected project with no review running.' };
+      if (fix_repository !== (p.push_fixes ? p.repository : ''))
+        return {
+          ok: false,
+          error: 'Repository settings changed. Refresh and confirm the scan again.',
+        };
       p.scanned = now();
       if (refresh) for (const r of p.reviews) if (r.current) r.created = p.scanned;
       return { ok: true, run: 'demo' };

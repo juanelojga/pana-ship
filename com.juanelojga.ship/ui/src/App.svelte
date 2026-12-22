@@ -13,6 +13,9 @@
   });
   let selected = $state('');
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
+  let repository = $derived(project?.repository ?? '');
+  let remapping = $derived(!!project?.repository && repository.trim() !== project.repository);
+  let pushFixes = $derived(!remapping && !!project?.push_fixes);
   let options = $derived(
     store.projects.map((p) => ({
       value: p.id,
@@ -43,17 +46,38 @@
     selected = value;
     store.error = '';
   }
+  let dialog: HTMLDialogElement;
+  let pending = $state<Parameters<Api['reviewStarted']>[0] | null>(null);
+
   function scan(refresh: boolean) {
-    const id = project.id;
-    void store.act(() => api.reviewStarted({ project: id, refresh }));
+    const request = {
+      project: project.id,
+      refresh,
+      fix_repository: project.push_fixes ? project.repository : '',
+    };
+    if (!request.fix_repository) {
+      void store.act(() => api.reviewStarted(request));
+      return;
+    }
+    pending = request;
+    dialog.returnValue = '';
+    dialog.showModal();
   }
+
+  function confirmScan() {
+    const request = pending;
+    pending = null;
+    if (dialog.returnValue === 'confirm' && request)
+      void store.act(() => api.reviewStarted(request));
+  }
+
   function save(e: SubmitEvent) {
     e.preventDefault();
     const data = new FormData(e.currentTarget as HTMLFormElement);
     const input = {
       project: project.id,
       repository: String(data.get('repo')),
-      trusted: String(data.get('trusted')),
+      push_fixes: data.has('push_fixes'),
     };
     void store.act(() => api.projectSaved(input));
   }
@@ -217,10 +241,10 @@
             </button>
           {/if}
         </div>
-        {#key JSON.stringify([project.id, project.repository, project.trusted])}
+        {#key JSON.stringify([project.id, project.repository, project.push_fixes])}
           <details open={!project.repository}>
             <summary class="settings">
-              Repository settings · {project.trusted ? 'Verified fixes enabled' : 'Review only'}
+              Repository settings · {project.push_fixes ? 'Verified fixes enabled' : 'Review only'}
             </summary>
             <form class="stack" onsubmit={save}>
               <div class="pana-field">
@@ -234,29 +258,30 @@
                     name="repo"
                     required
                     placeholder="owner/repository"
-                    value={project.repository}
+                    bind:value={repository}
                   />
                 </div>
               </div>
-              <div class="pana-field">
-                <div class="pana-field__labels">
-                  <label class="pana-field__label" for="trusted">Trusted branches</label>
-                </div>
-                <div class="pana-text-input">
+              <div class="pana-checkbox-input">
+                <label class="pana-checkbox-input__row">
                   <input
-                    class="pana-text-input__input"
-                    id="trusted"
-                    name="trusted"
-                    aria-describedby="trust-help"
-                    placeholder="feature/app-42 feature/app-53"
-                    value={project.trusted}
+                    type="checkbox"
+                    class="pana-checkbox"
+                    name="push_fixes"
+                    aria-describedby="fixes-help"
+                    bind:checked={pushFixes}
+                    disabled={remapping}
                   />
-                </div>
+                  <span class="pana-checkbox-input__labels">
+                    <span class="pana-checkbox-input__label">Push verified fixes</span>
+                    <span class="pana-checkbox-input__description" id="fixes-help">
+                      {remapping
+                        ? 'Save the new repository before enabling fixes.'
+                        : 'After ship-verify.yml passes, Ship can push one fix per scan to each eligible PR’s source branch.'}
+                    </span>
+                  </span>
+                </label>
               </div>
-              <p class="meta" id="trust-help">
-                Separate exact names with spaces. Ship can push one fix per PR after ship-verify.yml
-                passes. Leave blank for read-only reviews. Changing repositories clears the list.
-              </p>
               <div class="row">
                 <button class="pana-button pana-button--secondary" type="submit" disabled={busy}>
                   Save settings
@@ -362,3 +387,38 @@
     {/if}
   {/if}
 </main>
+
+<dialog
+  bind:this={dialog}
+  onclose={confirmScan}
+  class="pana-dialog pana-dialog--alert"
+  id="confirm-scan"
+  role="alertdialog"
+  aria-labelledby="confirm-title"
+  aria-describedby="confirm-text"
+  style="--pana-dialog-width: 400px"
+>
+  <form method="dialog" class="pana-dialog__form">
+    <div class="pana-dialog__header">
+      <div class="pana-dialog__titles">
+        <h2 class="pana-dialog__title" id="confirm-title">
+          {pending?.refresh ? 'Re-review all' : 'Review changes'} and push verified fixes?
+        </h2>
+      </div>
+    </div>
+    <div class="pana-dialog__content">
+      <span id="confirm-text">
+        For PRs targeting release/next in <strong>{pending?.fix_repository}</strong>, Ship sends
+        changes and ticket details to Claude and proposed fixes to GitHub Actions. This scan can
+        push one verified commit to each eligible PR’s source branch.
+      </span>
+    </div>
+    <div class="pana-dialog__footer">
+      <!-- svelte-ignore a11y_autofocus -->
+      <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
+      <button class="pana-button pana-button--primary" value="confirm" disabled={busy}>
+        Review and fix
+      </button>
+    </div>
+  </form>
+</dialog>

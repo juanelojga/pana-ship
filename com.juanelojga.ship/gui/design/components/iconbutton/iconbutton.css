@@ -1,0 +1,16 @@
+/*
+ * IconButton: a square Button that holds only an icon.
+ * Add pana-icon-button to a Button (needs button.css and icon.css):
+ *
+ *   <button type="button" class="pana-button pana-button--ghost pana-icon-button" aria-label="Close">
+ *     <svg class="pana-icon" aria-hidden="true">...</svg>
+ *   </button>
+ *
+ * One size and shape for every icon button: 32px rounded square, control radius (defined in
+ * button.css so it holds even where this file is not loaded). pana-button--icon-only is
+ * an alias. Size modifiers are ignored on purpose. Variants and states are the Button's.
+ */
+@import "../button/button.css";
+
+/* --round: a filled circle (use with pana-button--secondary), e.g. a sheet's close X. */
+.pana-button.pana-icon-button.pana-icon-button--round { border-radius: var(--pana-radius-full); }
