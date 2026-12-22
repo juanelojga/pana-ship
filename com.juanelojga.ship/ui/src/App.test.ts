@@ -50,6 +50,19 @@ it('reviews only on request and displays evidence as text', async () => {
   });
   expect(await screen.findByRole('button', { name: 'Review and fix again PR #211' })).toBeTruthy();
 });
+it('discloses automatic fixes on draft rows and keeps merge disabled', async () => {
+  const api = setup();
+  const data = await api.openPulls({ project: 'demo', page: '1' });
+  data.pulls.find((pr) => pr.number === 211)!.draft = true;
+  api.openPulls = async () => data;
+  render(App, { api });
+  expect(await screen.findByRole('button', { name: 'Review and fix PR #211' })).toBeTruthy();
+  expect(screen.getByText(/Drafts stay read-only/).textContent).toContain('GitHub Actions');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Squash and merge PR #211' }).disabled,
+  ).toBe(true);
+});
+
 it('offers a retry for failed reads', async () => {
   const api = setup();
   api.dashboard = vi.fn().mockRejectedValue(new Error('offline'));

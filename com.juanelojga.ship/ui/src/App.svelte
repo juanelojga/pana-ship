@@ -765,14 +765,14 @@
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
                   Ship sends code, Markdown, TXT, paths and ticket details to Claude using your
-                  credits. It can push one fix with a regression test to the selected PR and review
-                  it again. Without a verifier, Ship pushes without running tests.
+                  credits. It can push one fix with a regression test and review the new commit.
+                  Drafts stay read-only. A configured GitHub Actions verifier receives the files and
+                  must pass. Otherwise Ship pushes without running tests.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const action = pr.draft ? 'Review' : 'Review and fix'}
-                    {@const reviewLabel = saved ? action + ' again' : action}
+                    {@const reviewLabel = saved ? 'Review and fix again' : 'Review and fix'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]

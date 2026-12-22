@@ -255,7 +255,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
-      if (pr && (refresh || !old || old.result.status === 'blocked')) {
+      if (pr && (refresh || !old || !['ready', 'ci'].includes(old.result.status))) {
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
         const row = old
           ? structuredClone(old)

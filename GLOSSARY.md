@@ -69,7 +69,7 @@ The work item in Board that describes what a pull request should deliver. Its ac
 Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when an **Automatic fix** triggers another review of that same pull request.
 
 **Automatic fix**:
-A change with a regression test that Ship prepares for findings in reviewed code. Confirming a **Review** authorizes Ship to push one validated change to the selected pull request’s eligible source branch and review the new revision. A configured verifier must pass before the push.
+A change with a regression test that Ship prepares for findings in reviewed code. Starting a **Review** authorizes Ship to push one validated change to the selected pull request’s eligible source branch and review the new revision. A configured verifier must pass before the push.
 
 **Verified fix**:
 An **Automatic fix** whose regression test failed before the change and passed afterward along with the project’s required tests. Without a verifier, the fix is untested at push time.

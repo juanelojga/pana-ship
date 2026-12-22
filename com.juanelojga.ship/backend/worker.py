@@ -209,7 +209,7 @@ def fingerprint(card: Data) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
 
 
-def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
+def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
     with trick.db() as db:
         row = db.execute(
             """SELECT id,head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
@@ -227,6 +227,7 @@ def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
         and old.get("scope")
         and old["scope"].get("includes_text")
         and old.get("complete")
+        and (ci_only or old.get("status") in ("ready", "ci"))
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
     ):
@@ -478,7 +479,7 @@ class Scan:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
-        if not refresh and cached(self.project, pr, self.tickets):
+        if not refresh and cached(self.project, pr, self.tickets, ci_only=ci_only):
             return
         if ci_only:
             raise Fail("Review inputs changed. Review this PR again before checking CI.")

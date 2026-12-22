@@ -529,14 +529,18 @@ class Ship(unittest.TestCase):
         host.scan()
         self.assertEqual(host.jobs, 4)
 
-    def test_failed_verification_does_not_rebill_review(self) -> None:
+    def test_new_request_retries_a_blocked_fix_even_without_refresh(self) -> None:
         self.setup_project()
         host = Host(self)
         host.bug()
         host.verified = False
         host.scan()
-        host.scan()
-        self.assertEqual((host.diffs, host.jobs), (1, 3))
+        self.assertFalse(host.pushed)
+        retry = Host(self)
+        retry.bug()
+        retry.scan()
+        self.assertEqual(retry.calls.count("/graphql"), 1)
+        self.assertEqual(retry.jobs, 5)
 
     def test_stale_after_push_stops_without_reviewing_other_prs(self) -> None:
         self.setup_project()
@@ -569,6 +573,20 @@ class Ship(unittest.TestCase):
         )
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
+
+    def test_new_request_retries_unresolved_findings_on_the_same_head(self) -> None:
+        self.setup_project()
+        first = Host(self)
+        first.bug()
+        first.unresolved = True
+        first.scan()
+        retry = Host(self)
+        retry.pr = first.pr
+        retry.sources["src/app.py"] = "return y"
+        retry.next_commit = "e" * 40
+        retry.bug()
+        retry.scan()
+        self.assertEqual(retry.calls.count("/graphql"), 1)
 
     def test_non_code_changes_do_not_consume_recoveries(self) -> None:
         self.setup_project()
