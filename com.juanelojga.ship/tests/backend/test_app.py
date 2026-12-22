@@ -1,6 +1,8 @@
 import json
+import sqlite3
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -208,6 +210,39 @@ class Ship(unittest.TestCase):
         host.bug()
         host.scan()
         self.assertEqual(host.commit_branch, "feature/app-1")
+        self.assertEqual(host.calls.count("/graphql"), 1)
+
+    def test_legacy_review_only_findings_do_not_suppress_a_confirmed_fix(self) -> None:
+        self.setup_project()
+        previous = Host(self)
+        previous.pr["draft"] = True
+        previous.bug()
+        previous.scan()
+        review = self.call("dashboard")["projects"][0]["reviews"][0]["id"]
+        # Recreate the saved report for an open, non-draft PR under the old opt-out.
+        with sqlite3.connect(Path(self.folder) / "data.db") as db:
+            db.execute(
+                """UPDATE reviews SET result=json_set(result,
+                   '$.draft',json('false'),'$.push_fixes',json('false')) WHERE id=?""",
+                (review,),
+            )
+        host = Host(self)
+        host.bug()
+        with (
+            patch("subprocess.Popen") as start,
+            patch("worker.github", side_effect=host.github),
+            patch("services.github", side_effect=host.github),
+            patch("board.query", side_effect=host.board),
+            patch("worker.connector") as connector,
+        ):
+            start.side_effect = lambda args, **kw: worker.run(
+                args[-3], int(args[-2]), False, ci_only=args[-1] == "ci"
+            )
+            self.assertTrue(self.call("ci_refreshed", review=review)["ok"])
+            connector.assert_not_called()
+            self.assertNotIn("/graphql", host.calls)
+            self.assertEqual(self.call("dashboard")["projects"][0]["error"], "")
+        host.scan()
         self.assertEqual(host.calls.count("/graphql"), 1)
 
     def test_no_unsafe_push(self) -> None:
