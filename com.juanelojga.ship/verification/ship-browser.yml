@@ -1,0 +1,72 @@
+# Opt in by installing in the reviewed repository. See verification/README.md.
+name: Ship browser and coverage
+on:
+  pull_request:
+    branches: [release/next]
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: Ship / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Coverage, Browser, Visual]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run the project suite with coverage thresholds
+        if: matrix.suite == 'Coverage'
+        run: |
+          rm -f ship-unit.json coverage/coverage-summary.json
+          npm run test:coverage
+          node <<'JS'
+          const tests = require('./ship-unit.json');
+          const { lines } = require('./coverage/coverage-summary.json').total;
+          if (!tests.success || !(tests.numPassedTests > 0) ||
+              tests.numPassedTests !== tests.numTotalTests || !(lines.covered > 0))
+            throw Error('Expected a passing suite without skips and nonempty line coverage');
+          console.log('Line coverage (%)', lines.pct);
+          JS
+      - name: Run Chromium against the local app
+        if: matrix.suite != 'Coverage'
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          if [ "$SUITE" = Visual ]; then
+            git ls-files --error-unmatch 'ship-tests/*.png'
+          fi
+          rm -f ship-browser.json
+          ./node_modules/.bin/playwright install --with-deps chromium
+          ./node_modules/.bin/playwright test -c ship.playwright.config.mjs --grep "@${SUITE,,}"
+          node <<'JS'
+          const { stats, suites } = require('./ship-browser.json');
+          function passed(suite) {
+            return (suite.suites ?? []).every(passed) && suite.specs.every(spec =>
+              spec.tests.every(test => test.expectedStatus === 'passed' &&
+                test.results.length === 1 && test.results[0].status === 'passed'));
+          }
+          if (!suites.length || !suites.every(passed))
+            throw Error('Expected each scenario to pass on its first run');
+          if (!(stats.expected > 0) || stats.skipped || stats.unexpected || stats.flaky)
+            throw Error('Expected passing browser tests without skips or retries');
+          JS
+      - name: Keep failed test evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ship-${{ matrix.suite }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            ship-unit.json
+            coverage/coverage-summary.json
+            ship-browser.json
+            test-results/

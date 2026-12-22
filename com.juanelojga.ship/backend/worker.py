@@ -5,9 +5,11 @@ import hashlib
 import json
 import sys
 import time
+from collections import Counter
 from typing import Any
 from urllib.parse import quote
 
+import checks
 import patches
 import repository_context
 from app import BASE, PAGE, trick
@@ -26,9 +28,27 @@ Each finding must identify a changed path, a triggering input, observed conseque
 a falsifiable regression check. Separate uncertain concerns as notes in the summary.
 Do not turn style preferences into bugs. A diff may contain full before/after text
 instead of a patch. Use only the supplied changes. Mention any context limits."""
-REPORT = """Return {"summary":"short coverage and any uncertainty","findings":[
-{"path":"exact filename","evidence":"location, cause and impact","test":"reproduction"}]}.
-Return findings [] only if no defect is supported by the evidence."""
+REPORT = """Each report must be {"summary":"short coverage and any uncertainty","findings":[
+{"path":"exact changed filename","severity":"high","evidence":"location, cause and impact",
+"test":"regression check"}]}. Severity must be critical (data loss or outage), high (major
+broken behavior), medium (limited impact) or low (minor defect). Use [] for no findings.
+Do not duplicate findings across sections. Do not claim runtime evidence from source alone."""
+SECTIONS = ("standards", "security", "performance", "coverage", "ux")
+TECHNICAL = (
+    """Return one JSON object with five required report keys:
+standards: correctness, regressions, error handling and documented rules. Trace callers,
+imports, tests and API contracts. Treat inferred dependencies as hints.
+security: check adherence to documented defensive practices, approved libraries, access
+control conventions, data handling and logging requirements. Never reproduce private data.
+performance: identify avoidable work per input, database round trips, rendering and memory
+growth. State the workload. Do not invent measurements.
+coverage: map behavior changes and failure paths to tests. Distinguish missing evidence
+from genuinely uncovered behavior. Never invent a coverage percentage.
+ux: inspect user-facing changes for accessibility, focus, loading, empty/error states,
+responsive behavior and consistency. Say when runtime or screenshot evidence is needed.
+For an inapplicable section say why and return no findings. """
+    + REPORT
+)
 
 
 def pages(path: str) -> list[Data]:
@@ -81,8 +101,9 @@ def ask(model: str, task: str, data: Data) -> Data:
     raise Fail("Claude did not return a complete review. Retry this review.")
 
 
-def report(model: str, task: str, context: Data) -> Data:
-    data = ask(model, task + " " + REPORT, context)
+def validate_report(data: Data, context: Data) -> Data:
+    if not isinstance(data, dict):
+        raise Fail("Claude returned an incomplete report.")
     findings = data.get("findings")
     if (
         not isinstance(data.get("summary"), str)
@@ -93,13 +114,31 @@ def report(model: str, task: str, context: Data) -> Data:
     for issue in findings:
         if (
             not isinstance(issue, dict)
-            or issue.get("path") not in context["diff"]
+            or not isinstance(issue.get("path"), str)
+            or issue["path"] not in context["diff"]
+            or issue.get("severity") not in ("critical", "high", "medium", "low")
             or not all(
                 isinstance(issue.get(k), str) and issue[k].strip() for k in ("evidence", "test")
             )
         ):
             raise Fail("Claude returned an unsupported finding.")
-    return data
+    return {
+        "summary": data["summary"],
+        "findings": [{k: f[k] for k in ("path", "severity", "evidence", "test")} for f in findings],
+    }
+
+
+def distinct_findings(result: Data) -> list[Data]:
+    issues: list[Data] = []
+    for name in (*SECTIONS, "requirements"):
+        unique: list[Data] = []
+        for issue in result[name]["findings"]:
+            if issue not in issues:
+                issues.append(issue)
+                unique.append(issue)
+        result[name]["findings"] = unique
+    result["severity"] = dict(Counter(issue["severity"] for issue in issues))
+    return issues
 
 
 def source(root: str, name: str, sha: str) -> str | None:
@@ -150,10 +189,10 @@ def fingerprint(card: Data) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
 
 
-def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
+def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
     with trick.db() as db:
         row = db.execute(
-            """SELECT head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
+            """SELECT id,head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
             WHERE queue.project=? AND queue.repository=? AND queue.number=?""",
             (project["id"], project["repository"], pr["number"]),
         ).fetchone()
@@ -164,14 +203,32 @@ def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
     if not (
         key
         and old.get("ticket") == key
+        and old.get("ci")
         and old.get("scope")
         and old.get("complete")
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
-        and old.get("push_fixes", False) == bool(project["push_fixes"])
+        and (ci_only or old.get("push_fixes", False) == bool(project["push_fixes"]))
     ):
         return False
-    return bool(old.get("fingerprint") == fingerprint(tickets.get(key)))
+    if old.get("fingerprint") != fingerprint(tickets.get(key)):
+        return False
+    root = "/repos/" + project["repository"]
+    ci = checks.collect(root, pr["head"]["sha"])
+    current(root, pr)
+    old["ci"] = ci
+    if old["status"] in ("ready", "ci"):
+        old["status"] = "ready" if ci["state"] == "passed" else "ci"
+    # CI changes update this review's evidence without replacing older revisions.
+    with trick.db() as db:
+        if not db.execute(
+            """UPDATE reviews SET result=? WHERE id=? AND id IN
+            (SELECT q.review FROM queue q JOIN projects p ON q.project=p.id
+             WHERE p.run=? AND q.repository=p.repository)""",
+            (json.dumps(old), row["id"], project["run"]),
+        ).rowcount:
+            raise Fail("Review superseded.")
+    return True
 
 
 class Scan:
@@ -299,6 +356,7 @@ class Scan:
             diff, scope = diff_for(self.root, pr)
             result["scope"] = scope
             if not diff:
+                result["ci"] = checks.collect(self.root, pr["head"]["sha"])
                 result.update(
                     status="partial", reason="No readable changes. Check the file list on GitHub."
                 )
@@ -317,25 +375,25 @@ class Scan:
             current(self.root, pr)
             self.model = self.model or model_id()
             result["model"] = self.model
-            result["standards"] = report(
-                self.model,
-                "Check correctness, failure paths, regressions and documented standards. "
-                "Trace callers, imports, tests and API contracts using the supplied repository. "
-                "Treat inferred dependencies as hints. Cite applicable rules.",
-                {**context, "standards": self.standards(pr["base"]["sha"])},
+            technical = ask(
+                self.model, TECHNICAL, {**context, "standards": self.standards(pr["base"]["sha"])}
             )
+            for name in SECTIONS:
+                result[name] = validate_report(technical.get(name, {}), context)
             if not key:
                 raise Fail("Include one Board ticket key in the PR title or branch.")
             card = self.tickets.get(key)
             result["fingerprint"] = fingerprint(card)
-            result["requirements"] = report(
+            requirements = ask(
                 self.model,
-                "Compare behavior to this Board ticket. Cite missing or incorrect "
-                "acceptance criteria and unintended scope.",
+                "Return one report comparing behavior to this Board ticket. Cite missing or "
+                "incorrect acceptance criteria and unintended scope. " + REPORT,
                 {**context, "ticket": card},
             )
+            result["requirements"] = validate_report(requirements, context)
+            issues = distinct_findings(result)
+            result["ci"] = checks.collect(self.root, pr["head"]["sha"])
             current(self.root, pr)
-            issues = result["standards"]["findings"] + result["requirements"]["findings"]
             if scope["incomplete"]:
                 result.update(
                     status="partial",
@@ -344,7 +402,9 @@ class Scan:
                 save(self.project, pr, result)
                 return
             result["complete"] = True
-            result["status"] = "findings" if issues else "ready"
+            result["status"] = (
+                "findings" if issues else ("ready" if result["ci"]["state"] == "passed" else "ci")
+            )
             if issues and allow_fix and self.read_only(pr):
                 result["reason"] = "Read-only branch. Review these findings manually."
             elif issues and allow_fix:
@@ -362,28 +422,39 @@ class Scan:
         if result["status"] == "fixed":
             self.review(fresh, allow_fix=False)
 
-    def start(self, number: int, refresh: bool) -> None:
+    def start(self, number: int, refresh: bool, *, ci_only: bool = False) -> None:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
-        if not refresh and cached(self.project, pr, self.tickets):
+        if not refresh and cached(self.project, pr, self.tickets, ci_only=ci_only):
             return
+        if ci_only:
+            raise Fail("Review inputs changed. Review this PR again before checking CI.")
         self.review(pr)
 
 
-def run(run_id: str, number: int, refresh: bool) -> None:
+def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> None:
     with trick.db() as db:
         row = db.execute("SELECT * FROM projects WHERE run=?", (run_id,)).fetchone()
     if not row:
         return
     error = ""
     try:
-        Scan(dict(row)).start(number, refresh)
+        Scan(dict(row)).start(number, refresh, ci_only=ci_only)
     except Fail as exc:
         error = exc.message
     except Exception:
         error = "Review interrupted. Check GitHub and retry."
     with trick.db() as db:
+        if error and ci_only:
+            db.execute(
+                """UPDATE reviews SET result=json_set(result,'$.status','ci',
+                  '$.ci.state','unknown','$.ci.summary',?,'$.ci.checks',json('[]'),'$.ci.checked',?)
+                  WHERE json_extract(result,'$.status') IN ('ready','ci') AND id IN
+                  (SELECT q.review FROM queue q JOIN projects p ON q.project=p.id
+                   WHERE p.run=? AND q.repository=p.repository AND q.number=?)""",
+                (error, time.time(), run_id, number),
+            )
         db.execute(
             "UPDATE projects SET run='',error=COALESCE(NULLIF(?,''),error) WHERE run=?",
             (error, run_id),
@@ -391,4 +462,4 @@ def run(run_id: str, number: int, refresh: bool) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1")
+    run(sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1", ci_only=sys.argv[3] == "ci")

@@ -59,6 +59,7 @@ class Ship(unittest.TestCase):
             "pr_review_started",
             "pr_squash_merged",
             "open_pulls",
+            "ci_refreshed",
             "dashboard",
             "overview",
         ]:
@@ -83,6 +84,101 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs), (2, 4))
         host.scan(refresh=True)
         self.assertEqual(host.diffs, 3)
+
+    def test_ready_requires_passing_ci_for_selected_head_even_on_cache_hit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        for outcome, expected in (
+            ("missing", "ci"),
+            ("failure", "ci"),
+            ("success", "ready"),
+            ("pending", "ci"),
+        ):
+            host.ci = outcome
+            host.scan()
+            row = self.call("dashboard")["projects"][0]["reviews"][0]
+            self.assertEqual(row["result"]["status"], expected)
+            self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
+            self.assertEqual(host.jobs, 2)
+
+    def test_ci_only_recheck_never_calls_claude_or_pushes(self) -> None:
+        self.setup_project(push_fixes=True)
+        host = Host(self)
+        host.ci = "pending"
+        host.scan()
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        with (
+            patch("worker.github", side_effect=host.github),
+            patch("services.github", side_effect=host.github),
+            patch("board.query", side_effect=host.board),
+            patch("worker.connector") as connector,
+            patch("subprocess.Popen") as start,
+        ):
+            start.side_effect = lambda args, **kw: worker.run(
+                args[-3], int(args[-2]), False, ci_only=args[-1] == "ci"
+            )
+            host.ci = "success"
+            self.assertTrue(self.call("ci_refreshed", review=row["id"])["ok"])
+            latest = self.call("dashboard")["projects"][0]["reviews"][0]
+            self.assertEqual(latest["result"]["status"], "ready")
+            self.assertEqual(row["id"], latest["id"])
+            self.assertEqual(row["created"], latest["created"])
+            self.assertEqual(self.call("overview")["count"], 1)
+            self.call("project_saved", project="a", repository="acme/app", push_fixes=False)
+            host.ci = "failure"
+            self.assertTrue(self.call("ci_refreshed", review=row["id"])["ok"])
+            self.assertEqual(
+                self.call("dashboard")["projects"][0]["reviews"][0]["result"]["ci"]["state"],
+                "failed",
+            )
+            host.ci = "success"
+            self.assertTrue(self.call("ci_refreshed", review=row["id"])["ok"])
+            host.pr["head"]["sha"] = "e" * 40
+            self.assertTrue(self.call("ci_refreshed", review=latest["id"])["ok"])
+            self.assertIn("changed", self.call("dashboard")["projects"][0]["error"])
+            self.assertEqual(
+                self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
+            )
+            connector.assert_not_called()
+            self.assertNotIn("/graphql", host.calls)
+
+    def test_specialist_findings_and_severity_survive_history(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.performance = [
+            {
+                "path": "src/app.py",
+                "severity": "high",
+                "evidence": "Query per item",
+                "test": "Count queries",
+            }
+        ]
+        host.scan()
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "findings")
+        self.assertEqual(row["result"]["severity"], {"high": 1})
+        detail = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(row["id"])},
+        )["reviews"][0]["result"]
+        self.assertEqual(detail["performance"]["findings"], host.performance)
+        for key in ("security", "coverage", "ux"):
+            self.assertTrue(detail[key]["summary"])
+        host.performance[0]["severity"] = "fine"
+        host.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+
+    def test_identical_findings_count_once_across_review_passes(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["severity"], {"medium": 1})
 
     def test_verified_commit_and_second_review(self) -> None:
         self.setup_project(push_fixes=True)
@@ -493,6 +589,8 @@ class Host:
         }
         self.calls: list[str] = []
         self.findings: list[dict[str, str]] = []
+        self.performance: list[dict[str, str]] = []
+        self.ci = "success"
         self.verified = True
         self.moved = False
         self.protected = False
@@ -504,10 +602,39 @@ class Host:
         self.paged = False
 
     def bug(self) -> None:
-        self.findings = [{"path": "src/app.py", "evidence": "Missing y", "test": "Empty input"}]
+        self.findings = [
+            {
+                "path": "src/app.py",
+                "severity": "medium",
+                "evidence": "Missing y",
+                "test": "Empty input",
+            }
+        ]
 
     def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
+        if "/check-runs?" in path:
+            runs = (
+                []
+                if self.ci == "missing"
+                else [
+                    {
+                        "id": 1,
+                        "name": "check",
+                        "head_sha": self.pr["head"]["sha"],
+                        "status": "in_progress" if self.ci == "pending" else "completed",
+                        "conclusion": self.ci,
+                    }
+                ]
+            )
+            return {"total_count": len(runs), "check_runs": runs}
+        if "/status?" in path:
+            return {
+                "sha": self.pr["head"]["sha"],
+                "state": "pending",
+                "statuses": [],
+                "total_count": 0,
+            }
         if "/pulls?" in path:
             if self.paged and path.endswith("page=1"):
                 return [{**self.pr, "state": "closed"}] * 100
@@ -583,10 +710,18 @@ class Host:
                 ),
                 "stop_reason": self.stop,
             }
+        report: dict[str, Any] = {"summary": "Checked", "findings": self.findings}
+        if "standards" in self.inputs[-1]:
+            report = {
+                name: {"summary": "Checked", "findings": []}
+                for name in ("standards", "security", "performance", "coverage", "ux")
+            }
+            report["standards"]["findings"] = self.findings
+            report["performance"]["findings"] = self.performance
         return {
             "status": "done",
             "model": "claude-latest",
-            "text": json.dumps({"summary": "Checked", "findings": self.findings}),
+            "text": json.dumps(report),
             "stop_reason": self.stop,
         }
 

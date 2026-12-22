@@ -7,6 +7,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from sqlite3 import Row
 
 import board
 import services
@@ -93,6 +94,18 @@ def project_saved() -> Result:
     return None
 
 
+def saved_review(row: Row) -> board.Data:
+    result = json.loads(row["result"])
+    ci = result.get("ci") or {}
+    if result["status"] == "ready" and (
+        ci.get("state") != "passed" or ci.get("head") != row["head"]
+    ):
+        result.update(
+            status="ci", reason="Earlier review without passing CI evidence. Review again."
+        )
+    return {**dict(row), "result": result}
+
+
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -107,12 +120,13 @@ def dashboard() -> Result:
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
                 json_remove(r.result,'$.standards','$.requirements','$.scope.skipped','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
+                '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
-            project["reviews"] = [{**dict(r), "result": json.loads(r["result"])} for r in rows]
+            project["reviews"] = [saved_review(r) for r in rows]
             projects.append(project)
     return {"projects": projects}
 
@@ -132,7 +146,7 @@ def review_history() -> Result:
         ).fetchall()
     if not rows:
         raise Fail("Review changed. Refresh the queue.")
-    return {"reviews": [{**dict(r), "result": json.loads(r["result"])} for r in rows]}
+    return {"reviews": [saved_review(r) for r in rows]}
 
 
 @trick.handler("open_pulls")
@@ -180,7 +194,6 @@ def pr_review_started() -> Result:
     fix_repository = trick.payload("fix_repository")
     if number < 1:
         raise Fail("Choose a positive PR number.")
-    host_python = "/opt/mano/system/.venv/bin/python"
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
@@ -195,6 +208,11 @@ def pr_review_started() -> Result:
             raise Fail("Choose a connected project with no review running.")
         if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
             raise Fail("Repository settings changed. Refresh and confirm the review again.")
+    return launch(run, number, str(int(refresh)))
+
+
+def launch(run: str, number: int, mode: str) -> Result:
+    host_python = "/opt/mano/system/.venv/bin/python"
     try:
         subprocess.Popen(  # noqa: S603
             [
@@ -202,7 +220,7 @@ def pr_review_started() -> Result:
                 str(Path(__file__).with_name("worker.py").resolve()),
                 run,
                 str(number),
-                str(int(refresh)),
+                mode,
             ],
             env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
             start_new_session=True,
@@ -257,6 +275,34 @@ def pr_squash_merged() -> Result:
     if not isinstance(reply, dict) or reply.get("merged") is not True or not reply.get("sha"):
         raise Fail("GitHub did not confirm the merge. Check the PR on GitHub.")
     return {"sha": reply["sha"]}
+
+
+@trick.handler("ci_refreshed")
+def ci_refreshed() -> Result:
+    owner()
+    review = trick.payload("review", int)
+    run = uuid.uuid4().hex
+    now = int(time.time())
+    with trick.db() as conn:
+        selected = conn.execute(
+            """SELECT q.project,q.repository,q.number FROM queue q
+            JOIN reviews r ON r.id=q.review
+            WHERE q.review=? AND json_extract(r.result,'$.complete')=1
+            AND json_extract(r.result,'$.status') IN ('ci','ready','findings')
+            AND json_type(r.result,'$.ci')='object'""",
+            (review,),
+        ).fetchone()
+        if (
+            not selected
+            or not conn.execute(
+                """UPDATE projects SET run=?,updated=?,error=''
+            WHERE id=? AND active=1 AND repository=? AND NOT EXISTS
+            (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
+                (run, now, selected["project"], selected["repository"], now - LEASE),
+            ).rowcount
+        ):
+            raise Fail("Select a current completed review and wait for any running review.")
+    return launch(run, selected["number"], "ci")
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)
