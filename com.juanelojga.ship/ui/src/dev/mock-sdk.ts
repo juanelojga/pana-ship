@@ -1,0 +1,179 @@
+// Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
+import type { QueryParams, TrickSdk } from '../lib/sdk';
+import type { Project, Review } from '../lib/api';
+
+interface Db {
+  projects: Project[];
+}
+const KEY = 'mock-com.juanelojga.ship';
+const now = () => Math.floor(Date.now() / 1000);
+const sample = (
+  id: number,
+  number: number,
+  title: string,
+  ticket: string,
+  head: string,
+  status: Review['result']['status'],
+): Review => ({
+  id,
+  number,
+  current: 1,
+  created: now() - 300,
+  head,
+  base: '0d2e1ab',
+  result: {
+    title,
+    ticket,
+    branch: 'feature/' + ticket.toLowerCase(),
+    draft: false,
+    model: 'Claude · demo',
+    status,
+    standards: { summary: 'Checked exception handling and repository conventions.', findings: [] },
+    requirements: { summary: 'The change covers the acceptance criteria.', findings: [] },
+  },
+});
+function seed(): Db {
+  const invoice = sample(4, 208, 'Keep invoice totals in sync', 'APP-84', 'a2d28c3', 'findings');
+  invoice.result.requirements = {
+    summary: 'A removed line still counts toward the subtotal.',
+    findings: [
+      {
+        path: 'src/invoices.py',
+        evidence: 'Removing the final item leaves its previous price in the subtotal.',
+        test: 'Remove the last item and expect a zero balance.',
+      },
+    ],
+  };
+  const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'fixed');
+  prior.current = 0;
+  prior.result.fix = 'dec2b41';
+  const blocked = sample(1, 199, 'Export project activity', '', 'f1e303b', 'blocked');
+  blocked.result.reason = 'Include one Board ticket key in the PR title or branch.';
+  delete blocked.result.requirements;
+  return {
+    projects: [
+      {
+        id: 'demo',
+        prefix: 'APP',
+        repository: 'example/workspace',
+        trusted: '',
+        run: '',
+        scanned: now() - 300,
+        error: '',
+        reviews: [
+          invoice,
+          sample(3, 205, 'Restore saved filters', 'APP-78', 'dec2b41', 'ready'),
+          prior,
+          blocked,
+        ],
+      },
+      {
+        id: 'docs',
+        prefix: 'DOC',
+        repository: '',
+        trusted: '',
+        run: '',
+        scanned: 0,
+        error: '',
+        reviews: [],
+      },
+    ],
+  };
+}
+type Handler = (db: Db, input: Record<string, unknown>) => unknown;
+const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
+  query: {
+    overview: (db) => ({ ok: true, count: db.projects.reduce((n, p) => n + p.reviews.length, 0) }),
+    dashboard: (db) => ({ ok: true, projects: db.projects }),
+    // pana:mock-query (npm run trick:add inserts query handlers above this line)
+  },
+  event: {
+    projects_synced: (db) => {
+      if (db.projects.some((p) => p.run))
+        return { ok: false, error: 'Wait for the current review to finish.' };
+      if (!db.projects.length) db.projects = seed().projects;
+      return { ok: true, count: db.projects.length };
+    },
+    project_saved: (db, input) => {
+      const repository = String(input.repository).trim();
+      const names = String(input.trusted).trim().split(/\s+/).filter(Boolean);
+      if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
+        return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
+      if (
+        names.some(
+          (n) =>
+            !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(n) ||
+            /^(main|master|HEAD|release)$|^(refs|release)\/|\.\.|\/\/|[./]$/.test(n),
+        )
+      )
+        return { ok: false, error: 'Use exact feature branch names separated by spaces.' };
+      const p = db.projects.find((p) => p.id === input.project);
+      if (!p || p.run)
+        return {
+          ok: false,
+          error: 'Select an available project and wait for any review to finish.',
+        };
+      if (repository !== p.repository) {
+        p.reviews = [];
+        p.scanned = 0;
+      }
+      Object.assign(p, { repository, trusted: [...new Set(names)].join(' '), error: '' });
+      return { ok: true };
+    },
+    review_started: (db, { project, refresh }) => {
+      const p = db.projects.find((p) => p.id === project);
+      if (!p?.repository || p.run)
+        return { ok: false, error: 'Choose a connected project with no review running.' };
+      p.scanned = now();
+      if (refresh) for (const r of p.reviews) if (r.current) r.created = p.scanned;
+      return { ok: true, run: 'demo' };
+    },
+    // pana:mock-event (npm run trick:add inserts event handlers above this line)
+  },
+};
+const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
+const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function Trick({ id }: { id: string }): TrickSdk {
+  async function run(kind: 'query' | 'event', name: string, input: Record<string, unknown>) {
+    const mode = localStorage.getItem('mockMode') || '';
+    await wait(mode === 'slow' ? 3000 : 150);
+    if (mode === 'error') throw new Error('Request failed: 500');
+    const fn = handlers[kind][name];
+    if (!fn) throw new Error('Request failed: 404');
+    const db = mode === 'empty' ? { projects: [] } : read();
+    const out = fn(db, input);
+    if (kind === 'event' && mode !== 'empty') write(db);
+    return structuredClone(out);
+  }
+
+  const sdk: TrickSdk = {
+    id,
+    query: (name: string, params: QueryParams = {}) =>
+      run(
+        'query',
+        name,
+        Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
+      ) as never,
+    sendEvent: (name: string, payload: Record<string, unknown> = {}) =>
+      run('event', name, payload) as never,
+    notify: async (message: string) => console.info('[mock notify]', message),
+  };
+
+  // What the agent would do from chat, followed by Pana's data-changed message.
+  Object.assign(window, {
+    mock: {
+      add: async () => {
+        const out = await sdk.sendEvent('projects_synced');
+        window.postMessage({ type: 'mano-trick-data-changed', trick_id: id }, '*');
+        return out;
+      },
+      reset: () => {
+        localStorage.removeItem(KEY);
+        window.postMessage({ type: 'mano-trick-data-changed', trick_id: id }, '*');
+      },
+    },
+  });
+  return sdk;
+}

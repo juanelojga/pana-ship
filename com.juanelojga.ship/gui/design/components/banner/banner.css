@@ -1,0 +1,180 @@
+/* Banner: an inline status message with optional actions and dismiss. */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-banner-frame {
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+}
+
+.pana-banner-frame--low {
+  border-radius: var(--pana-radius-control);
+  box-shadow: var(--pana-shadow-low);
+}
+
+.pana-banner-frame--med {
+  border-radius: var(--pana-radius-control);
+  box-shadow: var(--pana-shadow-medium);
+}
+
+.pana-banner-frame--high {
+  border-radius: var(--pana-radius-control);
+  box-shadow: var(--pana-shadow-high);
+}
+
+.pana-banner {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  column-gap: var(--pana-space-2);
+  row-gap: var(--pana-space-3);
+  padding: var(--pana-space-3) var(--pana-space-4);
+  border-radius: var(--pana-radius-control);
+  background: var(--pana-color-background-muted);
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+
+.pana-banner--section {
+  border-radius: 0;
+}
+
+.pana-banner--center {
+  align-items: center;
+}
+
+.pana-banner--info {
+  background: var(--pana-color-info-muted);
+  color: var(--pana-color-on-info-muted);
+}
+
+.pana-banner--success {
+  background: var(--pana-color-success-muted);
+  color: var(--pana-color-on-success-muted);
+}
+
+.pana-banner--warning {
+  background: var(--pana-color-warning-muted);
+  color: var(--pana-color-on-warning-muted);
+}
+
+.pana-banner--error {
+  background: var(--pana-color-danger-muted);
+  color: var(--pana-color-on-danger-muted);
+}
+
+.pana-banner--neutral {
+  background: var(--pana-color-background-muted);
+  color: var(--pana-color-text-primary);
+}
+
+.pana-banner__icon-wrap {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.pana-banner__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--pana-space-5);
+  height: var(--pana-space-5);
+  font-size: var(--pana-space-5);
+}
+
+.pana-banner__icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+.pana-banner__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pana-banner__title {
+  margin: 0;
+  color: inherit;
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-semibold);
+  line-height: var(--pana-font-line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.pana-banner__description {
+  margin: 0;
+  color: inherit;
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.pana-banner__end {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pana-space-2);
+  max-width: 100%;
+  margin-block: calc(-1 * (var(--pana-space-3) - var(--pana-space-2)));
+  margin-inline-start: calc(-1 * var(--pana-space-2));
+  color: inherit;
+}
+
+.pana-banner--neutral .pana-banner__description {
+  color: var(--pana-color-text-secondary);
+}
+
+.pana-banner__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--pana-space-7);
+  height: var(--pana-space-7);
+  padding: 0;
+  border: 0;
+  margin-inline-start: auto;
+  margin-block: calc(-1 * var(--pana-space-1));
+  margin-inline-end: calc(-1 * var(--pana-space-2));
+  border-radius: var(--pana-radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pana-banner__dismiss svg {
+  width: var(--pana-space-4);
+  height: var(--pana-space-4);
+}
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-banner__dismiss:hover:where(html:not([data-pana-input="touch"]) *) {
+  background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+}
+}
+
+.pana-banner__dismiss:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+
+.pana-banner__dismiss:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+
+@media (forced-colors: active) {
+  .pana-banner {
+    outline: var(--pana-border-width) solid CanvasText;
+    outline-offset: calc(-1 * var(--pana-border-width));
+  }
+}

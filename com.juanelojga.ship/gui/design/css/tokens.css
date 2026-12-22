@@ -1,0 +1,327 @@
+/* Pana design tokens and native typography defaults.
+ * Theme: <html data-theme="light|dark">; omitted follows the system.
+ * See ../DESIGN.md for usage. */
+
+@layer reset, pana-ds-base, pana-ds-theme;
+
+:root {
+  color-scheme: light;
+
+  /* Color: surfaces */
+  --pana-color-background-body: #F9F8F6;
+  --pana-color-background-surface: #FEFEFC;
+  --pana-color-background-secondary: #1B23301A;
+  --pana-color-backdrop: #00000017; /* ~9% black, no blur */
+  --pana-color-border: #1B23301A;
+  --pana-color-border-subtle: #1B23300D;
+
+  /* Color: text */
+  --pana-color-text-primary: #1B2330;
+  --pana-color-text-secondary: #60656D;
+
+  /* Color: intent */
+  --pana-color-accent: #1B2330;
+  --pana-color-on-accent: #F9F8F6;
+  --pana-color-danger: #9D3432;
+  --pana-color-on-danger: #FFFFFF;
+
+  /* Color: layer state-* over the existing background, never replace it.
+     Use background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)).
+     fill-* and overlay-* remain aliases for older callers. */
+  --pana-color-state-hover: #5F412111;
+  --pana-color-state-pressed: #5F412120;
+  --pana-color-state-selected: #5F41211C; /* hover family, one shade deeper: marks the current row while another is hovered */
+  --pana-color-fill-hover: var(--pana-color-state-hover);
+  --pana-color-fill-pressed: var(--pana-color-state-pressed);
+  --pana-color-overlay-hover: var(--pana-color-state-hover);
+  --pana-color-overlay-pressed: var(--pana-color-state-pressed);
+  --pana-color-focus-ring: #2C5A86;
+
+  /* Shadows */
+  --pana-shadow-low: 0 2px 5px rgb(27 35 48 / 2.5%), 0 12px 32px rgb(27 35 48 / 9%);
+  --pana-shadow-high: 0 24px 80px rgb(27 35 48 / 16%);
+  --pana-shadow-xs: 0 1px 3px rgb(27 35 48 / 10%), 0 1px 1px rgb(27 35 48 / 4%);
+  --pana-shadow-medium: 0 2px 5px rgb(27 35 48 / 2.5%), 0 12px 32px rgb(27 35 48 / 9%);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --pana-color-background-body: #262422;
+  --pana-color-background-surface: #322F2C;
+  --pana-color-background-secondary: #F3EADF38;
+  --pana-color-backdrop: #0000008C;
+  --pana-color-border: #F3EADF38;
+  --pana-color-border-subtle: #F3EADF1F;
+  --pana-color-text-primary: #F3EADF;
+  --pana-color-text-secondary: #BFB6AB;
+  --pana-color-accent: #9EC0E0;
+  --pana-color-on-accent: #262422;
+  --pana-color-danger: #E3918A;
+  --pana-color-on-danger: #262422;
+  --pana-color-state-hover: #06020026;
+  --pana-color-state-selected: #0602003C;
+  --pana-color-state-pressed: #06020055;
+  --pana-color-focus-ring: #9EC0E0;
+  --pana-shadow-low: 0 2px 5px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 26%);
+  --pana-shadow-high: 0 24px 80px rgb(0 0 0 / 35%);
+  --pana-shadow-xs: 0 1px 3px rgb(0 0 0 / 30%), 0 1px 1px rgb(0 0 0 / 15%);
+  --pana-shadow-medium: 0 2px 5px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 26%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --pana-color-background-body: #262422;
+    --pana-color-background-surface: #322F2C;
+    --pana-color-background-secondary: #F3EADF38;
+    --pana-color-backdrop: #0000008C;
+    --pana-color-border: #F3EADF38;
+    --pana-color-border-subtle: #F3EADF1F;
+    --pana-color-text-primary: #F3EADF;
+    --pana-color-text-secondary: #BFB6AB;
+    --pana-color-accent: #9EC0E0;
+    --pana-color-on-accent: #262422;
+    --pana-color-danger: #E3918A;
+    --pana-color-on-danger: #262422;
+    --pana-color-state-hover: #06020026;
+    --pana-color-state-selected: #0602003C;
+    --pana-color-state-pressed: #06020055;
+    --pana-color-focus-ring: #9EC0E0;
+    --pana-shadow-low: 0 2px 5px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 26%);
+    --pana-shadow-high: 0 24px 80px rgb(0 0 0 / 35%);
+  --pana-shadow-xs: 0 1px 3px rgb(0 0 0 / 30%), 0 1px 1px rgb(0 0 0 / 15%);
+    --pana-shadow-medium: 0 2px 5px rgb(0 0 0 / 10%), 0 12px 32px rgb(0 0 0 / 26%);
+  }
+}
+
+:root {
+  /* Spacing, 4px scale */
+  --pana-space-0-5: 2px;
+  --pana-space-1: 4px;
+  --pana-space-1-5: 6px;
+  --pana-space-2: 8px;
+  --pana-space-3: 12px;
+  --pana-space-4: 16px;
+  --pana-space-5: 20px;
+  --pana-space-7: 28px;
+  --pana-border-width: 1px;
+  /* Inline padding of a comfortable list row; shared with .pana-section__title so titles align with row text. */
+  --pana-list-row-padding-inline: var(--pana-space-4);
+  --pana-list-row-min-height: 48px;
+  --pana-list-row-trailing-time-width: 5ch;
+  --pana-list-pill-inset: 6px;
+
+  /* Radius: primitive scale in 4px steps (8-24) plus full. Every role token aliases a step. */
+  --pana-radius-8: 8px;
+  --pana-radius-12: 12px;
+  --pana-radius-16: 16px;
+  --pana-radius-20: 20px;
+  --pana-radius-24: 24px;
+  --pana-radius-28: 28px;
+  --pana-radius-full: 9999px;
+  /* Focus ring around inline text (links, editable titles): a hairline-tight 2px. */
+  --pana-radius-focus-text: 2px;
+  --pana-radius-element: var(--pana-radius-12);
+  --pana-radius-inner: var(--pana-radius-8);
+  --pana-radius-container: var(--pana-radius-20);
+  /* Bottom sheet (iOS 26 HIG): 28px corners, 56px header, flush to the bottom and side edges on phones, top corners only. */
+  --pana-radius-sheet: var(--pana-radius-28);
+  --pana-sheet-header-height: 56px;
+  --pana-sheet-float-inset: var(--pana-space-2);
+  --pana-sheet-close-size: var(--pana-control-height-sm);
+  --pana-radius-container-inner: calc(var(--pana-radius-container) - var(--pana-border-width));
+  --pana-radius-pill-flush: calc(var(--pana-radius-container-inner) - var(--pana-list-pill-inset));
+  /* Controls: one squarish radius for buttons, icon buttons, toggles, button groups, fields,
+     tokens/chips and the segmented control. Only a large primary button is a pill. */
+  --pana-radius-control: var(--pana-radius-12);
+  /* Text fields (input, textarea, select-like triggers): same as every control. */
+  --pana-radius-field: var(--pana-radius-control);
+  /* Soft: a wrapped (2+ line) tooltip and the toast. Card-like, smaller than container. */
+  /* Tracks (Tabs, SegmentedControl): rounder outer shell; pill = track - pad. */
+  /* Control height scale: outer height of every clickable control (button, segmented,
+     tabs, text field). Same size = same height, so mixed controls align in a row. */
+  --pana-control-height-sm: 32px;
+  --pana-control-height-md: 40px;
+  --pana-control-height-lg: 52px;
+  --pana-field-height: var(--pana-control-height-md);
+  /* Token (chip) heights: lg fills a md field minus its 4px inset. */
+  --pana-token-height-sm: 24px;
+  --pana-token-height-md: 28px;
+  --pana-token-height-lg: 32px;
+  --pana-field-padding: 8px 12px;
+  /* Field anatomy spacing: label -> helper -> field -> message. Same in every state. */
+  /* Menus and listboxes: radii nest. Item radius = panel radius - panel inset, so the hover
+     row follows the panel's curve instead of floating inside it as a pill. */
+  --pana-menu-inset: var(--pana-space-1);
+  --pana-radius-menu: var(--pana-radius-element);
+  --pana-radius-menu-item: calc(var(--pana-radius-menu) - var(--pana-menu-inset));
+
+  /* Typography */
+  --pana-font-family: "Inter", system-ui, sans-serif;
+  /* Serif face for EmptyState/drawer titles and opt-in display typography. */
+  --pana-font-family-serif: "Zodiak", Georgia, serif;
+  --pana-font-family-code: "JetBrains Mono", ui-monospace, monospace;
+  /* Type scale: 7 styles (size / line height / weight).
+     Display 32/38 bold, Title 24/30 semibold, Heading 20/26 semibold,
+     Large 17/24 medium, Body 15/22 regular, Secondary 13/18 regular,
+     Caption 11/14 medium. */
+  --pana-font-family-display: var(--pana-font-family-serif);
+  --pana-font-size-display: 32px;
+  --pana-font-line-height-display: 38px;
+  --pana-font-weight-display: var(--pana-font-weight-medium);
+  --pana-font-family-title: var(--pana-font-family-serif);
+  --pana-font-size-title: 24px;
+  --pana-font-line-height-title: 30px;
+  --pana-font-weight-title: var(--pana-font-weight-medium);
+  --pana-font-size-heading: 20px;
+  --pana-font-line-height-heading: 26px;
+  --pana-font-weight-heading: var(--pana-font-weight-semibold);
+  --pana-font-size-large: 17px;
+  --pana-font-line-height-large: 24px;
+  --pana-font-weight-large: var(--pana-font-weight-medium);
+  --pana-font-size-body: 15px;
+  --pana-font-line-height-body: 22px;
+  --pana-font-weight-body: var(--pana-font-weight-regular);
+  --pana-font-size-secondary: 13px;
+  --pana-font-line-height-secondary: 18px;
+  --pana-font-weight-secondary: var(--pana-font-weight-regular);
+  --pana-font-size-caption: 11px;
+  --pana-font-line-height-caption: 14px;
+  --pana-font-weight-caption: var(--pana-font-weight-medium);
+  --pana-font-weight-regular: 400;
+  --pana-font-weight-medium: 500;
+  --pana-font-weight-semibold: 600;
+  --pana-font-weight-bold: 700;
+
+  /* Focus ring */
+  --pana-focus-ring-width: 2px;
+  --pana-focus-ring-offset: 3px;
+  /* One soft focus ring, drawn as a halo (box-shadow) so it hugs the control's radius. */
+  --pana-focus-ring-soft: 0 0 0 3px color-mix(in srgb, var(--pana-color-focus-ring) 28%, transparent);
+
+  /* Motion */
+  --pana-motion-ease: cubic-bezier(0.24, 1, 0.4, 1);
+  --pana-motion-duration-fast: 175ms;
+  --pana-motion-ease-exit: cubic-bezier(0.3, 0, 0.6, 0.6);
+  --pana-motion-duration-enter: 550ms;
+  --pana-motion-duration-spin: 730ms;
+}
+
+/*
+ * More colors. These use light-dark(), which follows the color-scheme
+ * set above, so each one is written once for both themes.
+ */
+:root {
+  --pana-color-background-card: light-dark(#FEFEFC, #322F2C);
+  --pana-color-background-popover: light-dark(#FEFEFC, #322F2C);
+  --pana-color-background-muted: light-dark(#F2F0EC, #322F2C);
+  /* Card--muted: recessed, between body and card in both themes (dark muted otherwise equals card) */
+  --pana-color-background-card-muted: light-dark(#F2F0EC, #2B2826);
+  /* Sheet / dialog surface: warm off-white, white grouped cards sit inset on it */
+  --pana-color-background-sheet: light-dark(#F4F2EE, #262422);
+  --pana-color-background-group: light-dark(#FFFFFF, #322F2C);
+  --pana-color-background-inverted: light-dark(#1B2330, #F3EADF);
+  --pana-color-border-strong: light-dark(#1B233029, #F3EADF2E);
+  --pana-color-accent-muted: light-dark(#E2EAF1, #45403A);
+  --pana-color-text-disabled: light-dark(#A9A79E, #8A827A);
+  --pana-color-text-link: light-dark(#2E5C8A, #9EC0E0);
+  --pana-color-track: light-dark(#D9DDE1, #5E5750);
+  --pana-color-skeleton: light-dark(#1B23300A, #F3EADF14);
+  --pana-color-neutral: light-dark(#1B23301A, #F3EADF38);
+
+  /* Inset rings: field hover by status */
+  --pana-shadow-inset-success: inset 0 0 0 2px rgba(38, 167, 86, 0.3);
+  --pana-shadow-inset-warning: inset 0 0 0 2px rgba(226, 164, 0, 0.3);
+  --pana-shadow-inset-error: inset 0 0 0 2px rgba(227, 25, 59, 0.3);
+
+  /* Status, solid */
+  --pana-color-info: light-dark(#2E5C8A, #9EC0E0);
+  --pana-color-on-info: light-dark(#FFFFFF, #262422);
+  --pana-color-success: light-dark(#3E7045, #A4C49A);
+  --pana-color-on-success: light-dark(#FFFFFF, #262422);
+  --pana-color-warning: #D9A44D;
+  --pana-color-on-warning: light-dark(#1B2330, #262422);
+
+  /* Status, muted (tinted background + readable text) */
+  --pana-color-info-muted: light-dark(#E2EAF1, #45403A);
+  --pana-color-on-info-muted: light-dark(#2E5C8A, #9EC0E0);
+  --pana-color-success-muted: light-dark(#80A86F33, #A4C49A33);
+  --pana-color-on-success-muted: light-dark(#3E7045, #A4C49A);
+  --pana-color-warning-muted: #D9A44D33;
+  --pana-color-on-warning-muted: light-dark(#7A5418, #D9A44D);
+  /* StatusDot: bright saturated signal colors, readable on light and dark surfaces */
+  --pana-color-status-accent:  light-dark(#2F80D9, #4A9BF0);
+  --pana-color-status-warning: light-dark(#F2A20C, #F7B32B);
+  --pana-color-status-error:   light-dark(#E5383B, #F25255);
+  --pana-color-danger-muted: light-dark(#D3746E33, #E3918A33);
+  --pana-color-on-danger-muted: light-dark(#5B2230, #E3918A);
+
+  /* Tints: label colors for badges, tags, avatars */
+  --pana-tint-blue: light-dark(#E2EAF1, #45403A);        --pana-tint-on-blue: light-dark(#2E5C8A, #9EC0E0);
+  --pana-tint-cyan: #03A7D733;        --pana-tint-on-cyan: light-dark(#014975, #A1EEF9);
+  --pana-tint-green: #24BB5E33;       --pana-tint-on-green: light-dark(#09441F, #A5F690);
+  --pana-tint-orange: #F2790233;      --pana-tint-on-orange: light-dark(#6B2203, #FDB876);
+  --pana-tint-pink: #E638B333;        --pana-tint-on-pink: light-dark(#650053, #FEADE3);
+  --pana-tint-purple: #7952FF33;      --pana-tint-on-purple: light-dark(#3E0697, #B3B0FE);
+  --pana-tint-red: #E3193B33;         --pana-tint-on-red: light-dark(#7B0210, #FFB2B8);
+  --pana-tint-teal: #0DB7AF33;        --pana-tint-on-teal: light-dark(#083943, #40DCCD);
+  --pana-tint-yellow: #E2A40033;      --pana-tint-on-yellow: light-dark(#753F07, #FBCE03);
+  --pana-tint-gray: light-dark(#E9E8E5, #45403A); --pana-tint-on-gray: light-dark(#1B2330, #E7EAED);
+
+  --pana-space-6: 24px;
+  --pana-space-8: 32px;
+
+  /* Chat */
+  --pana-radius-chat: var(--pana-radius-20);
+  /* Chat bubble, matches the Pana app: borderless rounded rectangle, no tail.
+     Text bubble 20px corners, media/file bubble 24px; padding 12px block / 16px inline.
+     Consecutive bubbles from the same side: the touching corners tighten to 8px.
+     Text 15px, line-height 1.4. */
+  --pana-radius-chat-bubble: var(--pana-radius-20);
+  --pana-radius-chat-bubble-grouped: var(--pana-radius-8);
+  --pana-chat-bubble-padding: 12px 16px;
+  --pana-chat-bubble-padding-block: 12px;
+  --pana-chat-bubble-padding-inline: 16px;
+  --pana-chat-bubble-line-height: 1.4;
+  --pana-chat-bubble-time-width: 52px;
+  /* Peer bubble: warm neutral (main chat #F0EEEA) */
+  --pana-color-chat-bubble-peer: light-dark(#F0EEEA, #2E2B28);
+  /* User bubble: Pana app --paco-message-out (dusty blue light, warm dark) */
+  --pana-color-chat-bubble-user: light-dark(#DFE7EE, #3A4450);
+  --pana-color-chat-read-ticks: #29527F;
+  --pana-color-icon-success: var(--pana-tint-on-green);
+  --pana-color-icon-error: var(--pana-tint-on-red);
+  --pana-motion-duration-medium: 410ms;
+}
+
+/* desktop row inset */
+@media (min-width: 900px) { :root { --pana-list-row-padding-inline: var(--pana-space-6, 24px); } }
+
+
+/* Native typography in pana-ds-base; component and page styles take precedence. */
+@layer pana-ds-base {
+  :where(h1, h2, h3, h4, h5, h6) {
+    display: block;
+    margin: 0;
+    color: var(--pana-color-text-primary);
+    font-family: var(--pana-font-family);
+    font-weight: var(--pana-font-weight-semibold);
+    overflow-wrap: break-word;
+  }
+  :where(h1) { font-family: var(--pana-font-family-title); font-weight: var(--pana-font-weight-title); font-size: var(--pana-font-size-title);   line-height: var(--pana-font-line-height-title); }
+  :where(h2) { font-size: var(--pana-font-size-heading); line-height: var(--pana-font-line-height-heading); }
+  :where(h3) { font-size: var(--pana-font-size-large);   line-height: var(--pana-font-line-height-large); }
+  :where(h4) { font-size: var(--pana-font-size-body);    line-height: var(--pana-font-line-height-body); }
+  :where(h5, h6) { font-size: var(--pana-font-size-caption); line-height: var(--pana-font-line-height-caption); }
+  :where(body) {
+    font-family: var(--pana-font-family);
+    font-size: var(--pana-font-size-body);
+    line-height: var(--pana-font-line-height-body);
+  }
+  :where(p) { margin: 0; overflow-wrap: break-word; }
+  :where(small) {
+    color: var(--pana-color-text-secondary);
+    font-size: var(--pana-font-size-caption);
+    line-height: var(--pana-font-line-height-caption);
+  }
+}

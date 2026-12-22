@@ -1,0 +1,72 @@
+# Install as .github/workflows/ship-verify.yml in the reviewed repository.
+# This example targets Python unittest projects with tests/ and no dependencies.
+name: Verify Ship fix
+on:
+  workflow_dispatch:
+    inputs:
+      head:
+        required: true
+        type: string
+      files:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Require the trusted base and an immutable commit
+        env:
+          HEAD_SHA: ${{ inputs.head }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/release/next
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.head }}
+          persist-credentials: false
+          path: candidate
+      - name: Reproduce the failure, verify the fix and run the suite
+        shell: python -I {0}
+        env:
+          FILES: ${{ inputs.files }}
+          HEAD_SHA: ${{ inputs.head }}
+        run: |
+          import base64, json, os, pathlib, re, subprocess
+          tree = pathlib.Path("candidate").resolve()
+          sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=tree, text=True).strip()
+          if sha != os.environ["HEAD_SHA"]:
+              raise SystemExit("Wrong revision")
+          test, *edits = json.loads(os.environ["FILES"])
+          name = test["path"]
+          if not edits or not re.fullmatch(r"tests/test_ship_[a-zA-Z0-9_]+\.py",name):
+              raise SystemExit("Expected a regression test and source changes")
+          def write(item, new=False):
+              path = tree / item["path"]
+              if (not re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.py",item["path"])
+                  or path.resolve() != path or not path.is_relative_to(tree)
+                  or (new and path.exists()) or (not new and not path.is_file())):
+                  raise SystemExit("Unsafe or unexpected path")
+              path.write_bytes(base64.b64decode(item["contents"],validate=True))
+          def check(pattern, expect_failure=False):
+              result = subprocess.run([
+                  "docker","run","--rm","--network=none","--read-only","--cap-drop=ALL",
+                  "--security-opt=no-new-privileges","--pids-limit=128","--memory=1g",
+                  "--user=65534:65534","--tmpfs=/tmp:rw,noexec,nosuid",
+                  "-v",str(tree)+":/src:ro","-w","/src","python:3.12-slim",
+                  "python","-B","-m","unittest","discover","-s","tests","-p",pattern
+              ],capture_output=True,timeout=120)
+              log = result.stderr
+              if expect_failure:
+                  if result.returncode != 1 or not re.search(rb"^FAILED \(failures=1\)\s*\Z",log,re.M):
+                      raise SystemExit("Expected a single failing regression assertion")
+              elif result.returncode != 0 or not re.search(rb"^Ran [1-9]\d* tests? in ",log,re.M) or not log.rstrip().endswith(b"OK"):
+                  raise SystemExit("Expected a passing test run without skips")
+          write(test, new=True)
+          check(pathlib.Path(name).name, True)
+          for item in edits:
+              write(item)
+          check(pathlib.Path(name).name)
+          check("test*.py")

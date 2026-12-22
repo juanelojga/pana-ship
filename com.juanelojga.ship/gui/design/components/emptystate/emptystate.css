@@ -1,0 +1,105 @@
+/*
+ * EmptyState: a centered icon, title and short line for an empty area.
+ *
+ *   <div class="pana-empty-state">
+ *     <div class="pana-empty-state__icon" aria-hidden="true"><svg class="pana-icon pana-icon--lg pana-icon--secondary">...</svg></div>
+ *     <div class="pana-empty-state__text">
+ *       <h3 class="pana-empty-state__title">Nothing done yet</h3>
+ *       <p class="pana-empty-state__description">Completed items appear here.</p>
+ *     </div>
+ *   </div>
+ *
+ * Actions (a CTA under the text): <div class="pana-empty-state__actions"><button class="pana-button">Add</button></div>
+ *
+ * Variants: default, --compact (tighter, smaller text; for columns and cards),
+ *           --fill (grows to fill its parent and centers there, e.g. an empty chat pane)
+ *
+ * Illustration instead of the icon (brand art supplied by the trick):
+ *   <div class="pana-empty-state__art" aria-hidden="true">
+ *     <img class="pana-empty-state__art-light" src="art-light.webp" alt=""><img class="pana-empty-state__art-dark" src="art-dark.webp" alt="">
+ *   </div>
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pana-space-4);
+  box-sizing: border-box;
+  padding: var(--pana-space-8) var(--pana-space-6);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  text-align: center;
+}
+
+.pana-empty-state__icon > svg {
+  display: block;
+}
+
+.pana-empty-state__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 360px;
+}
+
+.pana-empty-state__text { gap: var(--pana-space-1); }
+.pana-empty-state__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--pana-space-2); margin-top: var(--pana-space-1); }
+.pana-empty-state__title {
+  font-family: var(--pana-font-family-serif);
+  margin: 0;
+  font-size: var(--pana-font-size-heading);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: 1.2414;
+}
+
+.pana-empty-state__description {
+  margin: 0;
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+
+/* Fill: take the whole parent and center there */
+.pana-empty-state--fill {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 100%;
+}
+
+/* Illustration: one image per theme, swapped with the theme */
+.pana-empty-state__art {
+  width: min(280px, 72%);
+}
+.pana-empty-state__art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pana-empty-state__art-dark { display: none !important; }
+:root[data-theme="dark"] .pana-empty-state__art-light { display: none !important; }
+:root[data-theme="dark"] .pana-empty-state__art-dark { display: block !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .pana-empty-state__art-light { display: none !important; }
+  :root:not([data-theme]) .pana-empty-state__art-dark { display: block !important; }
+}
+.pana-empty-state--compact .pana-empty-state__art { width: min(180px, 60%); }
+
+/* Compact */
+.pana-empty-state--compact {
+  gap: var(--pana-space-2);
+  padding: var(--pana-space-4);
+}
+.pana-empty-state--compact .pana-empty-state__title {
+  font-size: var(--pana-font-size-body);
+  line-height: 1.4118;
+}
+.pana-empty-state--compact .pana-empty-state__description {
+  font-size: var(--pana-font-size-caption);
+  line-height: 1.4286;
+}

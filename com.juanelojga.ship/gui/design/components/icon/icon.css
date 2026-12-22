@@ -1,0 +1,42 @@
+/*
+ * Icon: an inline SVG sized and colored to fit text and controls.
+ *
+ * All icons come from Huge Icons. Never hand-draw or use another library.
+ * (Free stroke-rounded set, vendored in icons/hugeicons/ and js/pana-icons.js.)
+ *
+ *   <svg class="pana-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+ *        data-icon="add-01"><path d="..." stroke="currentColor" stroke-width="1.5" .../></svg>
+ *
+ * Sizes:  --xsm (12px), --sm (16px), md (default, 20px), --lg (24px)
+ * Colors: inherits the text color by default; --primary, --secondary,
+ *         --disabled, --accent, --success, --warning, --error
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: inherit;
+}
+
+/* Sizes */
+.pana-icon--xsm { width: 12px; height: 12px; }
+.pana-icon--sm  { width: 16px; height: 16px; }
+.pana-icon--lg  { width: 24px; height: 24px; }
+
+/* Colors */
+.pana-icon--primary   { color: var(--pana-color-text-primary); }
+.pana-icon--secondary { color: var(--pana-color-text-secondary); }
+.pana-icon--disabled  { color: var(--pana-color-text-disabled); }
+.pana-icon--accent    { color: var(--pana-color-accent); }
+.pana-icon--success   { color: var(--pana-tint-on-green); }
+.pana-icon--warning   { color: var(--pana-tint-on-yellow); }
+.pana-icon--error     { color: var(--pana-tint-on-red); }
+/* Hue icons: status colors by hue */
+.pana-icon--yellow    { color: var(--pana-color-warning); }
+.pana-icon--red       { color: var(--pana-color-danger); }
+.pana-icon--blue      { color: var(--pana-color-text-link); }

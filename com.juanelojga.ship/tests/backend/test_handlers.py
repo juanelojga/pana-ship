@@ -1,0 +1,106 @@
+"""Integration tests: install.sh, then the handlers the way Pana runs them
+(bash scripts/run.sh, TRICK_* variables, 30 s, one JSON document on stdout),
+plus the manifest checks the validator and the installer make."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN = ROOT / "scripts" / "run.sh"
+MANIFEST = json.loads((ROOT / "manifest.json").read_text())
+TYPES = {"string", "integer", "number", "boolean"}
+
+
+class Handlers(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name) / "data"  # install.sh creates it
+        self.env = {**os.environ, "TRICK_CALLER_ROLE": "owner", "TRICK_APP_SUPPORT": str(self.data)}
+        for _ in range(2):  # install.sh must be safe to run again
+            subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+
+    def run_handler(self, kind: str, name: str, /, **values: object) -> dict[str, Any]:
+        env = {**self.env, f"TRICK_{kind}": name}
+        for key, value in values.items():
+            if kind == "EVENT":
+                env[f"TRICK_PAYLOAD_{key.upper()}"] = json.dumps(value)
+            else:
+                env[f"TRICK_PARAM_{key.upper()}"] = str(value)
+        out = subprocess.run(
+            ["bash", RUN],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        reply: dict[str, Any] = json.loads(out.stdout)  # the server's "invalid JSON" check
+        return reply
+
+    def test_overview_counts(self) -> None:
+        self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
+
+    def test_uninstall_removes_the_data(self) -> None:
+        self.assertTrue(self.data.is_dir())
+        subprocess.run(["bash", ROOT / "uninstall.sh"], env=self.env, check=True, timeout=30)
+        self.assertFalse(self.data.exists())
+
+    def test_projects_synced_replies(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        self.assertEqual(
+            self.run_handler("EVENT", "projects_synced"),
+            {"ok": False, "error": "Only the owner can use Ship."},
+        )
+
+    def test_project_saved_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT", "project_saved", project="a", repository="demo", trusted=""
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
+
+    def test_review_started_replies(self) -> None:
+        reply = self.run_handler("EVENT", "review_started", project="a", refresh=False)
+        self.assertEqual(
+            reply, {"ok": False, "error": "Choose a connected project with no review running."}
+        )
+
+    def test_dashboard_replies(self) -> None:
+        self.assertEqual(self.run_handler("QUERY", "dashboard"), {"ok": True, "projects": []})
+
+    # pana:tests (npm run trick:add inserts handler tests above this line)
+
+
+@unittest.skipIf(ROOT.name == "svelte-trick", "the unscaffolded template")
+class Manifest(unittest.TestCase):
+    """What validate_trick and the installer check (docs/testing.md §2)."""
+
+    def test_required_fields_and_folder_name(self) -> None:
+        for key in ("id", "name", "version", "entrypoint"):
+            self.assertIn(key, MANIFEST)
+        self.assertEqual(MANIFEST["id"], ROOT.name.removesuffix(".beta"))
+        self.assertTrue((ROOT / MANIFEST["entrypoint"]).is_file(), "run npm run trick:build")
+
+    def test_scripts_exist_and_are_executable(self) -> None:
+        handlers = [
+            s["handler"] for k in ("events", "queries") for s in MANIFEST.get(k, {}).values()
+        ]
+        for path in [*handlers, "install.sh", "uninstall.sh"]:
+            self.assertTrue(os.access(ROOT / path, os.X_OK), f"{path} missing or not executable")
+
+    def test_schema_types(self) -> None:
+        for name, ev in MANIFEST.get("events", {}).items():
+            for field, kind in ev.get("schema", {}).items():
+                self.assertIn(kind, TYPES, f"{name}.{field}")
+        for name, q in MANIFEST.get("queries", {}).items():
+            for field, kind in q.get("params", {}).items():
+                self.assertEqual(kind, "string", f"query param {name}.{field} arrives as a string")
+
+
+if __name__ == "__main__":
+    unittest.main()

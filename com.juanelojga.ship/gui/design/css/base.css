@@ -1,0 +1,253 @@
+/* Base: native elements and layout utilities. Load after tokens, fonts, reset.
+ * Usage: ../README.md, Native elements and utilities. */
+
+/* Layered (pana-ds-base) like the native text styles in tokens.css, so any
+   component or page rule wins however often this file is imported. */
+@layer reset, pana-ds-base, pana-ds-theme;
+@layer pana-ds-base {
+
+/* Links: classless <a>, or pana-link for explicit variants and button links.
+ * --truncate ellipsizes pana-link__label; aria-disabled blocks pointer interaction. */
+:where(a:not([class])),
+.pana-link {
+  --_c: var(--pana-color-text-link);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pana-space-0-5);
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  color: var(--_c);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition-property: color, text-decoration;
+  transition-duration: var(--pana-motion-duration-fast);
+  transition-timing-function: var(--pana-motion-ease);
+}
+.pana-link--primary   { --_c: var(--pana-color-text-primary); }
+.pana-link--secondary { --_c: var(--pana-color-text-secondary); }
+.pana-link--inherit   { --_c: inherit; color: inherit; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-link:hover:where(html:not([data-pana-input="touch"]) *):where(:not(:disabled, [aria-disabled="true"])) {
+    color: color-mix(in srgb, var(--_c), light-dark(black, white) 15%);
+    text-decoration: underline;
+  }
+  .pana-link--inherit:hover:where(html:not([data-pana-input="touch"]) *):where(:not(:disabled, [aria-disabled="true"])) { color: inherit; }
+}
+.pana-link--underline { text-decoration: underline; }
+.pana-link--standalone {
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-link:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+.pana-link--truncate { max-width: 100%; min-width: 0; }
+.pana-link--truncate > .pana-link__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pana-link:focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+  border-radius: var(--pana-radius-focus-text);
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  :where(a:not([class])):hover:where(html:not([data-pana-input="touch"]) *) {
+    color: color-mix(in srgb, var(--_c), light-dark(black, white) 15%);
+    text-decoration: underline;
+  }
+}
+:where(a:not([class])):focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+  border-radius: var(--pana-radius-focus-text);
+}
+
+/* Separators: <hr> has an implicit role; vertical rules need aria-orientation="vertical". */
+:where(hr) {
+  --_line: var(--pana-color-border);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--pana-border-width);
+  margin: 0;
+  border: 0;
+  background-color: var(--_line);
+  color: inherit;
+}
+.pana-hr--strong { --_line: var(--pana-color-border-strong); }
+.pana-hr--vertical {
+  align-self: stretch;
+  width: var(--pana-border-width);
+  height: auto;
+}
+
+/* Section: opt-in pana-section band; plain <section> remains untouched. */
+.pana-section {
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--pana-section-padding, var(--pana-space-4));
+  background-color: var(--pana-color-background-surface);
+}
+
+.pana-section--muted {
+  background-color: var(--pana-color-background-muted);
+}
+
+.pana-section--transparent {
+  background-color: transparent;
+}
+
+/* Section titles align with card row text: card padding + row inline padding. */
+.pana-section__title {
+  margin: 0 0 var(--pana-space-2);
+  font-family: var(--pana-font-family-title);
+  font-size: var(--pana-font-size-title);
+  line-height: var(--pana-font-line-height-title);
+  font-weight: var(--pana-font-weight-title);
+  /* Default: above a padded card holding a dense list (card padding + row padding). */
+  padding-inline: calc(var(--pana-card-padding, var(--pana-space-4)) + var(--pana-space-2));
+}
+/* Above a flush card (comfortable list): card border + shared row inline padding,
+ * so the title's left edge equals the row text start at every width. */
+.pana-section__title:has(+ .pana-card--flush),
+.pana-section__title--flush {
+  /* Left edge sits where the card corner radius ends. */
+  padding-inline: var(--pana-radius-container);
+  color: var(--pana-color-text-secondary);
+  font-family: var(--pana-font-family-code);
+  font-size: var(--pana-font-size-secondary);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-body);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Layout and accessibility utilities. */
+
+/* Visually hidden content remains accessible to screen readers.
+ * Use clip rect for broad support; pin top-left and disable pointer/selection
+ * so positioned ancestors cannot reveal it or let it intercept clicks. */
+.pana-visually-hidden {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-style: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Layout fills parent height with a fixed header and scrolling content.
+ * Stacks use token gaps; --between distributes items and --wrap allows wrapping. */
+/* Layout */
+.pana-layout {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+}
+
+.pana-layout__header {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: var(--pana-space-3);
+}
+
+.pana-layout__header--divider {
+  border-bottom: var(--pana-border-width) solid var(--pana-color-border);
+}
+
+.pana-layout__content {
+  flex: 1 1 0;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: var(--pana-space-2);
+  overflow-y: auto;
+}
+
+/* Stacks */
+.pana-hstack,
+.pana-vstack {
+  display: flex;
+  gap: var(--_gap, 0);
+  min-width: 0;
+}
+
+.pana-hstack {
+  flex-direction: row;
+  align-items: center;
+}
+
+.pana-vstack {
+  flex-direction: column;
+}
+
+.pana-stack--gap-1 { --_gap: var(--pana-space-1); }
+.pana-stack--gap-2 { --_gap: var(--pana-space-2); }
+.pana-stack--gap-3 { --_gap: var(--pana-space-3); }
+.pana-stack--gap-4 { --_gap: var(--pana-space-4); }
+
+.pana-stack--between { justify-content: space-between; }
+.pana-stack--wrap    { flex-wrap: wrap; }
+
+/* Form layout: vertical by default; --horizontal uses equal columns.
+ * --horizontal-labels pairs labels and controls, stacking at 480px and below. */
+.pana-form-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-4);
+  min-width: 0;
+  margin: 0;
+}
+.pana-form-layout--horizontal {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.pana-form-layout--horizontal-labels {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--pana-space-3) var(--pana-space-4);
+  align-items: start;
+}
+/* Each Field dissolves into the grid: labels column 1, control column 2 */
+.pana-form-layout--horizontal-labels > .pana-field { display: contents; }
+.pana-form-layout--horizontal-labels > .pana-field > .pana-field__labels {
+  grid-column: 1;
+  /* line the label text up with the input text: border + space-1 */
+  padding-top: calc(var(--pana-border-width) + var(--pana-space-1));
+}
+.pana-form-layout--horizontal-labels > .pana-field > :not(.pana-field__labels) { grid-column: 2; min-width: 0; }
+.pana-form-layout--horizontal-labels > :not(.pana-field) { grid-column: 1 / -1; }
+.pana-form-layout--horizontal-labels > .pana-form-layout__actions { grid-column: 2; }
+
+.pana-form-layout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pana-space-2);
+}
+.pana-form-layout__actions--end { justify-content: flex-end; }
+
+@media (max-width: 480px) {
+  .pana-form-layout--horizontal-labels { display: flex; flex-direction: column; gap: var(--pana-space-4); align-items: stretch; }
+  .pana-form-layout--horizontal-labels > .pana-field { display: flex; }
+  .pana-form-layout--horizontal-labels > .pana-field > .pana-field__labels { padding-top: 0; }
+}
+}

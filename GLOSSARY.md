@@ -59,3 +59,14 @@ The GitHub issue that describes one **Trick**, or one change to it, after a gril
 
 **Ticket**:
 One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one **Handler** end to end.
+
+### Ship
+
+**Board ticket**:
+The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
+
+**Review**:
+Ship's assessment of one revision of a pull request against repository standards and its **Board ticket**. A new commit needs a fresh assessment.
+
+**Verified fix**:
+A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward.

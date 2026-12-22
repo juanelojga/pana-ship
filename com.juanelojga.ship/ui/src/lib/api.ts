@@ -1,0 +1,63 @@
+// The only file that knows handler names. Components and stores call this, never the SDK.
+import type { Result, TrickSdk } from './sdk';
+
+export interface Report {
+  summary: string;
+  findings: { path: string; evidence: string; test: string }[];
+}
+export interface Review {
+  id: number;
+  number: number;
+  head: string;
+  base: string;
+  current: number;
+  created: number;
+  result: {
+    title: string;
+    branch: string;
+    draft: boolean;
+    model: string;
+    ticket: string;
+    status: 'ready' | 'findings' | 'blocked' | 'fixed';
+    standards?: Report;
+    requirements?: Report;
+    reason?: string;
+    fix?: string;
+    verification?: number;
+  };
+}
+export interface Project {
+  id: string;
+  prefix: string;
+  repository: string;
+  trusted: string;
+  run: string;
+  scanned: number;
+  error: string;
+  reviews: Review[];
+}
+export type DashboardReply = Result & { projects: Project[] };
+
+// pana:types (npm run trick:add inserts reply types above this line)
+
+/** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
+export async function call<T extends Result>(request: Promise<T>): Promise<T> {
+  const r = await request;
+  if (r && r.ok === false) throw new Error(r.error || 'Something went wrong');
+  return r;
+}
+
+export function createApi(trick: TrickSdk) {
+  return {
+    trickId: trick.id,
+    projectsSynced: () => call(trick.sendEvent<Result & { count: number }>('projects_synced')),
+    projectSaved: (input: { project: string; repository: string; trusted: string }) =>
+      call(trick.sendEvent<Result>('project_saved', input)),
+    reviewStarted: (input: { project: string; refresh: boolean }) =>
+      call(trick.sendEvent<Result & { run: string }>('review_started', input)),
+    dashboard: () => call(trick.query<DashboardReply>('dashboard')),
+    // pana:api (npm run trick:add inserts methods above this line)
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;
