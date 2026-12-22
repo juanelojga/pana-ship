@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Pagination</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/pagination/pagination.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="pagination">
+    <h2>Pagination</h2>
+    <div class="gallery-example">
+      <span>Page input</span>
+      <nav class="pana-pagination" aria-label="Pagination" data-pana-pagination data-pages="10" style="width:100%"><span class="pana-pagination__summary">1–25 of 240</span><span class="pana-pagination__controls"><button type="button" class="pana-pagination__step" aria-label="Previous page"><svg class="" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-left-01"><path d="M15 6C15 6 9.00001 10.4189 9 12C8.99999 13.5812 15 18 15 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button><input class="pana-pagination__input" type="number" value="1" min="1" max="10" aria-label="Page"><span class="pana-pagination__total">of 10</span><button type="button" class="pana-pagination__step" aria-label="Next page"><svg class="" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-right-01"><path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button></span></nav>
+    </div>
+    <div class="gallery-example">
+      <span>Dots</span>
+      <nav class="pana-pagination" aria-label="Slides" data-pana-pagination data-pages="5"><div class="pana-pagination__dots" role="radiogroup"><button type="button" class="pana-pagination__dot" role="radio" aria-checked="true" aria-label="Page 1"></button><button type="button" class="pana-pagination__dot" role="radio" aria-checked="false" aria-label="Page 2"></button><button type="button" class="pana-pagination__dot" role="radio" aria-checked="false" aria-label="Page 3"></button><button type="button" class="pana-pagination__dot" role="radio" aria-checked="false" aria-label="Page 4"></button><button type="button" class="pana-pagination__dot" role="radio" aria-checked="false" aria-label="Page 5"></button></div></nav>
+    </div>
+  </section>
+</main>
+<script src="../components/pagination/pagination.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+# Lint, format and type-check settings for trick backends (no Python package here).
+# Run: npm run lint:py (Ruff and mypy through `uvx`; tricks themselves need only python3).
+[tool.ruff]
+line-length = 100
+target-version = "py312" # the Pana host runs Python 3.12
+extend-exclude = ["vendor", "node_modules", "docs", "*.md"]
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes
+  "I",   # import order
+  "B",   # bugbear: likely bugs
+  "UP",  # modern syntax for the target version
+  "SIM", # simpler equivalents
+  "C4",  # comprehensions
+  "RET", # return consistency
+  "N",   # naming
+  "PTH", # pathlib over os.path
+  "S",   # bandit: SQL built from strings, shell=True, ...
+  "ANN", # type annotations on every function (mypy --strict checks them)
+  "PL",  # pylint
+  "RUF", # Ruff's own
+]
+ignore = [
+  "PLR0911", # many returns: fine in small dispatch-style functions
+  "PLR0913", # many arguments: keyword-only options are clear
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+  "S101",    # assert is how tests check
+  "PLR2004", # literal values are the point of a test
+  "S603",    # subprocess with a fixed argv, as the server runs handlers
+  "S607",    # `bash` from PATH, as the server does
+]
+
+[tool.mypy]
+# Run per trick by `node scripts/py.mjs typecheck` (each trick has its own `app` module).
+python_version = "3.12"
+strict = true
+warn_unreachable = true

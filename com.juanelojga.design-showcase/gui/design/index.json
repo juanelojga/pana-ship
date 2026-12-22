@@ -1,0 +1,794 @@
+{
+  "version": 4,
+  "base": {
+    "css": [
+      "css/tokens.css",
+      "css/fonts.css",
+      "css/reset.css",
+      "css/base.css"
+    ],
+    "js": [
+      "js/pana-base.js"
+    ]
+  },
+  "components": {
+    "alertdialog": {
+      "title": "AlertDialog",
+      "summary": "A modal that asks the person to confirm or cancel an action, usually a destructive one",
+      "css": [
+        "components/alertdialog/alertdialog.css"
+      ],
+      "js": [
+        "components/alertdialog/alertdialog.js"
+      ],
+      "requires": [
+        "button",
+        "dialog"
+      ],
+      "category": "Feedback"
+    },
+    "avatar": {
+      "title": "Avatar",
+      "summary": "A person or workspace picture, with initials or a placeholder icon when there is no image",
+      "css": [
+        "components/avatar/avatar.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "avatargroup": {
+      "title": "AvatarGroup",
+      "summary": "A row of overlapping avatars, ending in a \"+N\" count for the rest",
+      "css": [
+        "components/avatargroup/avatargroup.css"
+      ],
+      "js": [],
+      "requires": [
+        "avatar"
+      ],
+      "category": "Content"
+    },
+    "badge": {
+      "title": "Badge",
+      "summary": "A small pill for a status or a label",
+      "css": [
+        "components/badge/badge.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "banner": {
+      "title": "Banner",
+      "summary": "An inline status notice",
+      "css": [
+        "components/banner/banner.css"
+      ],
+      "js": [
+        "components/banner/banner.js"
+      ],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "bottomsheet": {
+      "title": "BottomSheet",
+      "summary": "A panel that slides up from the bottom edge",
+      "css": [
+        "components/bottomsheet/bottomsheet.css"
+      ],
+      "js": [
+        "components/bottomsheet/bottomsheet.js"
+      ],
+      "requires": [
+        "button",
+        "dialog",
+        "group",
+        "icon",
+        "iconbutton"
+      ],
+      "category": "Feedback"
+    },
+    "button": {
+      "title": "Button",
+      "summary": "A clickable action",
+      "css": [
+        "components/button/button.css"
+      ],
+      "js": [],
+      "requires": [
+        "icon"
+      ],
+      "category": "Controls"
+    },
+    "buttongroup": {
+      "title": "ButtonGroup",
+      "summary": "Connected buttons with a shared surface",
+      "css": [
+        "components/buttongroup/buttongroup.css"
+      ],
+      "js": [
+        "components/buttongroup/buttongroup.js"
+      ],
+      "requires": [
+        "button"
+      ],
+      "category": "Controls"
+    },
+    "calendar": {
+      "title": "Calendar",
+      "summary": "A month grid for picking a day or a range",
+      "css": [
+        "components/calendar/calendar.css"
+      ],
+      "js": [
+        "components/calendar/calendar.js"
+      ],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "card": {
+      "title": "Card",
+      "summary": "A bordered content container; `--clickable` makes the whole card one link or button, `--selectable` makes it a radio or checkbox choice",
+      "css": [
+        "components/card/card.css"
+      ],
+      "js": [],
+      "requires": [
+        "button"
+      ],
+      "category": "Content"
+    },
+    "chat": {
+      "title": "Chat",
+      "summary": "The Chat family: ChatLayout, message list, messages and bubbles, composer",
+      "css": [
+        "components/chat/chat.css"
+      ],
+      "js": [
+        "components/chat/chat.js"
+      ],
+      "requires": [
+        "avatar",
+        "badge",
+        "button",
+        "icon",
+        "iconbutton"
+      ],
+      "category": "Content"
+    },
+    "checkbox": {
+      "title": "Checkbox",
+      "summary": "The shared checkbox",
+      "css": [
+        "components/checkbox/checkbox.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "checkboxlist": {
+      "title": "CheckboxList",
+      "summary": "A labelled group of checkboxes for picking several options",
+      "css": [
+        "components/checkboxlist/checkboxlist.css"
+      ],
+      "js": [],
+      "requires": [
+        "checkbox",
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "collapsible": {
+      "title": "Collapsible",
+      "summary": "A header that shows and hides content",
+      "css": [
+        "components/collapsible/collapsible.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "commandpalette": {
+      "title": "CommandPalette",
+      "summary": "Search-and-run menu in a modal, with groups, an empty state, a footer and key caps",
+      "css": [
+        "components/commandpalette/commandpalette.css"
+      ],
+      "js": [
+        "components/commandpalette/commandpalette.js"
+      ],
+      "requires": [
+        "dialog"
+      ],
+      "category": "Inputs"
+    },
+    "contextmenu": {
+      "title": "ContextMenu",
+      "summary": "The Dropdown menu, opened at the pointer on right-click, long-press, Shift+F10 or the Menu key",
+      "css": [
+        "components/contextmenu/contextmenu.css"
+      ],
+      "js": [
+        "components/contextmenu/contextmenu.js"
+      ],
+      "requires": [
+        "dropdown",
+        "list"
+      ],
+      "category": "Controls"
+    },
+    "dateinput": {
+      "title": "DateInput",
+      "summary": "A single date field with a calendar picker",
+      "css": [
+        "components/dateinput/dateinput.css"
+      ],
+      "js": [
+        "components/dateinput/dateinput.js"
+      ],
+      "requires": [
+        "calendar",
+        "icon",
+        "popover",
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "dialog": {
+      "title": "Dialog",
+      "summary": "A modal with a header, a scrolling body and a footer",
+      "css": [
+        "components/dialog/dialog.css"
+      ],
+      "js": [
+        "components/dialog/dialog.js"
+      ],
+      "requires": [
+        "button",
+        "group",
+        "icon",
+        "iconbutton"
+      ],
+      "category": "Feedback"
+    },
+    "drag": {
+      "title": "Drag",
+      "summary": "Pointer drag-and-drop of items between lists, like cards between board columns",
+      "css": [
+        "components/drag/drag.css"
+      ],
+      "js": [
+        "components/drag/drag.js"
+      ],
+      "requires": [],
+      "category": "Controls"
+    },
+    "dropdown": {
+      "title": "Dropdown",
+      "summary": "A button that opens a menu of actions; the More menu variant opens it from a three-dot icon button",
+      "css": [
+        "components/dropdown/dropdown.css"
+      ],
+      "js": [
+        "components/dropdown/dropdown.js"
+      ],
+      "requires": [
+        "button",
+        "icon"
+      ],
+      "category": "Controls"
+    },
+    "emptystate": {
+      "title": "EmptyState",
+      "summary": "A centered icon, title and one short line that fill an area with nothing in it yet, like an empty board column",
+      "css": [
+        "components/emptystate/emptystate.css"
+      ],
+      "js": [],
+      "requires": [
+        "icon"
+      ],
+      "category": "Feedback"
+    },
+    "fileinput": {
+      "title": "FileInput",
+      "summary": "Pick or drop files; shows the chosen names",
+      "css": [
+        "components/fileinput/fileinput.css"
+      ],
+      "js": [
+        "components/fileinput/fileinput.js"
+      ],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "filteroverflow": {
+      "title": "FilterOverflow",
+      "summary": "The filter row of the table-filter template that folds filters into a \"More\" menu when space runs out",
+      "css": [
+        "components/filteroverflow/filteroverflow.css"
+      ],
+      "js": [
+        "components/filteroverflow/filteroverflow.js"
+      ],
+      "requires": [
+        "bottomsheet",
+        "button",
+        "icon",
+        "overflowlist",
+        "popover",
+        "selector",
+        "togglebutton"
+      ],
+      "category": "Controls"
+    },
+    "group": {
+      "title": "Group",
+      "summary": "A titled set of rows on one card, like a page of Settings; also used inside dialogs and sheets",
+      "css": [
+        "components/group/group.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "icon": {
+      "title": "Icon",
+      "summary": "An inline SVG, sized and colored to sit next to text and inside controls",
+      "css": [
+        "components/icon/icon.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "iconbutton": {
+      "title": "IconButton",
+      "summary": "A square button that holds only an icon, for compact toolbars and card actions",
+      "css": [
+        "components/iconbutton/iconbutton.css"
+      ],
+      "js": [],
+      "requires": [
+        "button",
+        "icon"
+      ],
+      "category": "Controls"
+    },
+    "infotip": {
+      "title": "InfoTip",
+      "summary": "A small \"i\" button that reveals help next to a label, value or metric",
+      "css": [
+        "components/infotip/infotip.css"
+      ],
+      "js": [
+        "components/infotip/infotip.js"
+      ],
+      "requires": [
+        "tooltip"
+      ],
+      "category": "Feedback"
+    },
+    "list": {
+      "title": "List",
+      "summary": "Rows of content with start/end slots",
+      "css": [
+        "components/list/list.css"
+      ],
+      "js": [
+        "components/list/list.js"
+      ],
+      "requires": [],
+      "category": "Content"
+    },
+    "markdown": {
+      "title": "Markdown",
+      "summary": "Typography for rendered markdown / rich text",
+      "css": [
+        "components/markdown/markdown.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "multiselector": {
+      "title": "MultiSelector",
+      "summary": "A field that picks several values from a list with checkboxes",
+      "css": [
+        "components/multiselector/multiselector.css"
+      ],
+      "js": [
+        "components/multiselector/multiselector.js"
+      ],
+      "requires": [
+        "icon",
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "numberinput": {
+      "title": "NumberInput",
+      "summary": "A numeric field",
+      "css": [
+        "components/numberinput/numberinput.css"
+      ],
+      "js": [
+        "components/numberinput/numberinput.js"
+      ],
+      "requires": [
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "overflowlist": {
+      "title": "OverflowList",
+      "summary": "A row that shows the children that fit and folds the rest into an indicator",
+      "css": [
+        "components/overflowlist/overflowlist.css"
+      ],
+      "js": [
+        "components/overflowlist/overflowlist.js"
+      ],
+      "requires": [
+        "dropdown"
+      ],
+      "category": "Content"
+    },
+    "pagination": {
+      "title": "Pagination",
+      "summary": "Previous / page input / next, or dots",
+      "css": [
+        "components/pagination/pagination.css"
+      ],
+      "js": [
+        "components/pagination/pagination.js"
+      ],
+      "requires": [],
+      "category": "Controls"
+    },
+    "popover": {
+      "title": "Popover",
+      "summary": "A click-triggered surface anchored to a button, for a focused task or extra detail that does not need a dialog",
+      "css": [
+        "components/popover/popover.css"
+      ],
+      "js": [
+        "components/popover/popover.js"
+      ],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "progressbar": {
+      "title": "ProgressBar",
+      "summary": "Determinate or indeterminate progress, with optional label and value",
+      "css": [
+        "components/progressbar/progressbar.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "radiolist": {
+      "title": "RadioList",
+      "summary": "A labelled group of radio buttons for picking one option",
+      "css": [
+        "components/radiolist/radiolist.css"
+      ],
+      "js": [],
+      "requires": [
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "segmentedcontrol": {
+      "title": "SegmentedControl",
+      "summary": "A single-choice switcher for views or modes",
+      "css": [
+        "components/segmentedcontrol/segmentedcontrol.css"
+      ],
+      "js": [
+        "components/segmentedcontrol/segmentedcontrol.js"
+      ],
+      "requires": [],
+      "category": "Controls"
+    },
+    "selector": {
+      "title": "Selector",
+      "summary": "A field that picks one value from a short list, like the sprint on a board",
+      "css": [
+        "components/selector/selector.css"
+      ],
+      "js": [
+        "components/selector/selector.js"
+      ],
+      "requires": [
+        "icon"
+      ],
+      "category": "Inputs"
+    },
+    "sidenav": {
+      "title": "SideNav",
+      "summary": "Vertical app navigation",
+      "css": [
+        "components/sidenav/sidenav.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Controls"
+    },
+    "skeleton": {
+      "title": "Skeleton",
+      "summary": "A pulsing loading placeholder",
+      "css": [
+        "components/skeleton/skeleton.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "slider": {
+      "title": "Slider",
+      "summary": "Single value or range slider with marks",
+      "css": [
+        "components/slider/slider.css"
+      ],
+      "js": [
+        "components/slider/slider.js"
+      ],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "spinner": {
+      "title": "Spinner",
+      "summary": "An SVG track and rotating arc, in small, medium, and large sizes",
+      "css": [
+        "components/spinner/spinner.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "statusdot": {
+      "title": "StatusDot",
+      "summary": "An 8px colored dot that marks a state, usually next to a short label",
+      "css": [
+        "components/statusdot/statusdot.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Content"
+    },
+    "switch": {
+      "title": "Switch",
+      "summary": "An on/off toggle on a native `<input type=\"checkbox\" role=\"switch\">`",
+      "css": [
+        "components/switch/switch.css"
+      ],
+      "js": [],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "table": {
+      "title": "Table",
+      "summary": "A data table with sorting, row selection and column resizing",
+      "css": [
+        "components/table/table.css"
+      ],
+      "js": [
+        "components/table/table.js"
+      ],
+      "requires": [
+        "checkbox",
+        "icon"
+      ],
+      "category": "Content"
+    },
+    "tabs": {
+      "title": "Tabs",
+      "summary": "A row of tabs for navigation or panels, with an overflow TabMenu",
+      "css": [
+        "components/tabs/tabs.css"
+      ],
+      "js": [
+        "components/tabs/tabs.js"
+      ],
+      "requires": [],
+      "category": "Controls"
+    },
+    "textarea": {
+      "title": "TextArea",
+      "summary": "Multi-line text field, using the Field label and status from `textinput.css`",
+      "css": [
+        "components/textarea/textarea.css"
+      ],
+      "js": [
+        "components/textarea/textarea.js"
+      ],
+      "requires": [
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "textinput": {
+      "title": "TextInput",
+      "summary": "A labelled single-line field, with the shared Field label, description and status message",
+      "css": [
+        "components/textinput/textinput.css"
+      ],
+      "js": [
+        "components/textinput/textinput.js"
+      ],
+      "requires": [],
+      "category": "Inputs"
+    },
+    "timeinput": {
+      "title": "TimeInput",
+      "summary": "A typed time field",
+      "css": [
+        "components/timeinput/timeinput.css"
+      ],
+      "js": [
+        "components/timeinput/timeinput.js"
+      ],
+      "requires": [
+        "icon",
+        "textinput"
+      ],
+      "category": "Inputs"
+    },
+    "toast": {
+      "title": "Toast",
+      "summary": "A short-lived inverted message, bottom center",
+      "css": [
+        "components/toast/toast.css"
+      ],
+      "js": [
+        "components/toast/toast.js"
+      ],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "togglebutton": {
+      "title": "ToggleButton",
+      "summary": "A ghost Button that stays on",
+      "css": [
+        "components/togglebutton/togglebutton.css"
+      ],
+      "js": [
+        "components/togglebutton/togglebutton.js"
+      ],
+      "requires": [
+        "button"
+      ],
+      "category": "Controls"
+    },
+    "togglebuttongroup": {
+      "title": "ToggleButtonGroup",
+      "summary": "Connected ToggleButtons",
+      "css": [
+        "components/togglebuttongroup/togglebuttongroup.css"
+      ],
+      "js": [
+        "components/togglebuttongroup/togglebuttongroup.js"
+      ],
+      "requires": [
+        "buttongroup",
+        "togglebutton"
+      ],
+      "category": "Controls"
+    },
+    "token": {
+      "title": "Token",
+      "summary": "A compact chip for tags, filters and people",
+      "css": [
+        "components/token/token.css"
+      ],
+      "js": [],
+      "requires": [
+        "icon"
+      ],
+      "category": "Content"
+    },
+    "tokenizer": {
+      "title": "Tokenizer",
+      "summary": "A field that turns entries into removable tokens",
+      "css": [
+        "components/tokenizer/tokenizer.css"
+      ],
+      "js": [
+        "components/tokenizer/tokenizer.js"
+      ],
+      "requires": [
+        "textinput",
+        "token"
+      ],
+      "category": "Inputs"
+    },
+    "tooltip": {
+      "title": "Tooltip",
+      "summary": "A short dark hint next to a control or an info icon",
+      "css": [
+        "components/tooltip/tooltip.css"
+      ],
+      "js": [
+        "components/tooltip/tooltip.js"
+      ],
+      "requires": [],
+      "category": "Feedback"
+    },
+    "typeahead": {
+      "title": "Typeahead",
+      "summary": "A search field with a suggestion listbox",
+      "css": [
+        "components/typeahead/typeahead.css"
+      ],
+      "js": [
+        "components/typeahead/typeahead.js"
+      ],
+      "requires": [
+        "textinput"
+      ],
+      "category": "Inputs"
+    }
+  },
+  "categories": [
+    "Foundations",
+    "Controls",
+    "Inputs",
+    "Content",
+    "Feedback",
+    "Templates"
+  ],
+  "galleryReferences": {
+    "base": {
+      "title": "Base",
+      "category": "Foundations"
+    },
+    "dropdownmenucheckboxitem": {
+      "title": "Dropdown Menu Checkbox Item",
+      "component": "dropdown"
+    },
+    "dropdownmenudivider": {
+      "title": "Dropdown Menu Divider",
+      "component": "dropdown"
+    },
+    "dropdownmenugroup": {
+      "title": "Dropdown Menu Group",
+      "component": "dropdown"
+    },
+    "dropdownmenuitem": {
+      "title": "Dropdown Menu Item",
+      "component": "dropdown"
+    },
+    "dropdownmenuradiogroup": {
+      "title": "Dropdown Menu Radio Group",
+      "component": "dropdown"
+    },
+    "dropdownmenuradioitem": {
+      "title": "Dropdown Menu Radio Item",
+      "component": "dropdown"
+    },
+    "dropdownmenusubmenu": {
+      "title": "Dropdown Menu Submenu",
+      "component": "dropdown"
+    },
+    "tokens": {
+      "title": "Tokens",
+      "category": "Foundations"
+    },
+    "template-inbox": {
+      "title": "Inbox",
+      "category": "Templates"
+    },
+    "template-kanban-board": {
+      "title": "Sprint Board",
+      "category": "Templates"
+    },
+    "template-table-filter": {
+      "title": "Service jobs",
+      "category": "Templates"
+    }
+  }
+}

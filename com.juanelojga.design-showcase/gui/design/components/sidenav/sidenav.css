@@ -1,0 +1,110 @@
+/*
+ * SideNav: vertical app navigation.
+ *
+ *   <nav class="pana-side-nav" aria-label="Mail">
+ *     <div class="pana-side-nav__heading">Pana Mail</div>
+ *     <div class="pana-side-nav__section">
+ *       <span class="pana-side-nav__label">Folders</span>
+ *       <a class="pana-side-nav__item" href="#" aria-current="page">
+ *         <svg class="pana-side-nav__icon">…</svg> Inbox <span class="pana-side-nav__end">12</span></a>
+ *     </div>
+ *   </nav>
+ *
+ * Width 260px; --collapsed is icon-only (48px). Current item: aria-current="page".
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-1);
+  box-sizing: border-box;
+  width: var(--pana-side-nav-width, 260px);
+  height: 100%;
+  padding: var(--pana-space-2);
+  overflow: hidden auto;
+  background-color: inherit;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+}
+.pana-side-nav__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  min-height: var(--pana-space-8);
+  padding-inline-end: var(--pana-space-2);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-semibold);
+}
+.pana-side-nav__section {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--pana-space-1);
+}
+.pana-side-nav__label {
+  padding: var(--pana-space-2) var(--pana-space-2) var(--pana-space-1);
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-side-nav__item {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--pana-space-2);
+  border: 0;
+  border-radius: var(--pana-radius-element);
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-weight-regular) var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-side-nav__item:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-side-nav__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+.pana-side-nav__item:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+}
+.pana-side-nav__item[aria-current="page"] {
+  background-color: var(--pana-color-accent-muted);
+  font-weight: var(--pana-font-weight-medium);
+}
+.pana-side-nav__item[aria-disabled="true"] {
+  color: var(--pana-color-text-disabled);
+  background: transparent;
+  cursor: default;
+}
+.pana-side-nav__icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--pana-color-text-secondary);
+}
+.pana-side-nav__item[aria-current="page"] .pana-side-nav__icon { color: inherit; }
+.pana-side-nav__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pana-side-nav__end {
+  margin-inline-start: auto;
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+}
+.pana-side-nav__footer { margin-top: auto; }
+
+.pana-side-nav--collapsed { --pana-side-nav-width: 48px; padding-inline: var(--pana-space-1-5); }
+.pana-side-nav--collapsed .pana-side-nav__item { justify-content: center; padding: 0; }
+.pana-side-nav--collapsed :is(.pana-side-nav__text, .pana-side-nav__end, .pana-side-nav__label) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+}
+
+@media (forced-colors: active) {
+  .pana-side-nav__item[aria-current="page"] { outline: 1px solid Highlight; }
+}

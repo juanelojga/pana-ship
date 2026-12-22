@@ -1,0 +1,81 @@
+/* Inbox template only: the former Drawer component, kept local to this template. */
+/*
+ * Drawer: a full-height panel that slides in from an edge.
+ * Native <dialog>, opened modal with showModal() (drawer.js).
+ *
+ *   <button data-inbox-drawer-open="nav-drawer">Menu</button>
+ *   <dialog class="inbox-drawer" id="nav-drawer" aria-labelledby="nav-drawer-title">
+ *     <div class="inbox-drawer__header">
+ *       <h2 class="inbox-drawer__title" id="nav-drawer-title">Folders</h2>
+ *       <button class="pana-button pana-button--ghost pana-icon-button inbox-drawer__close" data-inbox-drawer-close aria-label="Close">…x…</button>
+ *     </div>
+ *     <div class="inbox-drawer__body">…</div>
+ *   </dialog>
+ *
+ * Side: start (default) or --end. Width: --inbox-drawer-width (320px).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+@import "../../components/button/button.css";
+
+.inbox-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: min(var(--inbox-drawer-width, 320px), calc(100vw - var(--pana-space-8)));
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: clip;
+  background-color: var(--pana-color-background-surface);
+  color: var(--pana-color-text-primary);
+  box-shadow: var(--pana-shadow-high);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+.inbox-drawer[open] { display: flex; animation: inbox-drawer-in var(--pana-motion-duration-enter) var(--pana-motion-ease); }
+.inbox-drawer--end { inset: 0 0 0 auto; }
+.inbox-drawer--end[open] { animation-name: inbox-drawer-in-end; }
+.inbox-drawer::backdrop { background-color: var(--pana-color-backdrop); }
+.inbox-drawer__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pana-space-3);
+  padding: var(--pana-space-4);
+}
+.inbox-drawer__title {
+  font-family: var(--pana-font-family-serif);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--pana-font-size-heading);
+  font-weight: var(--pana-font-weight-semibold);
+  line-height: var(--pana-font-line-height-heading);
+}
+.inbox-drawer__close { flex-shrink: 0; }
+/* The close is a standard icon button (button.css): same 32px square as every other
+ * icon button. A bare .inbox-drawer__close (legacy markup) gets the same box. */
+.inbox-drawer__close:not(.pana-button) {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border: 0;
+  border-radius: var(--pana-radius-element);
+  background: transparent; color: inherit; cursor: pointer;
+}
+.inbox-drawer__close:not(.pana-button) svg { width: 16px; height: 16px; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .inbox-drawer__close:not(.pana-button):hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.inbox-drawer__close:not(.pana-button):focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: var(--pana-focus-ring-offset); }
+.inbox-drawer__body { flex: 1; min-height: 0; padding: 0 var(--pana-space-4) var(--pana-space-4); overflow-y: auto; }
+@keyframes inbox-drawer-in { from { transform: translateX(-100%); } }
+@keyframes inbox-drawer-in-end { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .inbox-drawer[open] { animation: none; } }
+@media (forced-colors: active) { .inbox-drawer { border-inline-end: 1px solid CanvasText; } }

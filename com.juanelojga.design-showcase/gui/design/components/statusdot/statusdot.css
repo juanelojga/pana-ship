@@ -1,0 +1,35 @@
+/*
+ * StatusDot: an 8px colored dot for a state.
+ *
+ *   <span class="pana-status-dot pana-status-dot--success" role="img" aria-label="Done"></span>
+ *
+ * Variants: neutral (default), --accent, --success, --warning, --error
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-status-dot {
+  --_dot: var(--pana-color-text-secondary);
+
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--_dot);
+}
+
+.pana-status-dot--accent  { --_dot: var(--pana-color-status-accent); }
+.pana-status-dot--success { --_dot: var(--pana-color-success); }
+.pana-status-dot--warning { --_dot: var(--pana-color-status-warning); }
+.pana-status-dot--error   { --_dot: var(--pana-color-status-error); }
+
+/* High contrast mode drops backgrounds; keep the dot visible as a ring */
+@media (forced-colors: active) {
+  .pana-status-dot {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana design system</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <style>
+    html, body { height: 100%; }
+    body { display: flex; overflow: hidden; }
+    .gallery-nav {
+      box-sizing: border-box;
+      flex: none;
+      width: 200px;
+      height: 100%;
+      overflow-y: auto;
+      padding: var(--pana-space-4) var(--pana-space-3);
+      border-right: 1px solid var(--pana-color-border);
+      display: flex;
+      flex-direction: column;
+    }
+    .gallery-nav b { padding: 0 10px var(--pana-space-3); font-size: var(--pana-font-size-body); }
+    .gallery-nav a {
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: var(--pana-color-text-secondary);
+      font-size: var(--pana-font-size-body);
+      text-decoration: none;
+    }
+    .gallery-nav a:hover,
+    .gallery-nav a[aria-current="page"] {
+      background: var(--pana-color-overlay-hover);
+      color: var(--pana-color-text-primary);
+    }
+    .gallery-nav a[aria-current="page"] { background: var(--pana-color-overlay-pressed); }
+    .gallery-nav details { display: flex; flex-direction: column; }
+    .gallery-nav summary {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 10px; border-radius: 6px; cursor: pointer; list-style: none;
+      color: var(--pana-color-text-primary); font-size: var(--pana-font-size-body);
+      font-weight: var(--pana-font-weight-medium);
+    }
+    .gallery-nav summary::-webkit-details-marker { display: none; }
+    .gallery-nav summary::after {
+      content: ""; box-sizing: content-box; width: 6px; height: 6px; margin-right: 2px;
+      border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+      transform: rotate(-45deg); transition: transform var(--pana-motion-duration-fast);
+    }
+    .gallery-nav .gallery-nav__section { margin-top: var(--pana-space-3); padding-top: var(--pana-space-3); border-top: 1px solid var(--pana-color-border); }
+    .gallery-nav details[open] > summary::after { transform: rotate(45deg); }
+    .gallery-nav summary:hover { background: var(--pana-color-overlay-hover); }
+    .gallery-nav .gallery-nav__group { display: flex; flex-direction: column; margin-left: 10px; padding-left: 6px; border-left: 1px solid var(--pana-color-border); }
+    .gallery-nav details:not([open]) > .gallery-nav__group { display: none; }
+    .gallery-nav__subheading { padding: 8px 6px 2px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+    .gallery-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    .gallery-stage { flex: 1; min-height: 0; overflow: auto; background: var(--pana-color-background-surface); }
+    .gallery-pane { width: max(100%, 1024px); height: 100%; border: 0; display: block; }
+    .gallery-stage[data-viewport="mobile"] .gallery-pane { width: 390px; margin-inline: auto; }
+    .gallery-preview-controls {
+      display: flex; flex-wrap: wrap; gap: var(--pana-space-2);
+      padding: var(--pana-space-2) var(--pana-space-3);
+      border-bottom: 1px solid var(--pana-color-border);
+    }
+
+    /* Phone: the menu becomes a scrolling strip above the pane */
+    .gallery-head { display: flex; align-items: center; justify-content: space-between; gap: var(--pana-space-2); padding-bottom: var(--pana-space-3); }
+    .gallery-head b { padding: 0 10px !important; }
+    .gallery-preview-button {
+      padding: 4px 10px; border: 1px solid var(--pana-color-border); border-radius: var(--pana-radius-full);
+      background: transparent; color: var(--pana-color-text-secondary);
+      font: inherit; font-size: var(--pana-font-size-caption); cursor: pointer;
+    }
+    .gallery-preview-button:hover { background: var(--pana-color-overlay-hover); color: var(--pana-color-text-primary); }
+    @media (max-width: 640px) {
+      .gallery-head { flex: none; padding: 0 10px 0 0; }
+      .gallery-head b { padding: 0 !important; }
+      body { flex-direction: column; }
+      .gallery-nav {
+        width: 100%;
+        height: auto;
+        flex-direction: row;
+        align-items: center;
+        overflow-x: auto;
+        overflow-y: hidden;
+        white-space: nowrap;
+        padding: var(--pana-space-2) var(--pana-space-3);
+        border-right: 0;
+        border-bottom: 1px solid var(--pana-color-border);
+      }
+      .gallery-nav b { padding: 0 10px 0 0; }
+      .gallery-nav details, .gallery-nav details[open] { flex-direction: row; align-items: center; }
+      .gallery-nav .gallery-nav__group { flex-direction: row; margin-left: 0; padding-left: 4px; border-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="gallery-nav" aria-label="Components">
+    <div class="gallery-head"><b>Pana</b></div>
+  </nav>
+  <main class="gallery-preview">
+    <div class="gallery-preview-controls" role="group" aria-label="Preview settings">
+      <button type="button" class="gallery-preview-button" id="theme-toggle"></button>
+      <button type="button" class="gallery-preview-button" id="viewport-toggle"></button>
+    </div>
+    <div class="gallery-stage" data-viewport="desktop">
+      <iframe class="gallery-pane" title="Component preview"></iframe>
+    </div>
+  </main>
+  <script src="catalog.js"></script>
+  <script>
+    (async function () {
+      var index = await (await fetch('../index.json')).json();
+      validateDesignCatalog(index);
+      var GROUPS = index.categories.map(function(category) {
+        var entries = Object.entries(index.components).filter(function(pair) { return pair[1].category === category; })
+          .map(function(pair) { return [pair[0], pair[1].title || pair[0]]; });
+        Object.entries(index.galleryReferences).forEach(function(pair) {
+          var item=pair[1];
+          if ((item.component ? index.components[item.component].category : item.category) === category) entries.push([pair[0],item.title]);
+        });
+        return [category, entries];
+      }).filter(function(group) { return group[1].length; });
+      var nav = document.querySelector('.gallery-nav');
+      var pane = document.querySelector('.gallery-pane');
+      var theme = document.documentElement.dataset.theme;
+      var links = {};
+      // Cache-buster per viewer load: a plain http.server sends no Cache-Control, so the browser
+      // heuristically caches the framed page and keeps showing an old component after it changes.
+      var BUST = 'v=' + Date.now();
+      function q(t) { return '?' + (t ? 'theme=' + t + '&' : '') + BUST; }
+
+      function link(id, label, parent) {
+        var a = document.createElement('a');
+        a.href = '#' + id;
+        a.textContent = label;
+        parent.appendChild(a);
+        links[id] = a;
+      }
+
+      function renderLink(item, parent) {
+        var entry = Array.isArray(item) ? item : [item.toLowerCase().replaceAll(' ', ''), item];
+        link(entry[0], entry[1], parent);
+      }
+
+      GROUPS.forEach(function (group) {
+        var details = document.createElement('details');
+        details.open = true;
+        details.className = 'gallery-nav__section';
+        var summary = document.createElement('summary');
+        summary.textContent = group[0];
+        var box = document.createElement('div');
+        box.className = 'gallery-nav__group';
+        details.append(summary, box);
+        group[1].forEach(function (item) {
+          if (!item.items) {
+            renderLink(item, box);
+            return;
+          }
+          var subsection = document.createElement('details');
+          subsection.open = true;
+          var label = document.createElement('summary');
+          label.className = 'gallery-nav__subheading';
+          label.textContent = item.label;
+          var sublinks = document.createElement('div');
+          sublinks.className = 'gallery-nav__group';
+          subsection.append(label, sublinks);
+          box.appendChild(subsection);
+          item.items.forEach(function (entry) { renderLink(entry, sublinks); });
+        });
+        nav.appendChild(details);
+      });
+      function pageFor(id) { return id.indexOf('template-') === 0 ? '../templates/' + id.slice(9) + '/index.html' : id + '.html'; }
+
+      function show() {
+        var id = location.hash.slice(1).toLowerCase();
+        if (!links[id]) id = 'tokens';
+        var src = pageFor(id) + q(theme);
+        if (pane.getAttribute('src') !== src) pane.setAttribute('src', src);
+        Object.keys(links).forEach(function (k) {
+          if (k === id) links[k].setAttribute('aria-current', 'page');
+          else links[k].removeAttribute('aria-current');
+        });
+        for (var section = links[id].closest('details'); section; section = section.parentElement.closest('details')) {
+          section.open = true;
+        }
+        document.title = links[id].textContent + ' · Pana design system';
+      }
+
+      var stage = document.querySelector('.gallery-stage');
+      var viewportToggle = document.getElementById('viewport-toggle');
+      function setViewport(viewport) {
+        stage.dataset.viewport = viewport;
+        var mobile = viewport === 'mobile';
+        viewportToggle.textContent = mobile ? 'Desktop' : 'Mobile';
+        viewportToggle.setAttribute('aria-label', mobile ? 'Switch to desktop viewport' : 'Switch to mobile viewport');
+        stage.scrollLeft = 0;
+      }
+      var narrow = matchMedia('(max-width: 640px)');
+      var viewport;
+      try { viewport = localStorage.getItem('pana-gallery-viewport'); } catch (e) {}
+      setViewport(viewport === 'mobile' || viewport === 'desktop' ? viewport : narrow.matches ? 'mobile' : 'desktop');
+      viewportToggle.addEventListener('click', function () {
+        var next = stage.dataset.viewport === 'mobile' ? 'desktop' : 'mobile';
+        setViewport(next);
+        try { localStorage.setItem('pana-gallery-viewport', next); } catch (e) {}
+      });
+
+      var toggle = document.getElementById('theme-toggle');
+      var dark = matchMedia('(prefers-color-scheme: dark)');
+      function current() { return theme || (dark.matches ? 'dark' : 'light'); }
+      function label() {
+        var next = current() === 'dark' ? 'light' : 'dark';
+        toggle.textContent = next === 'dark' ? 'Dark' : 'Light';
+        toggle.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+      }
+      toggle.addEventListener('click', function () {
+        theme = current() === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('pana-gallery-theme', theme); } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        try { pane.contentDocument.documentElement.dataset.theme = theme; } catch (e) {}
+        var src = pane.getAttribute('src');
+        if (src) pane.setAttribute('src', src.split('?')[0] + q(theme));
+        label();
+      });
+      dark.addEventListener('change', label);
+      label();
+      window.addEventListener('hashchange', show);
+      show();
+    })().catch(function(error) {
+      var message=document.createElement('p');message.setAttribute('role','alert');
+      message.textContent=error.message;document.querySelector('.gallery-nav').replaceChildren(message);
+    });
+  </script>
+</body>
+</html>

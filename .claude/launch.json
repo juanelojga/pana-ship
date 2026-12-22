@@ -1,0 +1,45 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "showcase",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "com.juanelojga.design-showcase/gui"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "svelte-notes-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "trick:dev",
+        "--",
+        "examples/com.example.svelte-notes",
+        "--port",
+        "5173"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "svelte-notes-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "trick:preview",
+        "--",
+        "examples/com.example.svelte-notes",
+        "--port",
+        "8766"
+      ],
+      "port": 8766
+    }
+  ]
+}

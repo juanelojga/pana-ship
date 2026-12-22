@@ -1,0 +1,169 @@
+/*
+ * Selector: a field that picks one value from a short list.
+ * selector.js builds the list; you write the field.
+ *
+ *   <label class="pana-selector-label" for="sprint">Sprint</label>
+ *   <div class="pana-selector" style="width:200px">
+ *     <button id="sprint" class="pana-selector__value" type="button" role="combobox"><span>Sprint 003</span></button>
+ *     <svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true">...chevron...</svg>
+ *   </div>
+ *
+ * Sizes:    md (default, 32px), --sm (28px)
+ * Disabled: aria-disabled="true" on the combobox button
+ * Needs icon.css for the chevron and the check mark.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+/* Field */
+.pana-selector {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  min-height: var(--pana-field-height);
+  padding: 5px var(--pana-space-3);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-field);
+  background-color: var(--pana-color-background-surface);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  cursor: pointer;
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-selector--sm {
+  min-height: var(--pana-control-height-sm);
+  padding-block: var(--pana-space-1);
+}
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-selector:hover:where(html:not([data-pana-input="touch"]) *):not(:focus-within):not(:has([aria-disabled="true"])) {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pana-color-border-strong) 30%, transparent);
+  }
+}
+.pana-selector:focus-within {
+  border-color: var(--pana-color-accent);
+  box-shadow: inset 0 0 0 2px var(--pana-color-accent-muted);
+}
+.pana-selector:has([aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The combobox button: the field's text, focus is shown on the field */
+.pana-selector__value {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  outline: none;
+  cursor: inherit;
+}
+.pana-selector__value > span {
+  flex-grow: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The visible label is optional; this one is read by screen readers only */
+.pana-selector-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* List: browser popover box, reset; selector.js sets left/top/min-width */
+.pana-selector-layer {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  animation: pana-selector-enter 230ms var(--pana-motion-ease) backwards;
+}
+
+@keyframes pana-selector-enter {
+  from { opacity: 0; transform: translateY(calc(-1 * var(--pana-space-2))) scale(0.95); }
+  to   { opacity: 1; transform: none; }
+}
+
+.pana-selector-list {
+  box-sizing: border-box;
+  max-height: calc(100vh - 2 * var(--pana-space-4));
+  overflow-y: auto;
+  padding: var(--pana-menu-inset);
+  border-radius: var(--pana-radius-menu);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-low);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+
+.pana-selector-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: var(--pana-space-1-5) var(--pana-space-2);
+  border-radius: var(--pana-radius-menu-item);
+  cursor: pointer;
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+}
+.pana-selector-option--sm {
+  min-height: 28px;
+  padding-block: var(--pana-space-1);
+}
+
+.pana-selector-option__label {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Highlight: pointer hover paints, the keyboard also draws the ring */
+.pana-selector-option[data-highlight] {
+  background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+}
+.pana-selector-option[data-highlight="keyboard"] {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+}
+.pana-selector-option[aria-selected="true"] {
+  font-weight: var(--pana-font-weight-medium);
+}
+.pana-selector-option[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-selector { transition: none; }
+  .pana-selector-layer { animation: none; }
+}

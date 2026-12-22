@@ -1,0 +1,60 @@
+/*
+ * Toast: a short-lived inverted message, bottom center.
+ *
+ *   PanaToast.show({ message: 'Conversation archived', action: 'Undo', onAction: fn, duration: 5000 })
+ *
+ * toast.js creates <div class="pana-toast-region" aria-live="polite"> once and
+ * stacks <div class="pana-toast" role="status"> in it. Hovering pauses the timer.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-toast-region {
+  position: fixed;
+  inset: auto 0 max(var(--pana-space-4), env(safe-area-inset-bottom)) 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--pana-space-2);
+  padding: 0 var(--pana-space-4);
+  pointer-events: none;
+}
+.pana-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-3);
+  box-sizing: border-box;
+  width: 400px;
+  max-width: 100%;
+  padding: var(--pana-space-3) var(--pana-space-4);
+  border-radius: var(--pana-radius-12);
+  background-color: var(--pana-color-background-inverted);
+  color: var(--pana-color-background-body);
+  box-shadow: var(--pana-shadow-medium);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+  pointer-events: auto;
+  transition: opacity var(--pana-motion-duration-enter) var(--pana-motion-ease), transform var(--pana-motion-duration-enter) var(--pana-motion-ease);
+}
+.pana-toast--entering, .pana-toast--leaving { opacity: 0; transform: translateY(var(--pana-space-2)); }
+.pana-toast__message { flex: 1; min-width: 0; }
+.pana-toast__action, .pana-toast__close {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background: transparent;
+  color: inherit;
+  font: var(--pana-font-weight-semibold) var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+  cursor: pointer;
+}
+.pana-toast__action { margin-block: calc(-1 * var(--pana-space-1)); padding: var(--pana-space-1) var(--pana-space-2); }
+.pana-toast__close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--pana-radius-inner); padding: 0; margin-inline-end: calc(-1 * var(--pana-space-2)); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-toast__action:hover:where(html:not([data-pana-input="touch"]) *),
+.pana-toast__close:hover:where(html:not([data-pana-input="touch"]) *) { background-color: color-mix(in srgb, currentColor 14%, transparent); }
+}
+.pana-toast__action:focus-visible, .pana-toast__close:focus-visible { outline: var(--pana-focus-ring-width) solid currentColor; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .pana-toast { transition: opacity var(--pana-motion-duration-fast) linear; transform: none !important; } }
+@media (forced-colors: active) { .pana-toast { border: 1px solid CanvasText; } }

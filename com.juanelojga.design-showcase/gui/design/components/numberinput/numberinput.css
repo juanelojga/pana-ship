@@ -1,0 +1,36 @@
+/*
+ * NumberInput: a numeric field. The box is the shared pana-text-input
+ * (32px md, border-strong, accent focus ring, status borders); this file adds
+ * only the number parts.
+ *
+ *   <div class="pana-field">
+ *     <div class="pana-field__labels"><label class="pana-field__label" for="q">Quantity</label></div>
+ *     <div class="pana-field__control">
+ *       <div class="pana-text-input pana-number-input">
+ *         <input class="pana-text-input__input pana-number-input__input" id="q" type="text"
+ *                inputmode="decimal" role="spinbutton" aria-valuemin="0" aria-valuemax="10" aria-valuenow="3" value="3">
+ *         <span class="pana-number-input__unit" id="q-u">USD</span>   (optional)
+ *       </div>
+ *     </div>
+ *   </div>
+ *   Requires textinput.css. numberinput.js: ArrowUp/Down step (Shift x10), clamp on blur.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-number-input__input {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.pana-number-input__unit {
+  flex-shrink: 0;
+  color: var(--pana-color-text-secondary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  user-select: none;
+}
+.pana-number-input--disabled .pana-number-input__unit,
+.pana-text-input--disabled .pana-number-input__unit { color: var(--pana-color-text-disabled); }

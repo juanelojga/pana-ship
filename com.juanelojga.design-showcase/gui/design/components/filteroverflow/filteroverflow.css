@@ -1,0 +1,45 @@
+/*
+ * FilterOverflow: the filter row's overflow.
+ * The clauses an OverflowList could not fit sit behind one "+N" trigger and
+ * open in a plain panel as the same controls, not a menu that re-states them
+ * (a popover inside a menu would fight it for dismissal). On compact surfaces
+ * (480 px and below) the panel is a hug BottomSheet.
+ *
+ *   <div class="pana-overflow-list" data-filter-row>
+ *     …selectors / toggles (the clauses)…
+ *     <button type="button" class="pana-button pana-button--ghost pana-button--sm pana-filter-chrome pana-filter-surface"
+ *             data-overflow-indicator data-filter-overflow data-label="+{n}"></button>
+ *   </div>
+ *
+ * Panel: popover below, end-aligned, 280px, 8px stack; each item stretched
+ * to the panel's width. filteroverflow.js moves the folded controls in and
+ * back out, so a clause set in the panel and on the row is one control.
+ *
+ * Filter-bar chrome shared by the row, the trigger and saved-view chips:
+ *   .pana-filter-chrome   1px border-strong, radius-control
+ *   .pana-filter-surface  surface background (unset)
+ *   .pana-filter-fill     muted accent background (applied filter)
+ *   .pana-filter-label-empty / -value  regular weight; empty reads secondary
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-filter-chrome {
+  border: var(--pana-border-width) solid var(--pana-color-border-strong) !important;
+  border-radius: var(--pana-radius-control);
+}
+.pana-filter-surface { background-color: var(--pana-color-background-surface) !important; }
+.pana-filter-fill { background-color: var(--pana-color-accent-muted); }
+.pana-filter-label-value { font-weight: var(--pana-font-weight-regular); }
+.pana-filter-label-empty { font-weight: var(--pana-font-weight-regular); color: var(--pana-color-text-secondary); }
+
+.pana-filter-overflow__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-2);
+}
+.pana-filter-overflow__panel > :not([popover]) { display: flex; flex-direction: column; }
+.pana-filter-overflow__panel > :not([popover]) > * { width: 100% !important; }
+.pana-bottom-sheet .pana-filter-overflow__panel { padding-top: 0; }

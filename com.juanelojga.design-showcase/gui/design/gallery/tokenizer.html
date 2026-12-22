@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Tokenizer</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/tokenizer/tokenizer.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="tokenizer">
+    <h2>Tokenizer</h2>
+    <div class="gallery-example">
+      <span>Recipients</span>
+      <div class="pana-field" style="width:360px"><div class="pana-field__labels"><label class="pana-field__label" for="to">To</label></div><div class="pana-tokenizer" data-pana-tokenizer role="group" aria-label="Recipients"><span class="pana-token"><span class="pana-token__label">ana@example.com</span><button type="button" class="pana-token__remove" aria-label="Remove ana@example.com"><svg class="" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="cancel-01"><path d="M18.9991 19L5 5.00098" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M19 5L5.00092 18.999" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button></span><input class="pana-tokenizer__input" id="to" placeholder="Add recipient"></div></div>
+    </div>
+  </section>
+</main>
+<script src="../components/tokenizer/tokenizer.js"></script>
+</body>
+</html>

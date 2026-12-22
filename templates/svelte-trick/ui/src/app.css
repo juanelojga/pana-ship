@@ -1,0 +1,20 @@
+/* Layout only (docs/frontend.md §9). Never restyle a component; tokens for every value. */
+.page {
+  box-sizing: border-box;
+  max-width: 624px;
+  margin-inline: auto;
+  padding: var(--pana-space-6) var(--pana-space-4) calc(var(--pana-space-8) * 3.5); /* 24 16 112 */
+  display: grid;
+  gap: var(--pana-space-6);
+}
+
+@media (min-width: 600px) {
+  .page {
+    padding-inline: var(--pana-space-8);
+  }
+}
+
+.loading {
+  display: grid;
+  gap: var(--pana-space-4);
+}

@@ -1,0 +1,427 @@
+/*
+ * Chat: the whole Chat family's styles, all in this file.
+ *
+ * Parts:      ChatLayout              .pana-chat-layout > __inner + __footer
+ *             ChatLayoutScrollButton  .pana-chat-layout__scroll (wraps a Button)
+ *             ChatMessageList         .pana-chat-message-list[role=log] > __items
+ *             ChatMessage             article.pana-chat-message[data-sender=user|assistant]
+ *             ChatMessageBubble       .pana-chat-message-bubble (borderless rounded rectangle, no tail)
+ *             ChatMessageMetadata     .pana-chat-message-metadata
+ *             ChatSystemMessage       .pana-chat-system-message (--divider)
+ *             ChatComposer            .pana-chat-composer > __surface
+ *             ChatComposerInput       .pana-chat-composer-input (contenteditable)
+ *             ChatSendButton          .pana-chat-send-button on a primary IconButton
+ * Needs button.css, iconbutton.css, icon.css, badge.css, avatar.css.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+/* ---------- ChatLayout ---------- */
+.pana-chat-layout {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-family: var(--pana-font-family);
+  color: var(--pana-color-text-primary);
+}
+.pana-chat-layout__inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--pana-chat-max-width, 100%);
+  margin-inline: auto;
+  padding-bottom: var(--pana-space-6);
+  box-sizing: border-box;
+}
+.pana-chat-layout__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 0;
+  isolation: isolate;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+/* Frosted fade behind the composer */
+.pana-chat-layout__footer::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 100px;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  mask-image: linear-gradient(to bottom, transparent, black 36px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 36px);
+}
+.pana-chat-layout__composer {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  padding: 0 var(--pana-space-3) var(--pana-space-3);
+}
+.pana-chat-layout__composer > * { width: 100%; max-width: var(--pana-chat-max-width, 100%); margin-inline: auto; }
+
+/* ChatLayoutScrollButton: round popover pill, hidden at the bottom */
+.pana-chat-layout__scroll-row { display: flex; justify-content: center; padding-bottom: var(--pana-space-3); }
+.pana-chat-layout__scroll {
+  contain: layout style;
+  overflow: hidden;
+  height: 32px;
+  max-width: 32px;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-medium);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition-property: opacity, transform, max-width, visibility;
+  transition-duration: 230ms;
+  transition-timing-function: var(--pana-motion-ease);
+}
+.pana-chat-layout__scroll[data-visible] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
+.pana-chat-layout__scroll[data-new] { max-width: 240px; }
+.pana-chat-layout__scroll .pana-button { border-radius: var(--pana-radius-full); }
+
+/* ---------- ChatMessageList ---------- */
+.pana-chat-message-list { display: flex; flex-direction: column; flex: 1; min-height: 0; outline: none; }
+.pana-chat-message-list:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: calc(-1 * var(--pana-focus-ring-width)); }
+.pana-chat-message-list__items {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: var(--pana-space-4);
+  padding: var(--pana-space-4);
+}
+.pana-chat-message-list__items::before { content: ""; flex: 1; } /* messages sit at the bottom when short */
+.pana-chat-message-list[data-density="compact"] .pana-chat-message-list__items { gap: var(--pana-space-2); }
+.pana-chat-message-list[data-density="spacious"] .pana-chat-message-list__items { gap: var(--pana-space-6); }
+/* Grouped run: a message continuing the same sender's run (data-continued) sits 4px under the previous one, whatever the density. */
+.pana-chat-message-list__items > .pana-chat-message[data-continued] { margin-top: calc(var(--pana-space-1) - var(--pana-space-4)); }
+.pana-chat-message-list[data-density="compact"] .pana-chat-message-list__items > .pana-chat-message[data-continued] { margin-top: calc(var(--pana-space-1) - var(--pana-space-2)); }
+.pana-chat-message-list[data-density="spacious"] .pana-chat-message-list__items > .pana-chat-message[data-continued] { margin-top: calc(var(--pana-space-1) - var(--pana-space-6)); }
+
+/* ---------- ChatMessage ---------- */
+.pana-chat-message {
+  --_avatar-offset: 0px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--pana-space-2);
+  max-width: 100%;
+}
+/* With a sender name, the avatar sits on the name line (centers aligned); bubbles hang under the name. */
+.pana-chat-message:has(.pana-chat-message__name) { --_avatar-offset: 0px; }
+.pana-chat-message[data-sender="user"] { flex-direction: row-reverse; }
+.pana-chat-message__avatar { flex-shrink: 0; margin-top: var(--_avatar-offset); }
+.pana-chat-message__avatar:empty { display: none; }
+/* Continued messages in a group keep the avatar column so bubbles stay aligned under the first one. */
+.pana-chat-message__avatar--spacer:empty { display: block; width: var(--pana-space-6); }
+.pana-chat-message__body { display: flex; flex-direction: column; flex: 1; min-width: 0; align-items: flex-start; }
+.pana-chat-message[data-sender="user"] .pana-chat-message__body { align-items: flex-end; }
+.pana-chat-message__name {
+  height: var(--pana-chat-avatar-size, var(--pana-space-6));
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--pana-space-1);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-semibold);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+}
+/* Sender name inside the bubble (the default for named senders): a small label on the bubble's first line.
+ *   <div class="pana-chat-message-bubble"><div class="pana-chat-message__name" id="n1">Pana</div><p>Done.</p></div> */
+.pana-chat-message-bubble > .pana-chat-message__name { display: block; height: auto; margin-bottom: var(--pana-space-1); }
+.pana-chat-message__content { display: flex; flex-direction: column; align-items: inherit; gap: var(--pana-space-1); width: 100%; min-width: 0; }
+.pana-chat-message__media { display: flex; flex-wrap: nowrap; justify-content: inherit; gap: var(--pana-space-1); max-width: max(80%, 280px); }
+.pana-chat-message__image {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-container);
+  overflow: hidden;
+  background: var(--pana-color-background-muted);
+  cursor: zoom-in;
+}
+.pana-chat-message__image { flex: 0 1 160px; min-width: 0; }
+.pana-chat-message__image img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.pana-chat-message__image:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: 2px; }
+
+/* ---------- ChatMessageBubble ---------- */
+.pana-chat-message-bubble {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  max-width: max(80%, 280px);
+  padding: var(--pana-chat-bubble-padding);
+  border: 0;
+  border-radius: var(--pana-radius-chat-bubble);
+  background-color: var(--pana-color-chat-bubble-peer);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-chat-bubble-line-height);
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+/* Media/file bubble: larger corners. */
+.pana-chat-message-bubble:has(> .pana-chat-file, > img, > .pana-chat-message__image) { border-radius: var(--pana-radius-24); }
+.pana-chat-message-bubble > p { margin: 0; }
+.pana-chat-message-bubble > p + p { margin-top: var(--pana-space-2); }
+/* Timestamp: put it last, after the text in <p>s.
+ *   <div class="pana-chat-message-bubble"><p>…text…</p><time class="pana-chat-message-bubble__time">9:41 AM</time></div>
+ * Whatever precedes the time (a <p>) ends in an invisible spacer as wide as the time. If it fits on the last line, the time reads inline
+ * to the right of the text (one-line bubble); if not, it wraps, the bubble grows a line and the time sits bottom right. */
+.pana-chat-message-bubble:has(> .pana-chat-message-bubble__time) > :not(.pana-chat-message-bubble__time, .pana-chat-file):nth-last-child(2)::after {
+  content: "";
+  display: inline-block;
+  width: var(--pana-chat-bubble-time-width);
+  height: 1px;
+}
+/* Read ticks: <time class="pana-chat-message-bubble__time">9:41 AM<svg class="pana-chat-message-bubble__ticks" data-icon="tick-double-02" …></svg></time>
+ * on your own messages; add data-read on the time once read (ticks turn Pana blue). The spacer widens to fit them. */
+.pana-chat-message-bubble:has(> .pana-chat-message-bubble__time > .pana-chat-message-bubble__ticks) > :not(.pana-chat-message-bubble__time, .pana-chat-file):nth-last-child(2)::after {
+  width: calc(var(--pana-chat-bubble-time-width) + 18px);
+}
+.pana-chat-message-bubble__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  position: absolute;
+  inset-inline-end: var(--pana-chat-bubble-padding-inline);
+  bottom: calc(var(--pana-chat-bubble-padding-block) + 2px);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pana-chat-message-bubble__ticks { width: 16px; height: 16px; flex-shrink: 0; }
+.pana-chat-message-bubble__time[data-read] > .pana-chat-message-bubble__ticks { color: var(--pana-color-chat-read-ticks); }
+
+/* File card: a compact attachment inside a bubble. Icon (or image thumbnail) + name + meta, hugging its content.
+ *   <div class="pana-chat-file" title="report.pdf">
+ *     <span class="pana-chat-file__media"><svg class="pana-icon">…</svg></span>   or  <img class="pana-chat-file__media" src="…" alt="">
+ *     <span class="pana-chat-file__text"><span class="pana-chat-file__name">report.pdf</span><span class="pana-chat-file__meta">PDF · 120 KB</span></span>
+ *   </div>
+ * Put it after the text (<p>s), never before it.
+ * When the card ends the bubble, the time drops onto its own line under the card, end-aligned (as when text wraps). */
+.pana-chat-file {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(320px, 100%);
+  margin-block: var(--pana-space-1) 0;
+  padding: var(--pana-space-2);
+  padding-inline-end: var(--pana-space-3);
+  border-radius: var(--pana-radius-element, 10px);
+  background-color: var(--pana-color-background-card);
+  color: var(--pana-color-text-primary);
+  text-decoration: none;
+}
+.pana-chat-message-bubble > .pana-chat-file:first-child,
+.pana-chat-message-bubble > .pana-chat-message__name + .pana-chat-file { margin-top: 0; }
+.pana-chat-file__media {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--pana-radius-inner, 6px);
+  background-color: var(--pana-color-background-muted, var(--pana-color-state-hover));
+  color: var(--pana-color-text-secondary);
+  object-fit: cover;
+}
+.pana-chat-file__media > svg { width: 20px; height: 20px; }
+.pana-chat-file__text { display: flex; flex-direction: column; min-width: 0; }
+.pana-chat-file__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pana-font-size-body); line-height: var(--pana-font-line-height-body); font-weight: var(--pana-font-weight-medium, 500); }
+.pana-chat-file__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pana-font-size-caption); line-height: var(--pana-font-line-height-caption); color: var(--pana-color-text-secondary); }
+/* Text first, file below: the card sits under the text inside the same bubble, with clear space between them. */
+.pana-chat-message-bubble > :not(.pana-chat-message__name, .pana-chat-file) + .pana-chat-file { margin-top: var(--pana-space-3); }
+.pana-chat-file + .pana-chat-file { margin-top: var(--pana-space-2); }
+.pana-chat-file + .pana-chat-message-bubble__time { position: static; display: block; margin-top: var(--pana-space-1); text-align: end; }
+.pana-chat-message-bubble .pana-markdown { font-size: inherit; line-height: inherit; }
+.pana-chat-message-list[data-density="spacious"] .pana-chat-message-bubble { padding: var(--pana-space-3) var(--pana-space-5); }
+/* No tail. Consecutive bubbles from the same side (data-group="first|middle|last") touch on the sender side:
+ * those touching corners tighten to --pana-radius-chat-bubble-grouped (6px). Sender side = start for peers, end for the user. */
+.pana-chat-message-bubble:is([data-group="first"], [data-group="middle"]) { border-end-start-radius: var(--pana-radius-chat-bubble-grouped); }
+.pana-chat-message-bubble:is([data-group="middle"], [data-group="last"]) { border-start-start-radius: var(--pana-radius-chat-bubble-grouped); }
+[data-sender="user"] .pana-chat-message-bubble:is([data-group="first"], [data-group="middle"]) { border-end-start-radius: var(--pana-radius-chat-bubble); border-end-end-radius: var(--pana-radius-chat-bubble-grouped); }
+[data-sender="user"] .pana-chat-message-bubble:is([data-group="middle"], [data-group="last"]) { border-start-start-radius: var(--pana-radius-chat-bubble); border-start-end-radius: var(--pana-radius-chat-bubble-grouped); }
+[data-sender="user"] .pana-chat-message-bubble { background-color: var(--pana-color-chat-bubble-user); }
+/* Streaming caret */
+.pana-chat-message-bubble[aria-busy="true"]::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-top: var(--pana-space-1);
+  border-radius: var(--pana-radius-full);
+  background: currentColor;
+  opacity: .5;
+  animation: pana-chat-pulse 1s var(--pana-motion-ease) infinite alternate;
+}
+@keyframes pana-chat-pulse { from { opacity: .2; } to { opacity: .7; } }
+
+/* ---------- ChatMessageMetadata ---------- */
+.pana-chat-message-metadata {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-1);
+  margin-top: var(--pana-space-1);
+  padding-inline: var(--pana-space-4);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+}
+[data-sender="user"] .pana-chat-message-metadata { flex-direction: row-reverse; }
+.pana-chat-message-metadata svg { width: 12px; height: 12px; flex: none; }
+
+/* ---------- ChatSystemMessage ---------- */
+.pana-chat-system-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pana-space-2);
+  padding-block: var(--pana-space-1);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+  text-align: center;
+}
+.pana-chat-system-message__content { display: inline-flex; align-items: center; gap: var(--pana-space-1-5); }
+.pana-chat-system-message__content svg { width: 12px; height: 12px; flex: none; }
+/* Day separator: a centered rounded chip, like the main Pana chat (no full-width rule).
+ *   <div class="pana-chat-system-message pana-chat-system-message--divider"><span class="pana-chat-system-message__content">Today</span></div> */
+.pana-chat-system-message--divider { padding-block: var(--pana-space-2); }
+.pana-chat-system-message--divider > .pana-chat-system-message__content {
+  min-height: 22px;
+  box-sizing: border-box;
+  padding: 0 var(--pana-space-2);
+  border: var(--pana-border-width) solid var(--pana-color-border-subtle);
+  border-radius: var(--pana-radius-full);
+  background: var(--pana-color-background-card);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-medium);
+  white-space: nowrap;
+}
+
+/* Status: a held item in the thread (e.g. a send waiting on approval). Label + optional detail, stacked.
+ *   <div class="pana-chat-system-message pana-chat-system-message--status" data-state="pending|done|declined">
+ *     <span class="pana-chat-system-message__content"><span class="pana-chat-system-message__label">Awaiting your approval</span>
+ *     <span class="pana-chat-system-message__detail">Rule 2 flagged this. Send anyway?</span></span></div> */
+.pana-chat-system-message--status { padding-block: var(--pana-space-2); }
+.pana-chat-system-message--status > .pana-chat-system-message__content {
+  flex-direction: column;
+  gap: var(--pana-space-0-5, 2px);
+  max-width: min(480px, 100%);
+  box-sizing: border-box;
+  padding: var(--pana-space-2) var(--pana-space-3);
+  border: var(--pana-border-width) solid var(--pana-color-border-subtle);
+  border-radius: var(--pana-radius-element, 12px);
+  background: var(--pana-color-background-card);
+}
+.pana-chat-system-message__label { font-weight: var(--pana-font-weight-medium); color: var(--pana-color-text-primary); }
+.pana-chat-system-message--status[data-state="declined"] .pana-chat-system-message__label { color: var(--pana-color-text-secondary); }
+.pana-chat-system-message__detail { color: var(--pana-color-text-secondary); text-wrap: pretty; }
+
+/* ---------- ChatComposer ---------- */
+.pana-chat-composer {
+  --_radius: var(--pana-radius-chat);
+  --_pad: var(--pana-space-3);
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--pana-font-family);
+}
+.pana-chat-composer__surface {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-2);
+  padding: var(--_pad);
+  border-radius: var(--_radius);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-low);
+  cursor: text;
+  transition: box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-chat-composer__surface:focus-within { box-shadow: var(--pana-shadow-medium); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-chat-composer__surface:hover:where(html:not([data-pana-input="touch"]) *) { box-shadow: var(--pana-shadow-medium); }
+}
+.pana-chat-composer[aria-disabled="true"] .pana-chat-composer__surface { cursor: default; opacity: .6; }
+.pana-chat-composer__actions { display: flex; align-items: center; justify-content: space-between; gap: var(--pana-space-2); min-height: 32px; }
+.pana-chat-composer__actions-start, .pana-chat-composer__actions-end { display: flex; align-items: center; gap: var(--pana-space-1); }
+/* Buttons inside follow the composer corner: max(radius-element, radius-chat - padding) */
+.pana-chat-composer .pana-button { border-radius: max(var(--pana-radius-element), calc(var(--_radius) - var(--_pad))); }
+.pana-chat-composer[data-density="compact"] { --_radius: var(--pana-radius-container); --_pad: var(--pana-space-2); }
+
+/* ChatComposerInput: contenteditable with an overlay placeholder */
+.pana-chat-composer-input { position: relative; display: flex; flex-direction: column; min-height: 22px; }
+.pana-chat-composer-input__field,
+.pana-chat-composer-input__placeholder {
+  padding-inline: var(--pana-space-1);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-chat-composer-input__field {
+  max-height: 176px;
+  overflow-y: auto;
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--pana-color-text-primary);
+  caret-color: var(--pana-color-accent);
+}
+.pana-chat-composer-input__placeholder {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  pointer-events: none;
+  user-select: none;
+  color: var(--pana-color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pana-chat-composer-input:not([data-empty]) .pana-chat-composer-input__placeholder { display: none; }
+
+/* ChatSendButton: primary, round, arrow-up */
+.pana-chat-send-button.pana-button { border-radius: var(--pana-radius-full); }
+.pana-chat-send-button > svg { width: 16px; height: 16px; }
+.pana-chat-send-button[data-state="stop"] > svg { width: 12px; height: 12px; }
+
+/* iOS touch: 16px floor so focusing the input does not zoom the page */
+@supports (-webkit-touch-callout: none) { @media (pointer: coarse) {
+  .pana-chat-composer-input__field, .pana-chat-composer-input__placeholder { font-size: max(16px, var(--pana-font-size-body)); }
+} }
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-chat-layout__scroll, .pana-chat-composer__surface { transition: none; }
+  .pana-chat-message-bubble[aria-busy="true"]::after { animation: none; }
+}
+@media (forced-colors: active) {
+  .pana-chat-message-bubble, .pana-chat-composer__surface { border: 1px solid CanvasText; }
+}
+

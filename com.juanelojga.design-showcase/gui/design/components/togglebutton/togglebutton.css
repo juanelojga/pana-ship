@@ -1,0 +1,58 @@
+/*
+ * ToggleButton: a ghost Button with an on/off state.
+ *
+ *   <button type="button" class="pana-button pana-toggle-button" aria-pressed="false"
+ *           data-label="Bold"><span class="pana-toggle-button__label">Bold</span></button>
+ *
+ * Pressed: primary-button fill (inverted) with on-accent fg and semibold label; a hidden copy of
+ * the label reserves the semibold width so toggling never shifts layout.
+ * Optional icon swap: put .pana-toggle-button__off and __on icons inside.
+ * togglebutton.js flips aria-pressed on click and fires "pana-toggle".
+ */
+@import "../button/button.css";
+
+.pana-button.pana-toggle-button {
+  --_bg: transparent;
+  --_fg: var(--pana-button-ghost-fg);
+  --_hover: var(--pana-color-state-hover);
+  --_pressed: var(--pana-color-state-pressed);
+}
+.pana-button.pana-toggle-button[aria-pressed="true"],
+.pana-button.pana-toggle-button[aria-checked="true"] {
+  --_bg: var(--pana-button-primary-bg);
+  --_fg: var(--pana-button-primary-fg);
+  --_hover: var(--pana-button-primary-hover);
+  forced-color-adjust: none;
+}
+/* Icons inside a pressed toggle follow the on-accent foreground, overriding
+   .pana-icon--secondary etc., so they stay visible on the inverted fill. */
+.pana-toggle-button[aria-pressed="true"] .pana-icon,
+.pana-toggle-button[aria-checked="true"] .pana-icon { color: currentColor; }
+@media (forced-colors: active) {
+  .pana-toggle-button[aria-pressed="true"],
+  .pana-toggle-button[aria-checked="true"] { background-color: Highlight; color: HighlightText; }
+}
+
+.pana-toggle-button__label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.pana-toggle-button__label::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: var(--pana-font-weight-semibold);
+}
+.pana-toggle-button[aria-pressed="true"] .pana-toggle-button__label,
+.pana-toggle-button[aria-checked="true"] .pana-toggle-button__label {
+  font-weight: var(--pana-font-weight-semibold);
+}
+
+.pana-toggle-button .pana-toggle-button__on { display: none; }
+.pana-toggle-button[aria-pressed="true"] .pana-toggle-button__on,
+.pana-toggle-button[aria-checked="true"] .pana-toggle-button__on { display: inline-block; }
+.pana-toggle-button[aria-pressed="true"] .pana-toggle-button__off,
+.pana-toggle-button[aria-checked="true"] .pana-toggle-button__off { display: none; }

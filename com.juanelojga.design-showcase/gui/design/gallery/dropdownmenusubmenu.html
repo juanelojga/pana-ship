@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Dropdown Menu Submenu</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/dropdown/dropdown.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="dropdownmenusubmenu">
+    <h2>Dropdown Menu Submenu</h2>
+    <div class="gallery-stack">
+      <div class="gallery-example">
+        <span>Static</span>
+        <div class="pana-menu" role="menu" aria-label="Static preview" style="width:220px; margin-bottom:var(--pana-space-8)">
+          <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Group by</span></div>
+          <div class="pana-menu__item" role="menuitem" tabindex="-1" aria-haspopup="menu" aria-expanded="true"><span class="pana-menu__label">Sort by</span><svg class="pana-icon pana-icon--sm pana-menu__chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-right-01"><path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>
+            <div class="pana-menu pana-menu--sub" role="menu" aria-label="Sort by">
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Due date</span></div>
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Title</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Live: hover or ArrowRight opens Sort by, ArrowLeft goes back</span>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" id="live">View options <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <p class="gallery-note" id="out"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/dropdown/dropdown.js"></script>
+<script>
+  PanaMenu.attach(document.getElementById('live'), [
+    {label: 'Group by'},
+    {label: 'Sort by', items: [{label: 'Due date'}, {label: 'Title'}]}
+  ], function (value, item) {
+    document.getElementById('out').textContent = 'Selected: ' + value + ('checked' in item ? (item.checked ? ' (on)' : ' (off)') : '');
+  });
+</script>
+</body>
+</html>

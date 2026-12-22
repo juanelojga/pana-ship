@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Chat</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/iconbutton/iconbutton.css">
+  <link rel="stylesheet" href="../components/badge/badge.css">
+  <link rel="stylesheet" href="../components/avatar/avatar.css">
+  <link rel="stylesheet" href="../components/chat/chat.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="chat">
+    <h2>Chat</h2>
+    <div class="gallery-example">
+      <span>ChatLayout with list, messages, time and read ticks in the bubble, composer (type and press Enter)</span>
+      <div style="width:100%;height:520px;display:flex;flex-direction:column;border:1px solid var(--pana-color-border);border-radius:16px;overflow:hidden;background:var(--pana-color-background-body)">
+        <div class="pana-chat-layout" id="demo-layout">
+          <div class="pana-chat-layout__inner">
+            <div class="pana-chat-message-list" role="log" aria-live="polite" tabindex="0" id="demo-log">
+              <div class="pana-chat-message-list__items">
+                <div class="pana-chat-system-message pana-chat-system-message--divider"><span class="pana-chat-system-message__content">Today</span></div>
+                <article class="pana-chat-message" data-sender="user" aria-label="Message from you">
+                  <div class="pana-chat-message__body">
+                    <div class="pana-chat-message__content"><div class="pana-chat-message-bubble"><p>Can you move the calendar card to In progress? And while you are there, pull the two design review notes from Thursday into it so the whole thread lives in one place.</p><time class="pana-chat-message-bubble__time" datetime="2026-11-13T18:40" data-read aria-label="6:40 PM, read">6:40 PM<svg class="pana-chat-message-bubble__ticks" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="tick-double-02"><path d="M2.5 13.8333L6 17.5L7.02402 16.4272M16.5 6.5L10.437 12.8517" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M7.5 13.8333L11 17.5L21.5 6.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></time></div></div>
+                  </div>
+                </article>
+                <article class="pana-chat-message" data-sender="assistant" aria-labelledby="g-n1">
+                  <div class="pana-chat-message__avatar"><span class="pana-avatar pana-avatar--sm" role="img" aria-label="Pana"><span class="pana-avatar__initials">P</span></span></div>
+                  <div class="pana-chat-message__body">
+                    <div class="pana-chat-message__content">
+                      <div class="pana-chat-message-bubble" data-group="first"><div class="pana-chat-message__name" id="g-n1">Pana</div><p>Done. It is now in <span class="pana-badge pana-badge--blue">In progress</span>, owner Pana.</p></div>
+                      <div class="pana-chat-message-bubble" data-group="last"><p>Anything else on the board?</p><time class="pana-chat-message-bubble__time" datetime="2026-11-13T18:40">6:40 PM</time></div>
+                    </div>
+                  </div>
+                </article>
+                <div class="pana-chat-system-message"><span class="pana-chat-system-message__content">Riley shared 2 photos</span></div>
+                <article class="pana-chat-message" data-sender="user" aria-label="Message from you">
+                  <div class="pana-chat-message__body">
+                    <div class="pana-chat-message__content">
+                      <div class="pana-chat-message__media"><button type="button" class="pana-chat-message__image" aria-label="Open whiteboard photo"><img src="img/lightbox-1.svg" alt=""></button><button type="button" class="pana-chat-message__image" aria-label="Open sketch"><img src="img/lightbox-2.svg" alt=""></button></div>
+                      <div class="pana-chat-message-bubble"><p>Here is the whiteboard. Summarize it?</p><time class="pana-chat-message-bubble__time" datetime="2026-11-13T18:42" aria-label="6:42 PM, delivered">6:42 PM<svg class="pana-chat-message-bubble__ticks" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="tick-double-02"><path d="M2.5 13.8333L6 17.5L7.02402 16.4272M16.5 6.5L10.437 12.8517" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M7.5 13.8333L11 17.5L21.5 6.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></time></div>
+                    </div>
+                  </div>
+                </article>
+                <article class="pana-chat-message" data-sender="user" aria-label="Message from Riley">
+                  <div class="pana-chat-message__body">
+                    <div class="pana-chat-message__content">
+                      <div class="pana-chat-message-bubble"><p>And these are the Q4 OKRs, can you check them against the board?</p><div class="pana-chat-file" title="Q4 OKRs.pdf"><span class="pana-chat-file__media"><svg class="pana-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="file-01"><path d="M8 7L16 7" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M8 11L12 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M13 21.5V21C13 18.1716 13 16.7574 13.8787 15.8787C14.7574 15 16.1716 15 19 15H19.5M20 13.3431V10C20 6.22876 20 4.34315 18.8284 3.17157C17.6569 2 15.7712 2 12 2C8.22877 2 6.34315 2 5.17157 3.17157C4 4.34314 4 6.22876 4 10L4 14.5442C4 17.7892 4 19.4117 4.88607 20.5107C5.06508 20.7327 5.26731 20.9349 5.48933 21.1139C6.58831 22 8.21082 22 11.4558 22C12.1614 22 12.5141 22 12.8372 21.886C12.9044 21.8623 12.9702 21.835 13.0345 21.8043C13.3436 21.6564 13.593 21.407 14.0919 20.9081L18.8284 16.1716C19.4065 15.5935 19.6955 15.3045 19.8478 14.9369C20 14.5694 20 14.1606 20 13.3431Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span><span class="pana-chat-file__text"><span class="pana-chat-file__name">Q4 OKRs.pdf</span><span class="pana-chat-file__meta">PDF · 1.2 MB</span></span></div><time class="pana-chat-message-bubble__time" datetime="2026-11-13T18:43" aria-label="6:43 PM, delivered">6:43 PM</time></div>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+          <div class="pana-chat-layout__footer">
+            <div class="pana-chat-layout__scroll-row"><div class="pana-chat-layout__scroll" inert><button type="button" class="pana-button pana-button--ghost pana-icon-button" aria-label="Scroll to bottom"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button></div></div>
+            <div class="pana-chat-layout__composer">
+              <div class="pana-chat-composer" id="demo-composer">
+                <div class="pana-chat-composer__surface">
+                  <div class="pana-chat-composer-input" data-empty>
+                    <div class="pana-chat-composer-input__placeholder" aria-hidden="true">Message Pana</div>
+                    <div class="pana-chat-composer-input__field" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" enterkeyhint="send"></div>
+                  </div>
+                  <div class="pana-chat-composer__actions">
+                    <div class="pana-chat-composer__actions-start"></div>
+                    <div class="pana-chat-composer__actions-end"><button type="button" class="pana-button pana-button--primary pana-icon-button pana-chat-send-button" aria-label="Send" aria-disabled="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-up-02"><path d="M12 5.5V19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M18 11C18 11 13.5811 5.00001 12 5C10.4188 4.99999 6 11 6 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <h3>Parts</h3>
+    <div class="gallery-example">
+      <span>ChatMessageBubble: filled and grouped</span>
+      <div style="display:flex;flex-direction:column;gap:4px;width:100%;max-width:420px">
+        <article class="pana-chat-message" data-sender="user"><div class="pana-chat-message__body"><div class="pana-chat-message__content"><div class="pana-chat-message-bubble" data-group="first">First</div><div class="pana-chat-message-bubble" data-group="middle">Middle</div><div class="pana-chat-message-bubble" data-group="last">Last</div></div></div></article>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>ChatSystemMessage: default and divider</span>
+      <div style="width:100%;max-width:420px"><div class="pana-chat-system-message">Pana joined</div><div class="pana-chat-system-message pana-chat-system-message--divider"><span class="pana-chat-system-message__content">Yesterday</span></div></div>
+    </div>
+    <p class="gallery-note" id="demo-out">Last send: none</p>
+  </section>
+</main>
+<script src="../components/chat/chat.js"></script>
+<script>
+document.addEventListener('pana-chat-send', function (e) {
+  document.getElementById('demo-out').textContent = 'Last send: ' + e.detail.text;
+  var a = document.createElement('article'); a.className = 'pana-chat-message'; a.dataset.sender = 'user'; a.setAttribute('aria-label', 'Message from you');
+  a.innerHTML = '<div class="pana-chat-message__body"><div class="pana-chat-message__content"><div class="pana-chat-message-bubble"></div></div></div>';
+  a.querySelector('.pana-chat-message-bubble').innerHTML = e.detail.html;
+  PanaChat.append(document.getElementById('demo-log'), a);
+});
+</script>
+</body>
+</html>

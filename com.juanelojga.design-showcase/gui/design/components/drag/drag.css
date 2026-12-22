@@ -1,0 +1,44 @@
+/*
+ * Drag: styles for the lifted card and its landing slot while drag.js runs.
+ *
+ *   .pana-drag-floating   the copy that follows the pointer
+ *   .pana-drag-ghost      the gap that marks where the card will land
+ *
+ *   .pana-drag-item       optional: put on each draggable item (e.g. a .pana-card) for the
+ *                         grab cursor and the squarish control radius
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-drag-item {
+  border-radius: var(--pana-radius-control);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.pana-drag-floating {
+  border-radius: var(--pana-radius-control);
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 1000;
+  margin: 0;
+  box-shadow: var(--pana-shadow-high);
+  pointer-events: none;
+  cursor: grabbing;
+  will-change: transform;
+}
+
+.pana-drag-ghost {
+  flex-shrink: 0;
+  border-radius: var(--pana-radius-control);
+  background-color: var(--pana-color-background-muted);
+}
+
+.pana-is-dragging,
+.pana-is-dragging * {
+  cursor: grabbing !important;
+}

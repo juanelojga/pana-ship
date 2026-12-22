@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana CommandPalette</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/dialog/dialog.css">
+  <link rel="stylesheet" href="../components/commandpalette/commandpalette.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="commandpalette">
+    <h2>CommandPalette</h2>
+    <div class="gallery-example">
+      <span>Modal (button or Cmd/Ctrl+K)</span>
+      <div style="display:flex;gap:8px;align-items:center"><button type="button" class="pana-button pana-button--secondary" data-command-palette-open="cmdk">Open palette</button><span class="pana-command-palette__hint" style="font-size:12px;color:var(--pana-color-text-secondary)"><kbd class="pana-kbd">⌘</kbd><kbd class="pana-kbd">K</kbd></span></div>
+    </div>
+    <div class="gallery-example">
+      <span>Inline (the same markup in the page)</span>
+      <div style="width:100%;max-width:560px" id="inline-host"></div>
+    </div>
+    <p class="gallery-note" id="out">Picked: none</p>
+  </section>
+</main>
+<template id="palette-body">
+  <div class="pana-command-palette__input"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="search-01"><path d="M17 17L21 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="Search commands" placeholder="Search commands" autocomplete="off" autofocus></div>
+  <div class="pana-command-palette__list" role="listbox" aria-label="Commands">
+    <div class="pana-command-palette__group" role="group"><div class="pana-command-palette__heading">Actions</div>
+      <div class="pana-command-palette__item" role="option" data-value="new" data-keywords="create add"><span class="pana-command-palette__icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span><span class="pana-command-palette__label">New card</span><span class="pana-command-palette__shortcut"><kbd class="pana-kbd">⌘</kbd><kbd class="pana-kbd">N</kbd></span></div>
+      <div class="pana-command-palette__item" role="option" data-value="move"><span class="pana-command-palette__icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-right-02"><path d="M18.5 12L4.99997 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M13 18C13 18 19 13.5811 19 12C19 10.4188 13 6 13 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span><span class="pana-command-palette__label">Move card</span><span class="pana-command-palette__description">to another column</span></div>
+      <div class="pana-command-palette__item" role="option" data-value="archive" aria-disabled="true"><span class="pana-command-palette__icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="archive-02"><path d="M3.3902 21H14.7548C16.8059 21 17.8314 21 18.6101 20.449C19.3889 19.898 19.7302 18.931 20.4128 16.9969L21.8783 12.8448L21.8934 12.8015C21.9615 12.6013 21.9974 12.3916 21.9998 12.1802L21.9999 12.1344C21.9999 12.0096 21.9999 11.9472 21.9972 11.8945C21.9432 10.8729 21.127 10.0567 20.1054 10.0028C20.0527 10 19.9903 10 19.8655 10H11.7893C9.49251 10 8.3441 10 7.52307 10.6554C6.70204 11.3107 6.44753 12.4306 5.93851 14.6703L4.74588 19.9179C4.60203 20.5508 4.03931 21 3.3902 21ZM3.3902 21C2.62238 21 1.99994 20.3776 1.99994 19.6097V7C1.99994 5.11438 1.99994 4.17157 2.58573 3.58579C3.17151 3 4.11432 3 5.99994 3H6.51897C6.97961 3 7.20993 3 7.4115 3.09441C7.61307 3.18882 7.76052 3.36576 8.05541 3.71963L9.35603 5.28037C9.65092 5.63424 9.79837 5.81118 9.99994 5.90559C10.2015 6 10.4318 6 10.8925 6H11.1962" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M10.4999 10L11.7199 4.30666C11.8833 3.5445 12.5568 3 13.3363 3C13.4451 3 13.5537 3.01075 13.6604 3.0321L19.7211 4.24423C20.4647 4.39295 20.9999 5.04585 20.9999 5.80416C20.9999 5.93423 20.984 6.06381 20.9524 6.18999L19.9999 10" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span><span class="pana-command-palette__label">Archive board</span></div>
+    </div>
+    <div class="pana-command-palette__group" role="group"><div class="pana-command-palette__heading">Theme</div>
+      <div class="pana-command-palette__item" role="option" data-value="light" aria-selected="true"><span class="pana-command-palette__icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="sun-03"><path d="M17 12C17 14.7614 14.7614 17 12 17C9.23858 17 7 14.7614 7 12C7 9.23858 9.23858 7 12 7C14.7614 7 17 9.23858 17 12Z" stroke="currentColor" stroke-width="1.5"/><path d="M12 2V3.5M12 20.5V22M19.0708 19.0713L18.0101 18.0106M5.98926 5.98926L4.9286 4.9286M22 12H20.5M3.5 12H2M19.0713 4.92871L18.0106 5.98937M5.98975 18.0107L4.92909 19.0714" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/></svg></span><span class="pana-command-palette__label">Light</span></div>
+      <div class="pana-command-palette__item" role="option" data-value="dark"><span class="pana-command-palette__icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="moon-02"><path d="M21.5 14.0784C20.3003 14.7189 18.9301 15.0821 17.4751 15.0821C12.7491 15.0821 8.91792 11.2509 8.91792 6.52485C8.91792 5.06986 9.28105 3.69968 9.92163 2.5C5.66765 3.49698 2.5 7.31513 2.5 11.8731C2.5 17.1899 6.8101 21.5 12.1269 21.5C16.6849 21.5 20.503 18.3324 21.5 14.0784Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span><span class="pana-command-palette__label">Dark</span></div>
+    </div>
+    <div class="pana-command-palette__empty" hidden>No results</div>
+  </div>
+  <div class="pana-command-palette__footer"><span class="pana-command-palette__hint"><kbd class="pana-kbd" aria-label="Up arrow">↑</kbd><kbd class="pana-kbd" aria-label="Down arrow">↓</kbd> Navigate</span><span class="pana-command-palette__hint"><kbd class="pana-kbd" aria-label="Enter">↵</kbd> Select</span><span class="pana-command-palette__hint"><kbd class="pana-kbd">Esc</kbd> Close</span></div>
+</template>
+<script>
+  (function () {
+    var t = document.getElementById('palette-body');
+    var d = document.createElement('dialog'); d.className = 'pana-dialog pana-command-palette'; d.id = 'cmdk'; d.setAttribute('aria-label', 'Commands'); d.dataset.hotkey = 'k';
+    d.appendChild(t.content.cloneNode(true)); document.body.appendChild(d);
+    var i = document.createElement('div'); i.className = 'pana-dialog pana-dialog--inline pana-command-palette pana-command-palette--inline'; i.setAttribute('aria-label', 'Commands (inline)');
+    i.appendChild(t.content.cloneNode(true)); i.querySelector('input').removeAttribute('autofocus'); document.getElementById('inline-host').appendChild(i);
+    [d, i].forEach(function (p, n) { var l = p.querySelector('[role=listbox]'); l.id = 'cmd-list-' + n; p.querySelector('input').setAttribute('aria-controls', l.id); p.querySelectorAll('.pana-command-palette__heading').forEach(function (h, k) { h.id = 'cmd-h-' + n + '-' + k; h.parentNode.setAttribute('aria-labelledby', h.id); }); });
+    document.addEventListener('pana-command-select', function (e) { document.getElementById('out').textContent = 'Picked: ' + e.detail.value; });
+  })();
+</script>
+<script src="../components/dialog/dialog.js"></script>
+<script src="../components/commandpalette/commandpalette.js"></script>
+</body>
+</html>

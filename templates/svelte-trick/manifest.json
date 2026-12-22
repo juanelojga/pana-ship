@@ -1,0 +1,16 @@
+{
+  "id": "__ID__",
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "icon": "hugeicons:file-01",
+  "entrypoint": "gui/index.html",
+  "app_support_dir": "__ID__",
+  "events": {
+    "note_added": { "schema": { "text": "string" }, "handler": "scripts/run.sh" },
+    "note_removed": { "schema": { "id": "integer" }, "handler": "scripts/run.sh" }
+  },
+  "queries": {
+    "list_notes": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+  }
+}

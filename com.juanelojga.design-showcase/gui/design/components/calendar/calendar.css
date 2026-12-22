@@ -1,0 +1,156 @@
+/*
+ * Calendar: a month grid for picking a day or a range.
+ *
+ *   <div class="pana-calendar" data-mode="single" data-value="2026-11-18"></div>
+ *   calendar.js renders header (prev / "November 2026" / next) and a role=grid of days.
+ *
+ * Mode:    data-mode="single" | "range" (data-start / data-end)
+ * Months:  data-months="2" shows two side by side (wraps on narrow screens)
+ * Options: data-week-start="1" (Monday), data-week-numbers, data-min / data-max
+ * Day:     __day with data-today, aria-selected, data-in-range, data-outside, aria-disabled
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-calendar {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 220px;
+  padding: var(--pana-space-3);
+  font-family: var(--pana-font-family);
+  color: var(--pana-color-text-primary);
+}
+.pana-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pana-space-2);
+  margin-bottom: var(--pana-space-2);
+}
+/* Nav: ghost md icon-only button (32px square) */
+.pana-calendar__nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  cursor: pointer;
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-calendar__nav svg { width: 16px; height: 16px; }
+[dir="rtl"] .pana-calendar__nav svg { transform: scaleX(-1); }
+.pana-calendar__nav:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+.pana-calendar__nav:focus-visible,
+.pana-calendar__day:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-calendar__title {
+  flex: 1;
+  text-align: center;
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-semibold);
+}
+.pana-calendar__nav[hidden] { visibility: hidden; display: inline-flex; }
+
+.pana-calendar__months { display: flex; flex-wrap: wrap; gap: var(--pana-space-4); }
+.pana-calendar__month { flex: 1 1 0; }
+.pana-calendar__month-title { margin: 0 0 var(--pana-space-2); text-align: center; font-size: var(--pana-font-size-body); font-weight: var(--pana-font-weight-semibold); }
+.pana-calendar__grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.pana-calendar[data-week-numbers] .pana-calendar__grid { grid-template-columns: auto repeat(7, 1fr); }
+.pana-calendar__row { display: contents; }
+
+.pana-calendar__weekday,
+.pana-calendar__weeknum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-regular);
+}
+.pana-calendar__weekday { height: calc(32px + var(--pana-space-1)); padding-bottom: var(--pana-space-1); }
+.pana-calendar__weeknum { height: 32px; }
+
+/* Cell: 32px row, 2px inset so the range band caps line up with the 28px day */
+.pana-calendar__cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: var(--pana-space-0-5);
+  isolation: isolate;
+}
+.pana-calendar__band {
+  position: absolute;
+  top: var(--pana-space-0-5);
+  bottom: var(--pana-space-0-5);
+  inset-inline: 0;
+  background-color: var(--pana-color-accent-muted);
+}
+/* Range endpoints: the band starts/ends at the centre of the selected day, so it sits behind
+   that day's solid fill and never shows past it. Row wraps get squarish caps flush with the day. */
+.pana-calendar__band--start { inset-inline-start: 50%; }
+.pana-calendar__band--end   { inset-inline-end: 50%; }
+.pana-calendar__band--row-start { inset-inline-start: calc(50% - 14px); border-start-start-radius: var(--pana-radius-control); border-end-start-radius: var(--pana-radius-control); }
+.pana-calendar__band--row-end   { inset-inline-end: calc(50% - 14px);   border-start-end-radius: var(--pana-radius-control);   border-end-end-radius: var(--pana-radius-control); }
+
+.pana-calendar__day {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background-color: transparent;
+  color: var(--pana-color-text-primary);
+  font-family: inherit;
+  font-size: var(--pana-font-size-body);
+  cursor: pointer;
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+/* 2px hit bleed so neighbouring days touch */
+.pana-calendar__day::before { content: ""; position: absolute; inset: calc(-1 * var(--pana-space-0-5)); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-calendar__nav:hover:where(html:not([data-pana-input="touch"]) *) {
+    background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+  }
+  .pana-calendar__day:hover:where(html:not([data-pana-input="touch"]) *):not([aria-disabled="true"]) {
+    background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+  }
+}
+.pana-calendar__day:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not([aria-disabled="true"]) {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+.pana-calendar__day[data-today] { box-shadow: inset 0 0 0 1px var(--pana-color-border-strong); }
+.pana-calendar__day[data-outside] { color: var(--pana-color-text-secondary); }
+.pana-calendar__day[aria-selected="true"] {
+  forced-color-adjust: none;
+  background-color: var(--pana-color-accent);
+  color: var(--pana-color-on-accent);
+  box-shadow: none;
+}
+.pana-calendar__day[aria-disabled="true"] { opacity: 0.3; cursor: default; background-image: none; }
+
+@media (prefers-reduced-motion: reduce) { .pana-calendar__day, .pana-calendar__nav { transition: none; } }
+@media (forced-colors: active) {
+  .pana-calendar__day[aria-selected="true"] { background-color: Highlight; color: HighlightText; }
+  .pana-calendar__band { background-color: Mark; }
+}

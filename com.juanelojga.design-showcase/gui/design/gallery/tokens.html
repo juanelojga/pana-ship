@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Tokens</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <script src="../js/pana-icons.js"></script>
+  <style>
+    /* Overview layout only. Every value shown is read live from css/tokens.css and css/base.css. */
+    .tk-list { display: flex; flex-direction: column; gap: var(--pana-space-3); }
+    .tk-meta { display: flex; flex-wrap: wrap; gap: 0 var(--pana-space-2); font-family: var(--pana-font-family-code); font-size: var(--pana-font-size-caption); line-height: var(--pana-font-line-height-secondary); color: var(--pana-color-text-secondary); }
+    .tk-meta b { color: var(--pana-color-text-primary); font-weight: var(--pana-font-weight-regular); }
+    .tk-type { padding-bottom: var(--pana-space-3); border-bottom: 1px solid var(--pana-color-border-subtle); min-width: 0; }
+    .tk-type > div:first-child { overflow-wrap: anywhere; }
+    .tk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--pana-space-3); }
+    .tk-swatch { display: flex; flex-direction: column; gap: var(--pana-space-1); min-width: 0; }
+    .tk-chip { box-sizing: content-box; height: 48px; border-radius: var(--pana-radius-inner); border: 1px solid var(--pana-color-border); background-color: var(--pana-color-background-surface); }
+    .tk-chip > i { display: block; height: 100%; border-radius: inherit; }
+    .tk-bar-row { display: grid; grid-template-columns: minmax(0, 220px) 1fr; align-items: center; gap: var(--pana-space-3); }
+    .tk-bar { height: 12px; background: var(--pana-color-accent); border-radius: 2px; min-width: 1px; }
+    .tk-box { box-sizing: content-box; height: 72px; border: 1px solid var(--pana-color-border-strong); background: var(--pana-color-background-muted); }
+    .tk-shadow { height: 72px; border-radius: var(--pana-radius-element); background: var(--pana-color-background-surface); }
+    .tk-shadow-grid { padding: var(--pana-space-4) 0; gap: var(--pana-space-6); }
+    .tk-icon { display: flex; flex-direction: column; gap: var(--pana-space-1); align-items: flex-start; }
+    .tk-meta span { overflow-wrap: anywhere; }
+    @media (max-width: 480px) { .tk-bar-row { grid-template-columns: 1fr; gap: var(--pana-space-1); } }
+  </style>
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="tokens">
+    <h2>Tokens</h2>
+    <p class="gallery-note" style="margin-top:0">Every value below is read live from css/tokens.css, css/base.css and the component CSS, in the current theme.</p>
+    <h3>Type scale</h3><div class="tk-list" id="tk-type"></div>
+    <h3>Heading styles (native h1-h6)</h3><div class="tk-list" id="tk-headings"></div>
+    <h3>Font families and weights</h3><div class="tk-list" id="tk-fonts"></div>
+    <h3>Colors</h3><div id="tk-colors"></div>
+    <h3>Spacing</h3><div class="tk-list" id="tk-space"></div>
+    <h3>Radius</h3><div class="tk-grid" id="tk-radius"></div>
+    <h3>Shadows and elevation</h3><div class="tk-grid tk-shadow-grid" id="tk-shadow"></div>
+    <h3>Icon sizes</h3><div class="gallery-row" style="gap:var(--pana-space-6);align-items:flex-end" id="tk-icons"></div>
+    <h3>Focus and motion</h3><div class="tk-list" id="tk-misc"></div>
+  </section>
+</main>
+<script>
+(function () {
+  var root = document.documentElement;
+  // Collect every --pana-* custom property declared on :root, walking @import and @media.
+  var names = [];
+  function walk(rules) {
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if (r.styleSheet) { try { walk(r.styleSheet.cssRules); } catch (e) {} }
+      else if (r.cssRules && !r.selectorText) walk(r.cssRules);
+      else if (r.selectorText && /^:root/.test(r.selectorText)) {
+        for (var j = 0; j < r.style.length; j++) {
+          var p = r.style[j];
+          if (p.indexOf('--pana-') === 0 && names.indexOf(p) < 0) names.push(p);
+        }
+      }
+    }
+  }
+  for (var s = 0; s < document.styleSheets.length; s++) { try { walk(document.styleSheets[s].cssRules); } catch (e) {} }
+
+  var cs = getComputedStyle(root);
+  function raw(n) { return cs.getPropertyValue(n).trim(); }
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function meta(parts) { return '<div class="tk-meta">' + parts.map(function (p, i) { return i ? '<span>' + esc(p) + '</span>' : '<b>' + esc(p) + '</b>'; }).join('') + '</div>'; }
+  function px(v) { return Math.round(parseFloat(v) * 100) / 100 + 'px'; }
+  // Resolve a length token (calc, var) to px by applying it to a probe.
+  var probe = el('div'); probe.style.cssText = 'position:absolute;visibility:hidden'; document.body.appendChild(probe);
+  function len(n) { probe.style.width = 'var(' + n + ')'; return getComputedStyle(probe).width; }
+  function pick(re) { return names.filter(function (n) { return re.test(n); }); }
+  function short(f) { return f.split(',')[0].replace(/"/g, ''); }
+
+  // Type scale: each size token, paired with its line-height token when there is one.
+  var sizes = pick(/^--pana-font-size-/).filter(function (n) { return n !== '--pana-font-size-body'; });
+  sizes.sort(function (a, b) { return parseFloat(len(b)) - parseFloat(len(a)); });
+  sizes.forEach(function (n) {
+    var key = n.replace('--pana-font-size-', '');
+    var lh = names.indexOf('--pana-font-line-height-' + key) >= 0 ? '--pana-font-line-height-' + key : null;
+    var row = el('div', 'tk-type');
+    var sample = el('div', null, 'The quick brown fox jumps over the lazy dog');
+    sample.style.cssText = 'font-family:var(--pana-font-family);font-weight:var(--pana-font-weight-regular);font-size:var(' + n + ');' + (lh ? 'line-height:var(' + lh + ')' : '');
+    row.appendChild(sample);
+    row.insertAdjacentHTML('beforeend', '');
+    document.getElementById('tk-type').appendChild(row);
+    var c = getComputedStyle(sample);
+    row.insertAdjacentHTML('beforeend', meta([n, px(c.fontSize) + ' / ' + (lh ? px(c.lineHeight) : 'normal'), short(c.fontFamily) + ' ' + c.fontWeight, lh || 'no line-height token']));
+  });
+  document.getElementById('tk-type').insertAdjacentHTML('beforeend', '<p class="gallery-note">--pana-font-size-body and --pana-font-line-height-body are aliases of body.</p>');
+
+  // Native h1-h6, styled in tokens.css, measured. role=presentation keeps the page outline clean.
+  [['1', 'Heading 1'], ['2', 'Heading 2'], ['3', 'Heading 3'], ['4', 'Heading 4'], ['5', 'Heading 5'], ['6', 'Heading 6']].forEach(function (h) {
+    var row = el('div', 'tk-type');
+    var sample = el('h' + h[0], null, h[1] + ': Plan the week'); sample.setAttribute('role', 'presentation');
+    row.appendChild(sample);
+    document.getElementById('tk-headings').appendChild(row);
+    var c = getComputedStyle(sample);
+    row.insertAdjacentHTML('beforeend', meta(['h' + h[0], px(c.fontSize) + ' / ' + px(c.lineHeight), short(c.fontFamily) + ' ' + c.fontWeight]));
+  });
+
+  // Families and weights
+  pick(/^--pana-font-family/).forEach(function (n) {
+    var row = el('div', 'tk-type'); var s = el('div', null, 'Pana 0123456789'); s.style.cssText = 'font-family:var(' + n + ');font-size:var(--pana-font-size-large)';
+    row.appendChild(s); row.insertAdjacentHTML('beforeend', meta([n, raw(n)])); document.getElementById('tk-fonts').appendChild(row);
+  });
+  pick(/^--pana-font-weight-/).forEach(function (n) {
+    var row = el('div', 'tk-type'); var s = el('div', null, 'Pana weight ' + raw(n)); s.style.cssText = 'font-weight:var(' + n + ');font-size:var(--pana-font-size-large)';
+    row.appendChild(s); row.insertAdjacentHTML('beforeend', meta([n, raw(n)])); document.getElementById('tk-fonts').appendChild(row);
+  });
+
+  // Colors, grouped by name.
+  var colors = names.filter(function (n) { return /^--pana-(color|tint)-/.test(n); });
+  var groups = [
+    ['Text', /^--pana-color-text-/],
+    ['Surface', /^--pana-color-(background|backdrop|skeleton|track|chat-bubble)/],
+    ['Fill and overlay', /^--pana-color-(fill|overlay|neutral)-?/],
+    ['Border and focus', /^--pana-color-(border|focus)/],
+    ['Accent', /^--pana-color-(accent|on-accent)/],
+    ['State hover / pressed', /^--pana-color-state-/],
+    ['Status', /^--pana-color-(on-)?(danger|info|success|warning)|^--pana-color-icon-/],
+    ['Tints', /^--pana-tint-/],
+    ['Other', /./]
+  ];
+  var used = {};
+  var host = document.getElementById('tk-colors');
+  groups.forEach(function (g) {
+    var list = colors.filter(function (n) { return !used[n] && g[1].test(n); });
+    if (!list.length) return;
+    list.forEach(function (n) { used[n] = 1; });
+    var ex = el('div', 'gallery-example'); ex.appendChild(el('span', null, esc(g[0])));
+    var grid = el('div', 'tk-grid');
+    list.forEach(function (n) {
+      var sw = el('div', 'tk-swatch'); var chip = el('div', 'tk-chip'); var i = el('i');
+      i.style.backgroundColor = 'var(' + n + ')'; chip.appendChild(i); sw.appendChild(chip);
+      grid.appendChild(sw);
+      var r = raw(n); var resolved = getComputedStyle(i).backgroundColor;
+      sw.insertAdjacentHTML('beforeend', meta([n.replace('--pana-', ''), /var\(|light-dark/.test(r) ? r + ' = ' + resolved : r]));
+    });
+    ex.appendChild(grid); host.appendChild(ex);
+  });
+
+  // Spacing
+  var spaces = pick(/^--pana-space-/).sort(function (a, b) { return parseFloat(len(a)) - parseFloat(len(b)); });
+  var layout = pick(/^--pana-(list-|menu-|progress-|border-width|chat-bubble-time)/).filter(function (n) { return !/padding: /.test(raw(n)); });
+  function bars(list, target) {
+    list.forEach(function (n) {
+      var v = len(n); var row = el('div', 'tk-bar-row');
+      row.innerHTML = meta([n.replace('--pana-', ''), px(v)]);
+      var bar = el('div', 'tk-bar'); bar.style.width = 'min(100%, var(' + n + '))'; row.appendChild(bar);
+      target.appendChild(row);
+    });
+  }
+  bars(spaces, document.getElementById('tk-space'));
+  var lh = el('div', 'gallery-example'); lh.appendChild(el('span', null, 'Layout sizes'));
+  var lhList = el('div', 'tk-list'); lh.appendChild(lhList); bars(layout, lhList);
+  if (names.indexOf('--pana-chat-bubble-padding') >= 0) lhList.insertAdjacentHTML('beforeend', meta(['chat-bubble-padding', raw('--pana-chat-bubble-padding')]));
+  document.getElementById('tk-space').appendChild(lh);
+
+  // Radius (includes nested menu radii)
+  pick(/^--pana-radius-/).forEach(function (n) {
+    var sw = el('div', 'tk-swatch'); var b = el('div', 'tk-box'); b.style.borderRadius = 'var(' + n + ')';
+    sw.appendChild(b); document.getElementById('tk-radius').appendChild(sw);
+    var r = raw(n), v = len(n);
+    sw.insertAdjacentHTML('beforeend', meta([n.replace('--pana-', ''), /calc|var/.test(r) ? r + ' = ' + px(v) : px(v)]));
+  });
+
+  // Shadows
+  pick(/^--pana-shadow-/).forEach(function (n) {
+    var sw = el('div', 'tk-swatch'); var b = el('div', 'tk-shadow'); b.style.boxShadow = 'var(' + n + ')';
+    sw.appendChild(b); sw.insertAdjacentHTML('beforeend', meta([n.replace('--pana-', ''), raw(n)]));
+    document.getElementById('tk-shadow').appendChild(sw);
+  });
+
+  // Icon sizes: not tokens; the .pana-icon size classes, measured.
+  [['--xsm', 'xsm'], ['--sm', 'sm'], ['', 'md (default)'], ['--lg', 'lg']].forEach(function (s) {
+    var cell = el('div', 'tk-icon');
+    cell.innerHTML = PanaIcons.svg('calendar-03', 'pana-icon' + (s[0] ? ' pana-icon' + s[0] : ''));
+    document.getElementById('tk-icons').appendChild(cell);
+    var w = getComputedStyle(cell.firstElementChild).width;
+    cell.insertAdjacentHTML('beforeend', meta(['.pana-icon' + s[0], s[1] + ' ' + px(w)]));
+  });
+
+  // Focus and motion
+  pick(/^--pana-(focus-|motion-)/).forEach(function (n) {
+    document.getElementById('tk-misc').insertAdjacentHTML('beforeend', meta([n.replace('--pana-', ''), raw(n)]));
+  });
+  probe.remove();
+})();
+</script>
+</body>
+</html>

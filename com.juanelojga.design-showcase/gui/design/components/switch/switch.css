@@ -1,0 +1,115 @@
+/*
+ * Switch: an on/off toggle on a native checkbox with role="switch".
+ *
+ *   <label class="pana-switch-field">
+ *     <input type="checkbox" role="switch" class="pana-switch" checked>
+ *     <span class="pana-switch-field__labels">
+ *       <span class="pana-switch-field__label">Notifications</span>
+ *       <span class="pana-switch-field__description">Optional second line</span>
+ *     </span>
+ *   </label>
+ *   Sizes: md (40x24, thumb 16 -> 20 on), pana-switch--sm (32x20, thumb 14 -> 16 on)
+ *   Disabled: disabled or aria-disabled="true" (0.5 opacity)
+ *   Label start: pana-switch-field--label-start puts the switch at the end of the row
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-switch {
+  --_pad: 4px;
+  --_thumb: 16px;
+  --_thumb-on: 20px;
+  --_travel: 14px;
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-tint-gray);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-switch--sm { --_pad: 2px; --_thumb: 14px; --_thumb-on: 16px; --_travel: 12px; width: 32px; height: 20px; }
+
+.pana-switch::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-start: var(--_pad);
+  width: var(--_thumb);
+  height: var(--_thumb);
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-background-surface);
+  box-shadow: var(--pana-shadow-low);
+  transform: translateY(-50%);
+  transition-property: transform, width, height;
+  transition-duration: var(--pana-motion-duration-fast);
+  transition-timing-function: var(--pana-motion-ease);
+}
+.pana-switch:checked { background-color: var(--pana-color-accent); }
+.pana-switch:checked::before {
+  width: var(--_thumb-on);
+  height: var(--_thumb-on);
+  transform: translate(var(--_travel), -50%);
+}
+[dir="rtl"] .pana-switch:checked::before { transform: translate(calc(-1 * var(--_travel)), -50%); }
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-switch:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]),
+.pana-switch-field:hover:where(html:not([data-pana-input="touch"]) *) .pana-switch:not(:disabled, [aria-disabled="true"]) {
+    background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+  }
+  .pana-switch:checked:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]),
+.pana-switch-field:hover:where(html:not([data-pana-input="touch"]) *) .pana-switch:checked:not(:disabled, [aria-disabled="true"]) {
+    background-image: none;
+    background-color: color-mix(in srgb, var(--pana-color-accent), light-dark(black, white) 15%);
+  }
+}
+.pana-switch:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"]) {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+.pana-switch:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-switch:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: default; }
+
+/* Field: switch + label (gap space-2), label medium secondary like Field */
+.pana-switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  font-family: var(--pana-font-family);
+  cursor: pointer;
+}
+.pana-switch-field--label-start { display: flex; flex-direction: row-reverse; justify-content: space-between; }
+.pana-switch-field__labels { display: flex; flex-direction: column; min-width: 0; }
+.pana-switch-field__label {
+  /* Same tokens as .pana-list__title / __description so switch rows match list rows. */
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-switch-field__description {
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-switch-field:has(.pana-switch:is(:disabled, [aria-disabled="true"])) { cursor: default; }
+.pana-switch-field:has(.pana-switch:is(:disabled, [aria-disabled="true"])) .pana-switch-field__label { color: var(--pana-color-text-disabled); }
+
+@media (prefers-reduced-motion: reduce) { .pana-switch, .pana-switch::before { transition: none; } }
+@media (forced-colors: active) {
+  .pana-switch { border: 1px solid CanvasText; }
+  .pana-switch:checked { background-color: Highlight; }
+  .pana-switch::before { background-color: CanvasText; }
+  .pana-switch:checked::before { background-color: HighlightText; }
+}

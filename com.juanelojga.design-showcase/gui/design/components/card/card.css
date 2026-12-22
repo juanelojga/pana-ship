@@ -1,0 +1,218 @@
+/* Card: content container with clickable and selectable variants; see README.md.
+ * Flush is explicit so mixed-content cards keep padding. Overflow stays visible
+ * for floating children; first/last rows inherit the inner corner radius. */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-card {
+  --pana-card-padding: var(--pana-space-4);
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: clip;
+  padding: calc(var(--pana-card-padding) - var(--pana-border-width));
+  border: var(--pana-border-width) solid var(--pana-color-border-subtle);
+  border-radius: var(--pana-radius-container);
+  background: var(--pana-color-background-card);
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+
+.pana-card.pana-card--flush {
+  --pana-card-padding: 0px;
+  padding: 0;
+  overflow: visible;
+}
+.pana-card--flush > .pana-list > .pana-list__item:first-child {
+  border-start-start-radius: var(--pana-radius-container-inner);
+  border-start-end-radius: var(--pana-radius-container-inner);
+}
+.pana-card--flush > .pana-list > .pana-list__item:last-child {
+  border-end-start-radius: var(--pana-radius-container-inner);
+  border-end-end-radius: var(--pana-radius-container-inner);
+}
+
+.pana-card--transparent,
+.pana-card--muted,
+.pana-card--blue,
+.pana-card--cyan,
+.pana-card--gray,
+.pana-card--green,
+.pana-card--orange,
+.pana-card--pink,
+.pana-card--purple,
+.pana-card--red,
+.pana-card--teal,
+.pana-card--yellow {
+  padding: var(--pana-card-padding);
+  border: 0;
+}
+
+.pana-card--transparent {
+  background: transparent;
+}
+
+.pana-card--muted {
+  background: var(--pana-color-background-card-muted);
+}
+
+.pana-card--blue {
+  background: var(--pana-tint-blue);
+}
+
+.pana-card--cyan {
+  background: var(--pana-tint-cyan);
+}
+
+.pana-card--gray {
+  background: var(--pana-tint-gray);
+}
+
+.pana-card--green {
+  background: var(--pana-tint-green);
+}
+
+.pana-card--orange {
+  background: var(--pana-tint-orange);
+}
+
+.pana-card--pink {
+  background: var(--pana-tint-pink);
+}
+
+.pana-card--purple {
+  background: var(--pana-tint-purple);
+}
+
+.pana-card--red {
+  background: var(--pana-tint-red);
+}
+
+.pana-card--teal {
+  background: var(--pana-tint-teal);
+}
+
+.pana-card--yellow {
+  background: var(--pana-tint-yellow);
+}
+
+.pana-card--low {
+  box-shadow: var(--pana-shadow-low);
+}
+
+.pana-card--med {
+  box-shadow: var(--pana-shadow-medium);
+}
+
+.pana-card--high {
+  box-shadow: var(--pana-shadow-high);
+}
+
+.pana-card__title {
+  margin: 0;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-semibold);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-card__title--display {
+  font-family: var(--pana-font-family-display);
+  font-weight: var(--pana-font-weight-display);
+}
+
+/* Fill: a card that takes the remaining height of a flex column pane; its list scrolls inside.
+ *   <div class="pana-card pana-card--flush pana-card--fill"><div class="pana-card__header">…</div><div class="pana-card__search">…</div><ul class="pana-list">…</ul></div> */
+.pana-card--fill { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pana-card--fill > .pana-list { flex: 1; min-height: 0; overflow-y: auto; }
+/* Header: a top row (summary text + actions) separated from the body by a divider. Text truncates. */
+.pana-card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  flex-shrink: 0;
+  padding: var(--pana-space-3) var(--pana-space-3) var(--pana-space-3) var(--pana-space-4);
+  border-bottom: var(--pana-border-width) solid var(--pana-color-border);
+}
+.pana-card__header > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Search: a filter field above a flush list, inset to line up with the row pills. */
+.pana-card__search { flex-shrink: 0; padding: var(--pana-space-3) var(--pana-list-pill-inset, var(--pana-space-2)) var(--pana-space-2); }
+/* Footer: a bottom row under a fill card's list (a quiet link or note), separated by a divider. */
+.pana-card__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  flex-shrink: 0;
+  padding: var(--pana-space-3) var(--pana-space-4);
+  border-top: var(--pana-border-width) solid var(--pana-color-border);
+}
+
+/* --dashed: an offer, not content (suggestions you can add). Transparent ground, dashed edge. */
+.pana-card.pana-card--dashed { border-style: dashed; border-color: var(--pana-color-border); background: transparent; }
+
+/* Clickable cards use a stretched pana-card__target when nesting controls.
+ * ARIA-disabled retains the Tab stop; the host must block activation. See README.md. */
+.pana-card--clickable {
+  display: block;
+  width: 100%;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  appearance: none;
+  position: relative;
+  transition: background-color var(--pana-motion-duration-fast), border-color var(--pana-motion-duration-fast);
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-card--clickable:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-card--clickable:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+.pana-card--clickable:focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-background-inverted);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-card--clickable[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
+.pana-card--clickable[aria-disabled="true"]:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { background-color: var(--pana-color-background-card); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-card--clickable[aria-disabled="true"]:hover:where(html:not([data-pana-input="touch"]) *) { background-color: var(--pana-color-background-card); }
+}
+
+div.pana-card--clickable { cursor: pointer; }
+.pana-card__target {
+  position: absolute; inset: 0; border-radius: inherit;
+  opacity: 0; outline: none; margin: 0; padding: 0; border: 0;
+}
+.pana-card--clickable:has(> .pana-card__target:focus-visible:where(html:not([data-pana-input="touch"]) *)) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-background-inverted);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-card--clickable :is(button, a, input, select, textarea):not(.pana-card__target) {
+  position: relative; z-index: 1;
+}
+
+/* Selectable cards wrap native inputs; an inset border avoids layout shifts.
+ * For ARIA-disabled inputs, cancel clicks. See README.md. */
+.pana-card--selectable {
+  display: block;
+  cursor: pointer;
+  position: relative;
+  transition: background-color var(--pana-motion-duration-fast), box-shadow var(--pana-motion-duration-fast);
+}
+.pana-card--selectable > input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none;
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-card--selectable:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-card--selectable:has(> input:checked) {
+  border-color: var(--pana-color-background-inverted);
+  box-shadow: inset 0 0 0 calc(2px - var(--pana-border-width)) var(--pana-color-background-inverted);
+}
+.pana-card--selectable:has(> input:focus-visible) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-background-inverted);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-card--selectable:has(> input[aria-disabled="true"]) { cursor: not-allowed; opacity: .5; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-card--selectable:has(> input[aria-disabled="true"]):hover:where(html:not([data-pana-input="touch"]) *) { background-color: var(--pana-color-background-card); }
+}

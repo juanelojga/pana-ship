@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Button</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="button">
+    <h2>Button</h2>
+    <p>Hover over a button or press Tab to see its live states.</p>
+
+    <div class="gallery-example">
+      <span>Variants</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary">Primary</button>
+        <button type="button" class="pana-button pana-button--secondary">Secondary</button>
+        <button type="button" class="pana-button pana-button--ghost">Ghost</button>
+        <button type="button" class="pana-button pana-button--destructive">Destructive</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary" aria-disabled="true">Primary</button>
+        <button type="button" class="pana-button pana-button--secondary" aria-disabled="true">Secondary</button>
+        <button type="button" class="pana-button pana-button--ghost" aria-disabled="true">Ghost</button>
+        <button type="button" class="pana-button pana-button--destructive" aria-disabled="true">Destructive</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary" aria-busy="true" aria-disabled="true">Primary</button>
+        <button type="button" class="pana-button pana-button--secondary" aria-busy="true" aria-disabled="true">Secondary</button>
+        <button type="button" class="pana-button pana-button--ghost" aria-busy="true" aria-disabled="true">Ghost</button>
+        <button type="button" class="pana-button pana-button--destructive" aria-busy="true" aria-disabled="true">Destructive</button>
+      </div>
+    </div>
+
+    <div class="gallery-example">
+      <span>Sizes</span>
+      <small>sm 32px, md 40px, lg 52px. sm and md use the 8px control radius; every lg button is a full pill.</small>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary pana-button--sm">Small</button>
+        <button type="button" class="pana-button pana-button--primary">Medium</button>
+        <button type="button" class="pana-button pana-button--primary pana-button--lg">Large</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--secondary pana-button--sm">Small</button>
+        <button type="button" class="pana-button pana-button--secondary">Medium</button>
+        <button type="button" class="pana-button pana-button--secondary pana-button--lg">Large</button>
+      </div>
+    </div>
+
+    <div class="gallery-example">
+      <span>Icon</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>New item</button>
+      </div>
+    </div>
+
+    <div class="gallery-example">
+      <span>End slot</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--secondary">Messages<span class="pana-button__end">3</span></button>
+        <button type="button" class="pana-button pana-button--secondary">Notifications<span class="pana-button__end">12</span></button>
+        <button type="button" class="pana-button pana-button--secondary">Updates<span class="pana-button__end">New</span></button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>Floating</span>
+      <small>Floating action buttons — raised above content with `elevation="med"`</small>
+      <div class="gallery-row" style="gap:var(--pana-space-3); align-items:center">
+        <button type="button" class="pana-button pana-button--primary pana-button--elevation-med"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Primary</button>
+        <button type="button" class="pana-button pana-button--secondary pana-button--elevation-med"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Secondary</button>
+        <button type="button" class="pana-button pana-button--ghost pana-button--elevation-med"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Ghost</button>
+        <button type="button" class="pana-button pana-button--destructive pana-button--elevation-med"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Destructive</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>primary</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary pana-button--sm">sm</button>
+        <button type="button" class="pana-button pana-button--primary">md</button>
+        <button type="button" class="pana-button pana-button--primary pana-button--lg">lg</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary" data-gallery-state="hover">Hover</button>
+        <button type="button" class="pana-button pana-button--primary" data-gallery-state="focus">Focus</button>
+        <button type="button" class="pana-button pana-button--primary" aria-disabled="true">Disabled</button>
+        <button type="button" class="pana-button pana-button--primary" aria-busy="true" aria-disabled="true">Loading</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>secondary</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--secondary pana-button--sm">sm</button>
+        <button type="button" class="pana-button pana-button--secondary">md</button>
+        <button type="button" class="pana-button pana-button--secondary pana-button--lg">lg</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--secondary" data-gallery-state="hover">Hover</button>
+        <button type="button" class="pana-button pana-button--secondary" data-gallery-state="focus">Focus</button>
+        <button type="button" class="pana-button pana-button--secondary" aria-disabled="true">Disabled</button>
+        <button type="button" class="pana-button pana-button--secondary" aria-busy="true" aria-disabled="true">Loading</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>ghost</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--ghost pana-button--sm">sm</button>
+        <button type="button" class="pana-button pana-button--ghost">md</button>
+        <button type="button" class="pana-button pana-button--ghost pana-button--lg">lg</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--ghost" data-gallery-state="hover">Hover</button>
+        <button type="button" class="pana-button pana-button--ghost" data-gallery-state="focus">Focus</button>
+        <button type="button" class="pana-button pana-button--ghost" aria-disabled="true">Disabled</button>
+        <button type="button" class="pana-button pana-button--ghost" aria-busy="true" aria-disabled="true">Loading</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>destructive</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--destructive pana-button--sm">sm</button>
+        <button type="button" class="pana-button pana-button--destructive">md</button>
+        <button type="button" class="pana-button pana-button--destructive pana-button--lg">lg</button>
+      </div>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--destructive" data-gallery-state="hover">Hover</button>
+        <button type="button" class="pana-button pana-button--destructive" data-gallery-state="focus">Focus</button>
+        <button type="button" class="pana-button pana-button--destructive" aria-disabled="true">Disabled</button>
+        <button type="button" class="pana-button pana-button--destructive" aria-busy="true" aria-disabled="true">Loading</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>with icon</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Add</button>
+        <button type="button" class="pana-button pana-button--secondary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Add</button>
+        <button type="button" class="pana-button pana-button--ghost"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>Add</button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>icon only</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--primary pana-button--icon-only pana-button--sm" aria-label="Add" title="Add"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        <button type="button" class="pana-button pana-button--secondary pana-button--icon-only" aria-label="Add" title="Add"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        <button type="button" class="pana-button pana-button--ghost pana-button--icon-only pana-button--lg" aria-label="Add" title="Add"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="add-01"><path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>end content</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--secondary">Inbox<span class="pana-button__end">12</span></button>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>link</span>
+      <div class="gallery-row">
+        <a class="pana-button pana-button--secondary" href="#button">Open docs</a>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>full width</span>
+      <button type="button" class="pana-button pana-button--primary pana-button--full">Continue</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

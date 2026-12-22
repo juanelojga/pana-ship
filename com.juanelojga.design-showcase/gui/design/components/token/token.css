@@ -1,0 +1,139 @@
+/*
+ * Token: a compact chip for a tag, filter or person.
+ *
+ *   <span class="pana-token pana-token--blue">
+ *     <span class="pana-token__label">Sarah Chen</span>
+ *     <button type="button" class="pana-token__remove" aria-label="Remove Sarah Chen">
+ *       <svg class="pana-icon pana-icon--xsm" …close…/></button>
+ *   </span>
+ *   <button type="button" class="pana-token pana-token--red"><span class="pana-token__label">Bug</span></button>
+ *
+ * Sizes: --sm (24px), md (default, 28px), --lg (32px); 13 regular, 8px inline padding
+ * Colors: default (neutral), --red --orange --yellow --green --teal --cyan
+ *         --blue --purple --pink --gray
+ * Leading icon: a pana-icon--sm before the label. End content: anything after.
+ * Clickable: a button or a.pana-token gets the hover/pressed overlay.
+ * Disabled: aria-disabled="true" or disabled (0.5 opacity).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-token {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pana-space-1);
+  box-sizing: border-box;
+  height: var(--pana-token-height-md);
+  max-width: 100%;
+  margin: 0;
+  padding-block: 0;
+  padding-inline: var(--pana-space-2);
+  overflow: hidden;
+  border: 0 none;
+  border-radius: var(--pana-radius-inner);
+  background-color: var(--pana-tint-gray);
+  color: var(--pana-tint-on-gray);
+  font-family: inherit;
+  font-size: var(--pana-font-size-secondary);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-secondary);
+  white-space: nowrap;
+  text-decoration: none;
+  vertical-align: middle;
+}
+.pana-token--sm { height: var(--pana-token-height-sm); }
+.pana-token--lg { height: var(--pana-token-height-lg); }
+
+
+/* Action token: a clickable value chip (Tasks-style metadata) rather than a filter or tag.
+ * It stays visually compact but expands its hit area vertically to the touch target. */
+.pana-token--action {
+  position: relative;
+  overflow: visible;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-background-card-muted);
+  color: var(--pana-color-text-primary);
+  font-weight: var(--pana-font-weight-medium);
+}
+.pana-token--action::after {
+  content: "";
+  position: absolute;
+  inset-block: -6px;
+  inset-inline: 0;
+  border-radius: inherit;
+}
+
+.pana-token--red    { background-color: var(--pana-tint-red);    color: var(--pana-tint-on-red); }
+.pana-token--orange { background-color: var(--pana-tint-orange); color: var(--pana-tint-on-orange); }
+.pana-token--yellow { background-color: var(--pana-tint-yellow); color: var(--pana-tint-on-yellow); }
+.pana-token--green  { background-color: var(--pana-tint-green);  color: var(--pana-tint-on-green); }
+.pana-token--teal   { background-color: var(--pana-tint-teal);   color: var(--pana-tint-on-teal); }
+.pana-token--cyan   { background-color: var(--pana-tint-cyan);   color: var(--pana-tint-on-cyan); }
+.pana-token--blue   { background-color: var(--pana-tint-blue);   color: var(--pana-tint-on-blue); }
+.pana-token--purple { background-color: var(--pana-tint-purple); color: var(--pana-tint-on-purple); }
+.pana-token--pink   { background-color: var(--pana-tint-pink);   color: var(--pana-tint-on-pink); }
+.pana-token--gray   { background-color: var(--pana-tint-gray);   color: var(--pana-tint-on-gray); }
+
+.pana-token__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+.pana-token > .pana-icon { color: inherit; }
+
+/* Clickable: the overlay paints over the tint as a background image */
+:is(button, a).pana-token {
+  cursor: pointer;
+  transition: background-image var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  :is(button, a).pana-token:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) {
+    background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+  }
+}
+:is(button, a).pana-token:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"]) {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+:is(button, a).pana-token:focus-visible,
+.pana-token:has(.pana-token__remove:focus-visible) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+
+
+/* Remove: a 16px round button pulled 4px into the end padding, 24px hit area */
+.pana-token__remove {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  margin-inline-end: calc(-1 * var(--pana-space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-full);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+}
+.pana-token__remove svg { width: 12px; height: 12px; flex-shrink: 0; }
+.pana-token__remove::after { content: ""; position: absolute; inset: -4px; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-token__remove:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+
+.pana-token:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) { .pana-token { outline: 1px solid CanvasText; } }

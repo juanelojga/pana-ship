@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana ButtonGroup</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/iconbutton/iconbutton.css">
+  <link rel="stylesheet" href="../components/buttongroup/buttongroup.css">
+
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="buttongroup">
+    <h2>ButtonGroup</h2>
+    <div class="gallery-stack">
+      <small>One tab stop; arrow keys move between buttons</small>
+      <div class="gallery-example">
+        <span>Basic</span>
+        <div class="gallery-row">
+        <div class="pana-button-group" role="group" aria-label="Clipboard" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary">Copy</button>
+          <button type="button" class="pana-button pana-button--secondary">Cut</button>
+          <button type="button" class="pana-button pana-button--secondary">Paste</button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Floating</span>
+        <div class="gallery-row">
+        <div class="pana-button-group pana-button-group--elevated" role="group" aria-label="Zoom" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary">Zoom out</button>
+          <button type="button" class="pana-button pana-button--secondary">Reset</button>
+          <button type="button" class="pana-button pana-button--secondary">Zoom in</button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Primary</span>
+        <div class="gallery-row">
+        <div class="pana-button-group" role="group" aria-label="Publish" data-pana-roving>
+          <button type="button" class="pana-button pana-button--primary">Save</button>
+          <button type="button" class="pana-button pana-button--primary">Publish</button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Split button (sm, md, lg: both segments share one height)</span>
+        <div class="gallery-row">
+        <div class="pana-button-group" role="group" aria-label="Approve action" data-pana-roving>
+          <button type="button" class="pana-button pana-button--primary pana-button--sm">Allow once</button>
+          <button type="button" class="pana-button pana-button--primary pana-button--sm pana-button--icon-only pana-icon-button" aria-label="Allow options"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <div class="pana-button-group" role="group" aria-label="Approve action" data-pana-roving>
+          <button type="button" class="pana-button pana-button--primary">Allow once</button>
+          <button type="button" class="pana-button pana-button--primary pana-button--icon-only pana-icon-button" aria-label="Allow options"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <div class="pana-button-group" role="group" aria-label="Approve action" data-pana-roving>
+          <button type="button" class="pana-button pana-button--primary pana-button--lg">Allow once</button>
+          <button type="button" class="pana-button pana-button--primary pana-button--lg pana-button--icon-only pana-icon-button" aria-label="Allow options"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Ghost and destructive</span>
+        <div class="gallery-row">
+        <div class="pana-button-group" role="group" aria-label="View" data-pana-roving>
+          <button type="button" class="pana-button pana-button--ghost">Day</button>
+          <button type="button" class="pana-button pana-button--ghost">Week</button>
+          <button type="button" class="pana-button pana-button--ghost">Month</button>
+        </div>
+        <div class="pana-button-group" role="group" aria-label="Danger" data-pana-roving>
+          <button type="button" class="pana-button pana-button--destructive">Archive</button>
+          <button type="button" class="pana-button pana-button--destructive">Delete</button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Sizes</span>
+        <div class="gallery-row">
+        <div class="pana-button-group" role="group" aria-label="Small" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary pana-button--sm">Small</button>
+          <button type="button" class="pana-button pana-button--secondary pana-button--sm">Group</button>
+        </div>
+        <div class="pana-button-group" role="group" aria-label="Large" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary pana-button--lg">Large</button>
+          <button type="button" class="pana-button pana-button--secondary pana-button--lg">Group</button>
+        </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Vertical, elevated, disabled</span>
+        <div class="gallery-row">
+        <div class="pana-button-group pana-button-group--vertical" role="group" aria-label="Vertical" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary">Top</button>
+          <button type="button" class="pana-button pana-button--secondary">Middle</button>
+          <button type="button" class="pana-button pana-button--secondary">Bottom</button>
+        </div>
+        <div class="pana-button-group pana-button-group--elevated" role="group" aria-label="Elevated" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary">Undo</button>
+          <button type="button" class="pana-button pana-button--secondary">Redo</button>
+        </div>
+        <div class="pana-button-group" role="group" aria-label="Disabled" aria-disabled="true" data-pana-roving>
+          <button type="button" class="pana-button pana-button--secondary">Off</button>
+          <button type="button" class="pana-button pana-button--secondary">Group</button>
+        </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/buttongroup/buttongroup.js"></script>
+</body>
+</html>

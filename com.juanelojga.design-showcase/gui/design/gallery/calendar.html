@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Calendar</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/calendar/calendar.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="calendar">
+    <h2>Calendar</h2>
+    <div class="gallery-example">
+      <span>Single (click a day; arrows, PageUp/Down, Home/End)</span>
+      <div><div class="pana-calendar" id="c1" data-mode="single" data-value="2026-11-18"></div><p id="c1-out" style="margin:8px 0 0;font-size:13px">Selected: 2026-11-18</p></div>
+    </div>
+    <div class="gallery-example">
+      <span>Range, two months</span>
+      <div class="pana-calendar" data-mode="range" data-months="2" data-start="2026-11-16" data-end="2026-11-27"></div>
+    </div>
+    <div class="gallery-example">
+      <span>Monday start, week numbers, min/max</span>
+      <div class="pana-calendar" data-mode="single" data-week-start="1" data-week-numbers data-value="2026-11-20" data-min="2026-11-09" data-max="2026-11-27"></div>
+    </div>
+  </section>
+</main>
+<script src="../components/calendar/calendar.js"></script>
+<script>document.getElementById('c1').addEventListener('pana-calendar-select', function (e) { document.getElementById('c1-out').textContent = 'Selected: ' + e.detail.date; });</script>
+</body>
+</html>

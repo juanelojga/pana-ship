@@ -1,0 +1,23 @@
+/*
+ * ContextMenu: the Dropdown menu, opened at the pointer
+ * on right-click / long-press / Shift+F10 / the Menu key.
+ *
+ *   <li data-pana-context-menu='[{"label":"Reply"},{"type":"divider"},{"label":"Delete","destructive":true}]'>…</li>
+ *   or PanaContextMenu.attach(el, items, onSelect)
+ *
+ * Items use the Dropdown menu rows (.pana-menu, .pana-menu__item, --destructive, __divider).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+@import "../dropdown/dropdown.css";
+
+.pana-context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 180px;
+  max-height: min(300px, calc(100dvh - 2 * var(--pana-space-4)));
+  overflow-y: auto;
+}
+.pana-context-menu[hidden] { display: none; }

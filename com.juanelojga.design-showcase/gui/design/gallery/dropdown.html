@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Dropdown Menu</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/iconbutton/iconbutton.css">
+  <link rel="stylesheet" href="../components/tooltip/tooltip.css">
+  <link rel="stylesheet" href="../components/dropdown/dropdown.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="dropdown">
+    <h2>Dropdown Menu</h2>
+    <div class="gallery-stack">
+      <div class="gallery-example">
+        <span>Closed and open (static)</span>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" aria-haspopup="menu" aria-expanded="false" tabindex="-1">Closed <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+          <button type="button" class="pana-button pana-button--secondary" aria-haspopup="menu" aria-expanded="true" tabindex="-1">Open <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <div class="pana-menu" role="menu" aria-label="Static preview" style="width:220px; margin-top:var(--pana-space-1)">
+          <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Edit</span></div>
+          <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Duplicate</span></div>
+          <div class="pana-menu__divider" role="separator"></div>
+          <div class="pana-menu__item" role="menuitem" tabindex="-1" aria-disabled="true"><span class="pana-menu__label">Archive</span></div>
+          <div class="pana-menu__item pana-menu__item--destructive" role="menuitem" tabindex="-1"><span class="pana-menu__label">Delete</span></div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Live: click, or focus and press Enter or ArrowDown</span>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" id="live">Actions <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <p class="gallery-note" id="out"></p>
+      </div>
+      <div class="gallery-example">
+        <span>Actions</span>
+        <small>Basic action menu; the last chosen action shows below.</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" data-ex="actions">Actions <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Adaptive presentation</span>
+        <small>Always opens as the anchored popover.</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" data-ex="adaptive">Project actions <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Disabled</span>
+        <small>Destructive actions are disabled for non-admin users</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" data-ex="disabled">Manage team <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Icon Trigger</span>
+        <small>Ghost icon-only trigger, no chevron.</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--ghost pana-button--icon-only pana-icon-button" aria-label="More actions" data-ex="icon"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="more-horizontal"><path d="M6.00449 12.5V12M18.0045 12.5V12M12.0045 12.5V12M7.00449 12.5C7.00449 11.9477 6.55677 11.5 6.00449 11.5C5.4522 11.5 5.00449 11.9477 5.00449 12.5C5.00449 13.0523 5.4522 13.5 6.00449 13.5C6.55677 13.5 7.00449 13.0523 7.00449 12.5ZM19.0045 12.5C19.0045 11.9477 18.5568 11.5 18.0045 11.5C17.4522 11.5 17.0045 11.9477 17.0045 12.5C17.0045 13.0523 17.4522 13.5 18.0045 13.5C18.5568 13.5 19.0045 13.0523 19.0045 12.5ZM13.0045 12.5C13.0045 11.9477 12.5568 11.5 12.0045 11.5C11.4522 11.5 11.0045 11.9477 11.0045 12.5C11.0045 13.0523 11.4522 13.5 12.0045 13.5C12.5568 13.5 13.0045 13.0523 13.0045 12.5Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Sections</span>
+        <small>Items grouped into Create and Manage sections.</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--ghost" data-ex="sections">File <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Submenu</span>
+        <small>"Move to" opens a nested menu.</small>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" data-ex="submenu">Actions <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+      </div>
+      <p class="gallery-note" id="ex-out"></p>
+    </div>
+    <h3>More menu</h3>
+    <div class="gallery-example">
+      <span>Ghost icon button with three dots: the same menu, for cards and rows where a labelled button would be too loud</span>
+      <div class="gallery-row">
+        <button type="button" class="pana-button pana-button--ghost pana-icon-button" aria-label="More actions" id="more"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="more-horizontal"><path d="M6.00449 12.5V12M18.0045 12.5V12M12.0045 12.5V12M7.00449 12.5C7.00449 11.9477 6.55677 11.5 6.00449 11.5C5.4522 11.5 5.00449 11.9477 5.00449 12.5C5.00449 13.0523 5.4522 13.5 6.00449 13.5C6.55677 13.5 7.00449 13.0523 7.00449 12.5ZM19.0045 12.5C19.0045 11.9477 18.5568 11.5 18.0045 11.5C17.4522 11.5 17.0045 11.9477 17.0045 12.5C17.0045 13.0523 17.4522 13.5 18.0045 13.5C18.5568 13.5 19.0045 13.0523 19.0045 12.5ZM13.0045 12.5C13.0045 11.9477 12.5568 11.5 12.0045 11.5C11.4522 11.5 11.0045 11.9477 11.0045 12.5C11.0045 13.0523 11.4522 13.5 12.0045 13.5C12.5568 13.5 13.0045 13.0523 13.0045 12.5Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+      </div>
+    </div>
+    <p class="gallery-note" id="more-out"></p>
+  </section>
+</main>
+<script src="../components/dropdown/dropdown.js"></script>
+<script>
+  PanaMenu.attach(document.getElementById('live'), [
+    {label: 'Edit'},
+    {label: 'Duplicate'},
+    {type: 'divider'},
+    {label: 'Archive', disabled: true},
+    {label: 'Delete', destructive: true}
+  ], function (value) {
+    document.getElementById('out').textContent = 'Selected: ' + value;
+  });
+  var EX = {
+    actions: [{label: 'Edit'}, {label: 'Duplicate'}, {label: 'Move to folder', value: 'Move'}, {type: 'divider'}, {label: 'Archive'}, {label: 'Delete'}],
+    adaptive: [{label: 'Edit project'}, {label: 'Duplicate project'}, {label: 'Share project'}, {label: 'Archive project'}],
+    disabled: [{label: 'Invite member', value: 'Invite'}, {label: 'Edit roles'}, {type: 'divider'}, {label: 'Transfer ownership', disabled: true}, {label: 'Delete team', disabled: true}],
+    icon: [{label: 'Copy link'}, {label: 'Download'}, {label: 'Print'}, {type: 'divider'}, {label: 'Report'}],
+    sections: [
+      {type: 'group', label: 'Create', items: [{label: 'New document'}, {label: 'New spreadsheet'}, {label: 'New folder'}]},
+      {type: 'group', label: 'Manage', items: [{label: 'Share'}, {label: 'Move'}, {label: 'Archive'}]}
+    ],
+    submenu: [{label: 'Rename'}, {label: 'Move to', items: [{label: 'Projects', value: 'Move to Projects'}, {label: 'Archive', value: 'Move to Archive'}, {label: 'Trash', value: 'Move to Trash'}]}, {label: 'Delete'}]
+  };
+  document.querySelectorAll('[data-ex]').forEach(function (b) {
+    PanaMenu.attach(b, EX[b.dataset.ex], function (value) {
+      document.getElementById('ex-out').textContent = 'Last action: ' + value;
+    });
+  });
+</script>
+<script src="../components/tooltip/tooltip.js"></script>
+<script>
+  (function () {
+    var more = document.getElementById('more');
+    PanaMenu.attach(more, [
+      {label: 'Open'},
+      {label: 'Assign to me'},
+      {type: 'divider'},
+      {label: 'Delete', destructive: true}
+    ], function (value) { document.getElementById('more-out').textContent = 'Selected: ' + value; });
+    PanaTooltip.attach(more, more.getAttribute('aria-label'));
+  })();
+</script>
+</body>
+</html>

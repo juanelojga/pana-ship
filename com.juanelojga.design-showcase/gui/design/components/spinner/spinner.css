@@ -1,0 +1,88 @@
+/* Arc spinner from the compiled static kit. */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-spinner {
+  --spinner-size: var(--pana-font-size-body);
+  --spinner-diameter: 10px;
+  --spinner-stroke: var(--pana-space-0-5);
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  vertical-align: middle;
+  width: var(--spinner-size);
+  height: var(--spinner-size);
+}
+
+.pana-spinner--md {
+  --spinner-size: var(--pana-space-5);
+  --spinner-diameter: var(--pana-font-size-body);
+  --spinner-stroke: 3px;
+}
+
+.pana-spinner--lg {
+  --spinner-size: var(--pana-font-line-height-body);
+  --spinner-diameter: 18px;
+  --spinner-stroke: 3px;
+}
+
+.pana-spinner__track,
+.pana-spinner__arc {
+  grid-area: 1 / 1;
+  display: block;
+  width: var(--spinner-size);
+  height: var(--spinner-size);
+  overflow: visible;
+  backface-visibility: hidden;
+}
+
+.pana-spinner__track circle,
+.pana-spinner__arc circle {
+  fill: none;
+  stroke-width: var(--spinner-stroke);
+  stroke-linecap: round;
+  transform-origin: center;
+}
+
+.pana-spinner__track circle {
+  stroke: var(--pana-color-track);
+}
+
+.pana-spinner__arc {
+  animation: pana-spinner-turn calc(var(--pana-motion-duration-spin) * 100) linear infinite;
+}
+
+.pana-spinner__arc circle {
+  stroke: var(--pana-color-accent);
+  transform: rotate(-90deg);
+}
+
+.pana-spinner-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pana-space-2);
+}
+
+.pana-spinner-label__text {
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-weight-bold) var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+
+@keyframes pana-spinner-turn {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(36000deg);
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .pana-spinner__arc {
+    animation-duration: 300s;
+  }
+}

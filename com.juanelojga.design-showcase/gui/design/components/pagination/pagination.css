@@ -1,0 +1,87 @@
+/*
+ * Pagination: previous / page input / next, or dots.
+ *
+ *   <nav class="pana-pagination" aria-label="Pagination">
+ *     <span class="pana-pagination__summary">1–25 of 240</span>
+ *     <span class="pana-pagination__controls">
+ *       <button class="pana-pagination__step" aria-label="Previous page">‹</button>
+ *       <input class="pana-pagination__input" type="number" value="1" min="1" max="10" aria-label="Page">
+ *       <span class="pana-pagination__total">of 10</span>
+ *       <button class="pana-pagination__step" aria-label="Next page">›</button>
+ *     </span>
+ *   </nav>
+ *
+ * Dots variant: <div class="pana-pagination__dots" role="radiogroup"> with
+ * <button class="pana-pagination__dot" role="radio" aria-checked="true">.
+ * pagination.js wires data-pana-pagination (fires "pana-page" with detail.page).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pana-space-4);
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+.pana-pagination__summary, .pana-pagination__total {
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  user-select: none;
+}
+.pana-pagination__controls { display: flex; align-items: center; gap: var(--pana-space-2); }
+.pana-pagination__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.pana-pagination__step svg { width: 16px; height: 16px; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-pagination__step:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-pagination__step:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+.pana-pagination__step:disabled { color: var(--pana-color-text-disabled); background: transparent; cursor: default; }
+.pana-pagination__input {
+  box-sizing: border-box;
+  width: 48px;
+  height: 32px;
+  padding: var(--pana-space-1) var(--pana-space-2);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-control);
+  background: var(--pana-color-background-surface);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+.pana-pagination__input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.pana-pagination__input:focus { outline: none; border-color: var(--pana-color-accent); box-shadow: inset 0 0 0 2px var(--pana-color-accent-muted); }
+.pana-pagination__step:focus-visible, .pana-pagination__dot:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-pagination__dots { display: flex; align-items: center; gap: var(--pana-space-2); }
+.pana-pagination__dot {
+  width: var(--pana-space-1-5);
+  height: var(--pana-space-1-5);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--pana-color-neutral);
+  cursor: pointer;
+}
+.pana-pagination__dot[aria-checked="true"] { background-color: var(--pana-color-accent); }
+@media (forced-colors: active) { .pana-pagination__dot { forced-color-adjust: none; background: GrayText; } .pana-pagination__dot[aria-checked="true"] { background: Highlight; } }

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana OverflowList</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/card/card.css">
+  <link rel="stylesheet" href="../components/badge/badge.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/dropdown/dropdown.css">
+  <link rel="stylesheet" href="../components/overflowlist/overflowlist.css">
+  <script src="../components/dropdown/dropdown.js"></script>
+  <script src="../components/overflowlist/overflowlist.js"></script>
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="overflowlist">
+    <h2>OverflowList</h2>
+    <div class="gallery-example">
+      <span>Showcase (drag the card corner to resize below)</span>
+      <div style="max-width:400px;border:1px dashed #ccc;padding:8px"><div class="pana-overflow-list" style="--pana-overflow-gap:8px"><button type="button" class="pana-button pana-button--secondary pana-button--sm">Edit</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Duplicate</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Share</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Archive</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Delete</button><button type="button" class="pana-button pana-button--ghost pana-button--sm" data-overflow-indicator data-label="+{n} more"></button></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Overflow dropdown actions</span>
+      <div class="pana-card" style="--pana-card-padding:8px;resize:horizontal;overflow:hidden;min-width:100px;width:350px;max-width:100%"><div class="pana-overflow-list" style="--pana-overflow-gap:8px"><button type="button" class="pana-button pana-button--primary pana-button--sm">Save</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Edit</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Duplicate</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Share</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Archive</button><button type="button" class="pana-button pana-button--destructive pana-button--sm">Delete</button><button type="button" class="pana-button pana-button--ghost pana-button--sm" data-overflow-indicator data-label="+{n}" data-overflow-menu aria-haspopup="menu"></button></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Overflow badges</span>
+      <div class="pana-card" style="--pana-card-padding:8px;resize:horizontal;overflow:hidden;min-width:80px;width:300px"><div class="pana-overflow-list" style="--pana-overflow-gap:4px"><span class="pana-badge pana-badge--info">React</span><span class="pana-badge pana-badge--success">TypeScript</span><span class="pana-badge pana-badge--warning">StyleX</span><span class="pana-badge pana-badge--neutral">Storybook</span><span class="pana-badge pana-badge--error">Vitest</span><span class="pana-badge" data-overflow-indicator data-label="+{n}"></span></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Multi-row tags (maxRows=2)</span>
+      <div class="pana-card" style="--pana-card-padding:8px;resize:horizontal;overflow:hidden;min-width:120px;width:260px"><div class="pana-overflow-list" style="--pana-overflow-gap:4px" data-max-rows="2"><span class="pana-badge pana-badge--info">React</span><span class="pana-badge pana-badge--info">TypeScript</span><span class="pana-badge pana-badge--info">StyleX</span><span class="pana-badge pana-badge--info">Storybook</span><span class="pana-badge pana-badge--info">Vitest</span><span class="pana-badge pana-badge--info">Playwright</span><span class="pana-badge pana-badge--info">ESLint</span><span class="pana-badge pana-badge--info">Prettier</span><span class="pana-badge pana-badge--info">Vite</span><span class="pana-badge pana-badge--info">pnpm</span><span class="pana-badge" data-overflow-indicator data-label="+{n}"></span></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Collapse from start</span>
+      <div style="width:300px;margin:0 auto"><div class="pana-card" style="--pana-card-padding:8px;"><div class="pana-overflow-list" style="--pana-overflow-gap:8px" data-collapse-from="start"><button type="button" class="pana-button pana-button--secondary pana-button--sm">Step 1</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Step 2</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Step 3</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Step 4</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Step 5</button><button type="button" class="pana-button pana-button--ghost pana-button--sm" data-overflow-indicator data-label="+{n} more"></button></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Capped toolbar (maxVisibleItems=3)</span>
+      <div style="width:420px;max-width:100%;margin:0 auto"><div class="pana-card" style="--pana-card-padding:8px;"><div class="pana-overflow-list" style="--pana-overflow-gap:8px" data-max-visible="3"><button type="button" class="pana-button pana-button--secondary pana-button--sm">Save</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Edit</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Duplicate</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Share</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Archive</button><button type="button" class="pana-button pana-button--secondary pana-button--sm">Delete</button><button type="button" class="pana-button pana-button--ghost pana-button--sm" data-overflow-indicator data-label="+{n}" data-overflow-menu aria-haspopup="menu"></button></div></div></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

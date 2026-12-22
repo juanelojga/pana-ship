@@ -1,0 +1,243 @@
+/*
+ * Table
+ *
+ *   <table class="pana-table pana-table--hover" data-pana-table>
+ *     <thead><tr>
+ *       <th scope="col" data-width="1fr">Name</th>
+ *       <th scope="col" data-width="80px">Age</th>
+ *     </tr></thead>
+ *     <tbody><tr><td>Alice</td><td>30</td></tr></tbody>
+ *   </table>
+ *
+ * Density:   --compact (4/8), balanced (default, 8/12), --spacious (12/16)
+ * Dividers:  rows (default), --dividers-columns, --dividers-grid, --dividers-none
+ * Rows:      --striped, --hover; aria-selected="true" washes a row
+ * Cells:     wrap (default) or --truncate; --align-top / --align-bottom;
+ *            data-align="end|center" on th/td
+ * table.js:  lays out data-width (Nfr / Npx), adds resize handles
+ *            (data-resizable), sort buttons (th[data-sortable]) and selection
+ *            checkboxes (data-selectable).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-table-scroll {
+  min-inline-size: 0;
+  overflow-x: auto;
+}
+.pana-table-scroll:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+}
+
+.pana-table {
+  --_pad-block: var(--pana-space-2);
+  --_pad-inline: var(--pana-space-3);
+
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-table--compact  { --_pad-block: var(--pana-space-1); --_pad-inline: var(--pana-space-2); }
+.pana-table--spacious { --_pad-block: var(--pana-space-3); --_pad-inline: var(--pana-space-4); }
+
+.pana-table th,
+.pana-table td {
+  box-sizing: border-box;
+  padding: var(--_pad-block) var(--_pad-inline);
+  vertical-align: middle;
+  text-align: start;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.pana-table--align-top td    { vertical-align: top; }
+.pana-table--align-bottom td { vertical-align: bottom; }
+.pana-table [data-align="end"]    { text-align: end; }
+.pana-table [data-align="center"] { text-align: center; }
+
+/* Header: semibold secondary, always one line */
+.pana-table th {
+  color: var(--pana-color-text-secondary);
+  font-weight: var(--pana-font-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-bottom: var(--pana-border-width) solid var(--pana-color-border);
+}
+.pana-table--truncate td {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Dividers */
+.pana-table td { border-bottom: var(--pana-border-width) solid var(--pana-color-border); }
+.pana-table tbody tr:last-child td { border-bottom-width: 0; }
+.pana-table--dividers-columns td,
+.pana-table--dividers-none td,
+.pana-table--dividers-none th { border-bottom-width: 0; }
+.pana-table--dividers-columns :is(th, td):not(:last-child),
+.pana-table--dividers-grid :is(th, td):not(:last-child) {
+  border-inline-end: var(--pana-border-width) solid var(--pana-color-border);
+}
+
+/* Rows: striping counts body rows only */
+.pana-table--striped tbody tr:nth-child(even) { background-color: var(--pana-color-background-muted); }
+.pana-table tbody tr { transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-table--hover tbody tr:hover:where(html:not([data-pana-input="touch"]) *):not([aria-disabled="true"]) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-table tbody tr[aria-selected="true"] { background-color: var(--pana-color-accent-muted); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-table--hover tbody tr[aria-selected="true"]:hover:where(html:not([data-pana-input="touch"]) *) { background-color: var(--pana-color-accent-muted); }
+}
+
+/* Bleed: first and last cells keep at least 8px against the container edge */
+.pana-table :is(th, td):first-child { padding-inline-start: max(var(--pana-table-edge-start, var(--_pad-inline)), var(--pana-space-2)); }
+.pana-table :is(th, td):last-child  { padding-inline-end: max(var(--pana-table-edge-end, var(--_pad-inline)), var(--pana-space-2)); }
+
+/* Sortable header: the whole cell is a button, icon at 35% until hovered */
+.pana-table__sort {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-1);
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-inner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.pana-table__sort > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+[data-align="end"] > .pana-table__sort    { justify-content: flex-end; }
+[data-align="center"] > .pana-table__sort { justify-content: center; }
+.pana-table__sort:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-table__sort-icon {
+  display: inline-flex;
+  align-items: center;
+  height: 0;
+  flex-shrink: 0;
+}
+th:not([aria-sort]) .pana-table__sort-icon,
+th[aria-sort="none"] .pana-table__sort-icon { opacity: 0.35; }
+.pana-table__sort:focus-visible .pana-table__sort-icon { opacity: 1; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  th:hover:where(html:not([data-pana-input="touch"]) *) .pana-table__sort-icon { opacity: 1; }
+}
+
+/* Selection column: 36px, centred shared Checkbox (sm, 20px box; needs checkbox.css) */
+.pana-table__select {
+  width: 36px;
+  text-align: center;
+}
+.pana-table :is(th, td).pana-table__select { padding-inline: 0; }
+/* The box sits on the cell's padding edge not 2px down on the text baseline */
+.pana-table td.pana-table__select .pana-table__checkbox { vertical-align: top; }
+.pana-table :is(th, td).pana-table__select:first-child { padding-inline-start: 0; }
+/* Column resize: an 8px handle on the header's trailing edge, drawn as a 1px
+   line; hovering the header row hints every boundary, the handle itself or
+   keyboard focus shows accent, 2px while dragging */
+.pana-table--resizable th { position: relative; overflow: visible; }
+.pana-table--resizable thead tr { --_hint: transparent; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-table--resizable thead tr:hover:where(html:not([data-pana-input="touch"]) *) { --_hint: var(--pana-color-border); }
+}
+.pana-table__resize {
+  --_line: var(--_hint, transparent);
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  z-index: 1;
+  width: 8px;
+  height: var(--pana-table-resize-height, 100%);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.pana-table__resize::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--_line-width, 1px);
+  background-color: var(--_line);
+  transition: background-color 150ms ease, width 150ms ease;
+}
+.pana-table__resize:focus-visible { --_line: var(--pana-color-accent); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-table__resize:hover:where(html:not([data-pana-input="touch"]) *) { --_line: var(--pana-color-accent); }
+}
+.pana-table__resize[data-dragging] { --_line: var(--pana-color-accent); --_line-width: 2px; }
+@media (pointer: coarse) {
+  .pana-table__resize { pointer-events: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-table tbody tr, .pana-table__checkbox { transition: none; }
+}
+@media (forced-colors: active) {
+  .pana-table__checkbox:is(:checked, :indeterminate) { background-color: Highlight; }
+}
+
+/* Column order: reorderable list. The dragged row
+   fades to half; a 2px (space-0.5) accent rule, radius-full, sits half its
+   height clear of the target row on the side the drop lands. */
+[data-reorder-key] { position: relative; }
+[data-reorder-key][data-source] { opacity: 0.5; user-select: none; }
+[data-reorder-key][data-drop]::before,
+[data-reorder-key][data-drop]::after {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  height: var(--pana-space-0-5);
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-accent);
+  pointer-events: none;
+}
+[data-reorder-key][data-drop="before"]::before { content: ""; inset-block-start: calc(-1 * var(--pana-space-0-5)); }
+[data-reorder-key][data-drop="after"]::after { content: ""; inset-block-end: calc(-1 * var(--pana-space-0-5)); }
+[data-reorder-key][data-picked] { background-color: var(--pana-color-accent-muted); }
+.pana-reorder__grip { cursor: grab; touch-action: none; }
+.pana-reorder__grip[data-active] { cursor: grabbing; }
+
+/* Grouped rows: a spanning header row per group */
+.pana-table tr[data-group] { background-color: var(--pana-color-background-muted); }
+.pana-table tr[data-group] > th {
+  padding-block: var(--pana-space-2);
+  padding-inline-start: 0;
+  border-bottom: var(--pana-border-width) solid var(--pana-color-border);
+  background-color: transparent;
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-large);
+  font-weight: var(--pana-font-weight-semibold);
+  text-align: start;
+}
+.pana-table tr[data-group] .pana-table__group-head { display: flex; align-items: center; gap: var(--pana-space-1); padding-inline-start: var(--pana-space-1); }
+.pana-table tr[data-group] .pana-table__group-toggle {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--pana-radius-inner);
+  background: none; color: var(--pana-color-icon-secondary, var(--pana-color-text-secondary)); cursor: pointer;
+}
+.pana-table tr[data-group] .pana-table__group-toggle:focus { outline: none; }
+.pana-table tr[data-group] .pana-table__group-toggle:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: 1px; border-radius: var(--pana-radius-inner); }
+.pana-table tr[data-group] .pana-table__group-toggle svg { width: 16px; height: 16px; transition: transform var(--pana-motion-duration-fast, 120ms); }
+.pana-table tr[data-group][data-collapsed] .pana-table__group-toggle svg { transform: rotate(-90deg); }
+.pana-table tr[data-group] .pana-table__group-count {
+  color: var(--pana-color-text-secondary);
+  font-weight: var(--pana-font-weight-regular);
+}

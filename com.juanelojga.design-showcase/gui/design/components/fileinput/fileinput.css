@@ -1,0 +1,76 @@
+/*
+ * FileInput: pick or drop files; shows the chosen names.
+ *
+ *   <label class="pana-file-input" data-pana-file-input>
+ *     <svg class="pana-file-input__icon">paperclip</svg>
+ *     <span class="pana-file-input__text">Attach files</span>
+ *     <input class="pana-file-input__native" type="file" multiple>
+ *   </label>
+ *   <ul class="pana-file-input__files"></ul>
+ *
+ * --dropzone is a large dashed drop target. fileinput.js lists picked files
+ * (each removable) and adds --dragover while dragging.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-file-input {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  min-height: var(--pana-control-height-md);
+  padding: 0 var(--pana-space-4);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-control);
+  background-color: var(--pana-color-background-surface);
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+  cursor: pointer;
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-file-input:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-file-input:focus-within { border-color: var(--pana-color-accent); box-shadow: inset 0 0 0 2px var(--pana-color-accent-muted); }
+.pana-file-input__icon { flex-shrink: 0; width: 16px; height: 16px; color: var(--pana-color-text-secondary); }
+.pana-file-input__native { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pana-file-input--dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  padding: var(--pana-space-4);
+  border-style: dashed;
+  text-align: center;
+  color: var(--pana-color-text-secondary);
+}
+.pana-file-input__drop-icon { width: 24px; height: 24px; }
+.pana-file-input--dragover { border-color: var(--pana-color-accent); background-color: var(--pana-color-accent-muted); }
+.pana-file-input--error { border-color: var(--pana-color-danger); }
+.pana-file-input__files { display: flex; flex-wrap: wrap; gap: var(--pana-space-1); margin: var(--pana-space-2) 0 0; padding: 0; list-style: none; }
+.pana-file-input__files:empty { display: none; }
+.pana-file-input__file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pana-space-1);
+  max-width: 100%;
+  height: var(--pana-token-height-md);
+  padding: 0 var(--pana-space-1) 0 var(--pana-space-2);
+  border-radius: var(--pana-radius-inner);
+  background-color: var(--pana-color-neutral);
+  font: var(--pana-font-weight-regular) var(--pana-font-size-secondary)/var(--pana-font-line-height-secondary) var(--pana-font-family);
+  color: var(--pana-color-text-primary);
+}
+.pana-file-input__file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pana-file-input__size { color: var(--pana-color-text-secondary); font-weight: var(--pana-font-weight-regular); }
+.pana-file-input__remove { display: inline-flex; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--pana-radius-full); background: none; color: inherit; cursor: pointer; align-items: center; justify-content: center; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-file-input__remove:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-file-input__remove:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); }
+@media (forced-colors: active) { .pana-file-input:focus-within { outline: 2px solid Highlight; } }

@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Built from ../ui/ by `npm run trick:build`. Do not edit: change ui/ and rebuild. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Svelte Notes</title>
+    <script>
+      // Theme boot, before any CSS (docs/frontend.md §9): the iframe does not inherit Pana's theme.
+      function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+      }
+      (function bootTheme() {
+        let theme = new URLSearchParams(location.search).get('theme');
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        applyTheme(theme);
+        window.addEventListener('message', (event) => {
+          if (event.source === parent && event.data && event.data.type === 'pana:theme')
+            applyTheme(event.data.theme);
+        });
+        parent.postMessage({ type: 'pana:theme-request' }, '*');
+      })();
+    </script>
+    <link rel="stylesheet" href="design/components/icon/icon.css">
+  <link rel="stylesheet" href="design/components/button/button.css">
+  <link rel="stylesheet" href="design/components/iconbutton/iconbutton.css">
+  <link rel="stylesheet" href="design/components/list/list.css">
+  <link rel="stylesheet" href="design/components/emptystate/emptystate.css">
+  <link rel="stylesheet" href="design/components/skeleton/skeleton.css">
+  <link rel="stylesheet" href="design/components/banner/banner.css">
+  <link rel="stylesheet" href="design/components/group/group.css">
+  <link rel="stylesheet" href="design/components/dialog/dialog.css">
+  <link rel="stylesheet" href="design/components/alertdialog/alertdialog.css">
+  <link rel="stylesheet" href="design/components/toast/toast.css">
+  <link rel="stylesheet" href="design/components/tooltip/tooltip.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="design/js/pana-base.js"></script>
+  <script src="design/js/pana-icons.js"></script>
+  <script src="design/components/list/list.js"></script>
+  <script src="design/components/banner/banner.js"></script>
+  <script src="design/components/dialog/dialog.js"></script>
+  <script src="design/components/alertdialog/alertdialog.js"></script>
+  <script src="design/components/toast/toast.js"></script>
+  <script src="design/components/tooltip/tooltip.js"></script>
+  </head>
+  <body>
+    <main id="app" tabindex="-1"></main>
+    <script type="module">
+    // Pana substitutes the control-plane placeholder only in .html files, so the SDK import lives here.
+    import { Trick } from '{{CP_BASE_URL}}/sdk/trick.v3.js';
+    import { start } from './app.js';
+    start(Trick({ id: location.pathname.split('/')[2] }));
+  </script>
+</body>
+</html>

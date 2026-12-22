@@ -1,0 +1,81 @@
+/*
+ * Popover: a click-triggered surface anchored to a trigger.
+ *
+ *   <button type="button" class="pana-button pana-button--secondary"
+ *           aria-haspopup="dialog" aria-controls="settings">Settings</button>
+ *   <div class="pana-popover" id="settings" popover="auto" role="dialog"
+ *        aria-modal="true" aria-label="Settings" style="width: 280px">…</div>
+ *
+ * popover.js wires the trigger, places the surface and handles focus.
+ * Placement: data-placement="below" (default) | "above" | "start" | "end"
+ * Alignment: data-alignment="start" (default) | "center" | "end"
+ * Padding:   --pana-popover-padding (default space-3, 12px); 0 for flush content
+ * Width:     style="width: …"; always capped to the viewport
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-popover {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--pana-space-4));
+  max-height: calc(100vh - 2 * var(--pana-space-4));
+  margin: 0;
+  padding: var(--pana-popover-padding, var(--pana-space-3));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--pana-radius-container);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-low);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  outline: none;
+  animation: pana-popover-enter 230ms var(--pana-motion-ease) backwards;
+}
+.pana-popover:not(:popover-open):not([data-static]) { display: none; }
+
+/* Enters from the trigger side: 8px slide plus a 0.95 scale */
+.pana-popover[data-side="below"] { --_x: 0;  --_y: -1; }
+.pana-popover[data-side="above"] { --_x: 0;  --_y: 1; }
+.pana-popover[data-side="start"] { --_x: 1;  --_y: 0; }
+.pana-popover[data-side="end"]   { --_x: -1; --_y: 0; }
+@keyframes pana-popover-enter {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--_x, 0) * var(--pana-space-2)), calc(var(--_y, -1) * var(--pana-space-2))) scale(0.95);
+  }
+}
+@keyframes pana-popover-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pana-popover { animation-name: pana-popover-fade; }
+}
+
+/* Inline preview: the same surface in the page flow */
+.pana-popover[data-static] {
+  position: static;
+  display: block;
+  animation: none;
+}
+
+/* Close control for keyboard and screen reader users: hidden until focused */
+.pana-popover__close {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.pana-popover__close:focus {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  margin-top: var(--pana-space-3);
+  clip-path: none;
+}
+
+@media (forced-colors: active) {
+  .pana-popover { outline: 1px solid CanvasText; }
+}

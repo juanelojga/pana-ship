@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana TimeInput</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+  <link rel="stylesheet" href="../components/timeinput/timeinput.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="timeinput">
+    <h2>TimeInput</h2>
+    <div class="gallery-example">
+      <span>Basic (type 14:05 or 2:05 pm; Up/Down one minute, Shift 15)</span>
+      <div style="max-width:200px">
+        <div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="t1">Daily standup</label></div><div class="pana-field__control">
+          <div class="pana-text-input pana-time-input" data-value="09:30"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="clock-01"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-text-input__input" id="t1" autocomplete="off" placeholder="Select a time"></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>24-hour, 15-minute step; sizes; disabled</span>
+      <div style="display:flex;flex-direction:column;gap:12px;max-width:200px">
+        <div class="pana-text-input pana-time-input" data-value="17:45" data-hour-format="24" data-step="15"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="clock-01"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-text-input__input" aria-label="24-hour" autocomplete="off"></div>
+        <div class="pana-text-input pana-text-input--sm pana-time-input"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="clock-01"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-text-input__input" aria-label="Small" placeholder="Select a time"></div>
+        <div class="pana-text-input pana-text-input--lg pana-time-input" data-value="12:00"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="clock-01"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-text-input__input" aria-label="Large"></div>
+        <div class="pana-text-input pana-text-input--disabled pana-time-input" data-value="08:00"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="clock-01"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-text-input__input" aria-label="Disabled" aria-disabled="true" readonly></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/timeinput/timeinput.js"></script>
+</body>
+</html>

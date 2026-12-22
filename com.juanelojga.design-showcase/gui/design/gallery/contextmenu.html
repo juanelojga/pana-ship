@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana ContextMenu</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/avatar/avatar.css">
+  <link rel="stylesheet" href="../components/list/list.css">
+  <link rel="stylesheet" href="../components/contextmenu/contextmenu.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="contextmenu">
+    <h2>ContextMenu</h2>
+    <div class="gallery-example">
+      <span>On a row</span>
+      <ul class="pana-list" role="list" style="width:360px"><li aria-label="Ana Thomas" data-pana-context-menu='[{"label":"Reply"},{"label":"Forward"},{"label":"Mark as unread"},{"type":"divider"},{"label":"Archive","disabled":true},{"label":"Delete","destructive":true}]' class="pana-list__item" tabindex="0"><span class="pana-list__start"><span class="pana-avatar pana-avatar--sm" role="img" aria-label="AN"><span class="pana-avatar__initials">AN</span></span></span><span class="pana-list__content"><span class="pana-list__title">Ana Thomas</span><span class="pana-list__description">Right-click, long-press or Shift+F10</span></span><span class="pana-list__end">9:30 AM</span></li></ul>
+    </div>
+  </section>
+</main>
+<script src="../components/contextmenu/contextmenu.js"></script>
+</body>
+</html>

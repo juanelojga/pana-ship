@@ -1,0 +1,3 @@
+[submodule "vendor/pana-design-system"]
+	path = vendor/pana-design-system
+	url = https://github.com/ultr4nerd/pana-design-system

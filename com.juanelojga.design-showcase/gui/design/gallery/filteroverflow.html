@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana FilterOverflow</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/card/card.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/togglebutton/togglebutton.css">
+  <link rel="stylesheet" href="../components/badge/badge.css">
+  <link rel="stylesheet" href="../components/selector/selector.css">
+  <link rel="stylesheet" href="../components/multiselector/multiselector.css">
+  <link rel="stylesheet" href="../components/popover/popover.css">
+  <link rel="stylesheet" href="../components/tooltip/tooltip.css">
+  <link rel="stylesheet" href="../components/bottomsheet/bottomsheet.css">
+  <link rel="stylesheet" href="../components/overflowlist/overflowlist.css">
+  <link rel="stylesheet" href="../components/filteroverflow/filteroverflow.css">
+  <script src="../components/tooltip/tooltip.js"></script>
+  <script src="../components/togglebutton/togglebutton.js"></script>
+  <script src="../components/selector/selector.js"></script>
+  <script src="../components/multiselector/multiselector.js"></script>
+  <script src="../components/dialog/dialog.js"></script>
+  <script src="../components/bottomsheet/bottomsheet.js"></script>
+  <script src="../components/overflowlist/overflowlist.js"></script>
+  <script src="../components/filteroverflow/filteroverflow.js"></script>
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="filteroverflow">
+    <h2>FilterOverflow</h2>
+    <div class="gallery-example">
+      <span>Filter row in a resizable card (drag the corner; click +N to open the folded clauses)</span>
+      <div class="pana-card" style="--pana-card-padding:8px;resize:horizontal;overflow:hidden;width:460px;min-width:160px;max-width:100%"><div class="pana-overflow-list" style="--pana-overflow-gap:8px" id="frow"><div class="pana-selector pana-selector--sm pana-filter-chrome" style="flex-shrink:0"><button id="fs-status" class="pana-selector__value pana-filter-label-empty" type="button" role="combobox" aria-label="Status filter"><span>Status</span></button><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></div><div class="pana-selector pana-selector--sm pana-filter-chrome" style="flex-shrink:0"><button id="fs-pri" class="pana-selector__value pana-filter-label-empty" type="button" role="combobox" aria-label="Priority filter"><span>Priority</span></button><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></div><div class="pana-multi-selector pana-multi-selector--sm" style="flex-shrink:0"><button class="pana-multi-selector__trigger" id="fs-tech" type="button" aria-label="Technician filter" data-placeholder="Technician" data-options='["Ana Ruiz","Ben Ito","Cara Diaz","Dev Patel"]' data-value="[]"></button></div><div class="pana-multi-selector pana-multi-selector--sm" style="flex-shrink:0"><button class="pana-multi-selector__trigger" id="fs-cust" type="button" aria-label="Customer filter" data-placeholder="Customer" data-options='["Acme Labs","Birch Dental","Cedar Foods"]' data-value="[]"></button></div><button type="button" class="pana-button pana-button--ghost pana-button--sm pana-toggle-button pana-filter-chrome pana-filter-surface pana-filter-label-empty" aria-pressed="false" data-label="Unassigned" style="flex-shrink:0"><span class="pana-toggle-button__label">Unassigned</span></button><button type="button" class="pana-button pana-button--ghost pana-button--sm pana-toggle-button pana-filter-chrome pana-filter-surface pana-filter-label-empty" aria-pressed="false" data-label="Overdue only" style="flex-shrink:0"><span class="pana-toggle-button__label">Overdue only</span></button><button type="button" class="pana-button pana-button--ghost pana-button--sm pana-filter-chrome pana-filter-surface" data-overflow-indicator data-filter-overflow data-label="+{n}"></button></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Chrome: unset (surface), set (fill), saved-view chip</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="pana-selector pana-selector--sm pana-filter-chrome" style="flex-shrink:0"><button id="fs-a" class="pana-selector__value pana-filter-label-empty" type="button" role="combobox" aria-label="Status filter"><span>Status</span></button><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></div><div class="pana-selector pana-selector--sm pana-filter-chrome pana-filter-fill"><button class="pana-selector__value pana-filter-label-value" type="button" role="combobox" aria-label="Status filter"><span>Status is Overdue</span></button><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></div><button type="button" class="pana-button pana-button--ghost pana-button--sm pana-toggle-button pana-filter-chrome pana-filter-label-value" aria-pressed="true" data-label="Unassigned" style="flex-shrink:0"><span class="pana-toggle-button__label">Unassigned</span></button></div>
+    </div>
+  </section>
+</main>
+<script>
+var S=[{value:'scheduled',label:'Scheduled'},{value:'in_progress',label:'In progress'},{value:'on_hold',label:'On hold'},{value:'overdue',label:'Overdue'},{value:'completed',label:'Completed'}];
+var P=[{value:'urgent',label:'Urgent'},{value:'high',label:'High'},{value:'normal',label:'Normal'}];
+[['fs-status',S],['fs-pri',P],['fs-a',S]].forEach(function(x){var b=document.getElementById(x[0]);PanaSelector.attach(b,x[1],null,function(v,o){var f=b.closest('.pana-selector');f.classList.add('pana-filter-fill');f.classList.remove('pana-filter-surface');b.classList.replace('pana-filter-label-empty','pana-filter-label-value');b.firstChild.textContent=b.getAttribute('aria-label').replace(' filter','')+' is '+o.label;});});
+</script>
+</body>
+</html>

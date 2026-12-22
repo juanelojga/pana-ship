@@ -1,0 +1,71 @@
+# Code style and Svelte trick checks. Backstage ignores GitHub checks
+# (docs/testing.md §14): this only guards merges.
+name: check
+on:
+  push:
+    branches: [main, release/next]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        # submodules: the design system, vendored into each gui/.
+        # fetch-depth 0: trick:check compares each trick with origin/release/next.
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: astral-sh/setup-uv@v6
+      - run: npm ci
+      - run: npm run check
+      - name: Generated docs and showcase match the pinned design system
+        run: |
+          npm run docs
+          npm run trick
+          stale=$(git status --porcelain -- docs/README.md docs/components docs/templates docs/tokens.md com.juanelojga.design-showcase/gui)
+          [ -z "$stale" ] || { echo "$stale"; echo "Run npm run docs && npm run trick, then commit the result."; exit 1; }
+      - name: Template (scaffold, add and remove handlers, check, test, build, bump)
+        run: |
+          npm run new-trick -- com.ci.template "CI template"
+          git diff --exit-code -- .claude/launch.json
+          npm run trick:add -- com.ci.template event item_added --field text:string --field done:boolean
+          npm run trick:add -- com.ci.template query list_items --field limit:integer
+          npm run trick:add -- com.ci.template component checkbox
+          npm run trick:check -- com.ci.template
+          # trick:remove undoes trick:add exactly.
+          cp -r com.ci.template "$RUNNER_TEMP/before"
+          npm run trick:add -- com.ci.template query get_item --field id:integer
+          npm run trick:remove -- com.ci.template query get_item
+          diff -r -x gui -x node_modules -x __pycache__ "$RUNNER_TEMP/before" com.ci.template
+          npm run trick:check -- com.ci.template
+          npm run trick:test -- com.ci.template
+          npm run trick:build -- com.ci.template
+          version() { node -p "require('./com.ci.template/manifest.json').version"; }
+          expect() { [ "$(version)" = "$1" ] || { echo "version is $(version), expected $1"; exit 1; }; }
+          expect 0.1.0
+          npm run trick:bump -- com.ci.template
+          expect 0.1.1
+          npm run trick:bump -- com.ci.template minor
+          expect 0.2.0
+          # What bump.yml runs. A trick new since the ref keeps its version.
+          npm run trick:bump -- --changed-since HEAD
+          expect 0.2.0
+          git diff --exit-code -- '*/manifest.json'
+          rm -rf com.ci.template
+      - name: Svelte tricks (check, lint, rebuild, gui/ up to date, tests)
+        run: |
+          for ui in */ui/vite.config.ts examples/*/ui/vite.config.ts; do
+            [ -e "$ui" ] || continue
+            t="${ui%/ui/vite.config.ts}"
+            echo "== $t"
+            npm run trick:verify -- "$t"
+            npm run trick:test -- "$t"
+          done
+      - name: Plain-JS trick tests
+        run: |
+          for t in */tests/run.sh examples/*/tests/run.sh; do
+            [ -e "$t" ] || continue
+            echo "== $t"; bash "$t"
+          done

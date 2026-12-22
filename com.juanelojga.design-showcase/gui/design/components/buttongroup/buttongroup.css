@@ -1,0 +1,109 @@
+/*
+ * ButtonGroup: connected buttons sharing one surface.
+ *
+ *   <div class="pana-button-group" role="group" aria-label="Actions">
+ *     <button class="pana-button pana-button--secondary">Copy</button>
+ *     <button class="pana-button pana-button--secondary">Paste</button>
+ *   </div>
+ *
+ * Options: --vertical, --elevated; aria-disabled="true" on the group dims it.
+ * Members keep Button colors (button-only tokens from button.css).
+ * buttongroup.js makes the group one tab stop with arrow-key roving.
+ */
+@import "../button/button.css";
+
+.pana-button-group {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--pana-radius-control);
+}
+.pana-button-group--vertical {
+  flex-direction: column;
+  border-radius: var(--pana-radius-control);
+}
+.pana-button-group--elevated { box-shadow: var(--pana-shadow-low); }
+
+.pana-button-group > .pana-button { border-radius: 0; }
+.pana-button-group > .pana-button:first-child {
+  border-start-start-radius: var(--pana-radius-control);
+  border-end-start-radius: var(--pana-radius-control);
+}
+.pana-button-group > .pana-button:last-child {
+  border-start-end-radius: var(--pana-radius-control);
+  border-end-end-radius: var(--pana-radius-control);
+}
+/* Divider between members */
+.pana-button-group > .pana-button + .pana-button {
+  border-inline-start: 1px solid var(--pana-color-border);
+}
+.pana-button-group > .pana-button--primary + .pana-button--primary {
+  border-inline-start-color: var(--pana-button-primary-hover);
+}
+
+/* Vertical: inner corners 0, only outer corners round.
+   Last member = last visible child (ignores popover/template/dialog). */
+.pana-button-group.pana-button-group--vertical > .pana-button { border-radius: 0; }
+.pana-button-group.pana-button-group--vertical > .pana-button:first-child {
+  border-start-start-radius: var(--pana-radius-control);
+  border-start-end-radius: var(--pana-radius-control);
+}
+.pana-button-group.pana-button-group--vertical > .pana-button:nth-last-child(1 of :not([popover]):not(template):not(dialog)) {
+  border-end-start-radius: var(--pana-radius-control);
+  border-end-end-radius: var(--pana-radius-control);
+}
+.pana-button-group--vertical > .pana-button + .pana-button {
+  border-inline-start: 0;
+  border-top: 1px solid var(--pana-color-border);
+}
+.pana-button-group > .pana-button:focus-visible { z-index: 1; }
+
+.pana-button-group[aria-disabled="true"] > .pana-button {
+  opacity: 0.5;
+  cursor: default;
+  background-image: none;
+}
+
+/* Icon-only members: keep segment shape (Button makes them circles on their own) */
+.pana-button-group > .pana-button:is(.pana-button--icon-only, .pana-icon-button) {
+  border-radius: 0;
+  width: auto;
+  min-width: var(--pana-icon-button-size, 32px);
+  padding-inline: 10px;
+}
+/* Split button: in a horizontal group an icon-only segment stretches to the height of its
+   text siblings (sm 32, md 40, lg 52) instead of keeping the fixed 32px icon-button height. */
+.pana-button-group:not(.pana-button-group--vertical) > .pana-button:is(.pana-button--icon-only, .pana-icon-button) {
+  height: auto;
+  min-height: var(--pana-icon-button-size, 32px);
+}
+.pana-button-group:not(.pana-button-group--vertical) > .pana-button:is(.pana-button--icon-only, .pana-icon-button):first-child {
+  border-start-start-radius: var(--pana-radius-control);
+  border-end-start-radius: var(--pana-radius-control);
+  padding-inline-start: 12px;
+}
+.pana-button-group:not(.pana-button-group--vertical) > .pana-button:is(.pana-button--icon-only, .pana-icon-button):last-child {
+  border-start-end-radius: var(--pana-radius-control);
+  border-end-end-radius: var(--pana-radius-control);
+  padding-inline-end: 12px;
+}
+
+/* Large members: Button makes --lg a full pill; inside a group every size keeps the control
+   radius on the outer corners only. Extra specificity so a later re-import of button.css
+   (e.g. via togglebutton.css) cannot win. */
+.pana-button-group > .pana-button.pana-button--lg.pana-button--lg { border-radius: 0; }
+.pana-button-group:not(.pana-button-group--vertical) > .pana-button.pana-button--lg.pana-button--lg:first-child {
+  border-start-start-radius: var(--pana-radius-control);
+  border-end-start-radius: var(--pana-radius-control);
+}
+.pana-button-group:not(.pana-button-group--vertical) > .pana-button.pana-button--lg.pana-button--lg:last-child {
+  border-start-end-radius: var(--pana-radius-control);
+  border-end-end-radius: var(--pana-radius-control);
+}
+.pana-button-group.pana-button-group--vertical > .pana-button.pana-button--lg.pana-button--lg:first-child {
+  border-start-start-radius: var(--pana-radius-control);
+  border-start-end-radius: var(--pana-radius-control);
+}
+.pana-button-group.pana-button-group--vertical > .pana-button.pana-button--lg.pana-button--lg:nth-last-child(1 of :not([popover]):not(template):not(dialog)) {
+  border-end-start-radius: var(--pana-radius-control);
+  border-end-end-radius: var(--pana-radius-control);
+}

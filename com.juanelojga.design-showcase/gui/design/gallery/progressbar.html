@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana ProgressBar</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/progressbar/progressbar.css">
+
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="progressbar">
+    <h2>ProgressBar</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <div class="pana-progress-bar" style="--pana-progress:60%;width:300px"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb1">Progress</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb1" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>With value label</span>
+      <div class="pana-progress-bar" style="--pana-progress:75%;width:300px"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb2">Storage used</span><span class="pana-progress-bar__value" aria-hidden="true">75%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb2" aria-valuenow="75" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Semantic variants</span>
+      <div style="display:flex;flex-direction:column;gap:16px;width:100%;max-width:300px"><div class="pana-progress-bar pana-progress-bar--accent" style="--pana-progress:60%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb3">Accent</span><span class="pana-progress-bar__value" aria-hidden="true">60%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb3" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div><div class="pana-progress-bar pana-progress-bar--success" style="--pana-progress:80%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb4">Positive</span><span class="pana-progress-bar__value" aria-hidden="true">80%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb4" aria-valuenow="80" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div><div class="pana-progress-bar pana-progress-bar--warning" style="--pana-progress:50%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb5">Warning</span><span class="pana-progress-bar__value" aria-hidden="true">50%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb5" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div><div class="pana-progress-bar pana-progress-bar--error" style="--pana-progress:92%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb6">Negative</span><span class="pana-progress-bar__value" aria-hidden="true">92%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb6" aria-valuenow="92" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div><div class="pana-progress-bar pana-progress-bar--neutral" style="--pana-progress:35%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb7">Neutral</span><span class="pana-progress-bar__value" aria-hidden="true">35%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb7" aria-valuenow="35" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Indeterminate</span>
+      <div class="pana-progress-bar pana-progress-bar--indeterminate" style="--pana-progress:0%;width:300px"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb8">Loading...</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb8"><div class="pana-progress-bar__fill"></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Custom format</span>
+      <div style="width:300px;display:flex;flex-direction:column;gap:4px"><div class="pana-progress-bar" style="--pana-progress:64%;"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb9">Disk usage</span><span class="pana-progress-bar__value" aria-hidden="true">3.2 GB / 5 GB</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb9" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100" aria-valuetext="3.2 GB / 5 GB"><div class="pana-progress-bar__fill"></div></div></div></div><small>1.8 GB remaining</small></div>
+    </div>
+    <div class="gallery-example">
+      <span>Live value (click to change)</span>
+      <div id="live" class="pana-progress-bar" style="--pana-progress:30%;width:300px"><div class="pana-progress-bar__header"><span class="pana-progress-bar__label" id="pb10">Upload</span><span class="pana-progress-bar__value" aria-hidden="true">30%</span></div><div class="pana-progress-bar__track-box"><div class="pana-progress-bar__track" role="progressbar" aria-labelledby="pb10" aria-valuenow="30" aria-valuemin="0" aria-valuemax="100"><div class="pana-progress-bar__fill"></div></div></div></div><button type="button" class="pana-button pana-button--secondary pana-button--sm" style="margin-top:8px" onclick="var e=document.getElementById('live'),v=(parseInt(e.style.getPropertyValue('--pana-progress'))+35)%101;e.style.setProperty('--pana-progress',v+'%');e.querySelector('.pana-progress-bar__value').textContent=v+'%';e.querySelector('[role=progressbar]').setAttribute('aria-valuenow',v)">Advance</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

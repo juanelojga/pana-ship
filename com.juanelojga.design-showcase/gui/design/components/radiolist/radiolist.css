@@ -1,0 +1,112 @@
+/*
+ * RadioList. Native
+ * radios, so arrow keys move within the group for free. The group label,
+ * description and status come from pana-field (textinput.css).
+ *
+ *   <div class="pana-field" role="radiogroup" aria-labelledby="pl">
+ *     <div class="pana-field__labels"><span class="pana-field__label" id="pl">Plan</span></div>
+ *     <div class="pana-radio-list">
+ *       <label class="pana-radio-list__item">
+ *         <input type="radio" class="pana-radio" name="plan" value="free">
+ *         <span class="pana-radio-list__content">
+ *           <span class="pana-radio-list__label">Free</span>
+ *           <span class="pana-radio-list__description">Up to 3 projects</span>
+ *         </span>
+ *         <span style="color: var(--pana-color-text-secondary)">$0/mo</span>   end content (optional)
+ *       </label>
+ *     </div>
+ *     <div class="pana-field__status pana-field__status--detached pana-field__status--error">…</div>
+ *   </div>
+ *
+ * Orientation: vertical (default, 8px gap), pana-radio-list--horizontal (20px gap)
+ * Radio: md 24px circle with 10px dot (default), pana-radio--sm 20px with 8px dot
+ * Disabled: disabled on the input (row content 0.5 opacity)
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-2);
+  font-family: var(--pana-font-family);
+}
+.pana-radio-list--horizontal { flex-direction: row; flex-wrap: wrap; gap: var(--pana-space-5); }
+
+.pana-radio-list__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: start;
+  cursor: pointer;
+}
+.pana-radio-list__item:has(.pana-radio:disabled) { cursor: default; }
+.pana-radio-list__item:has(.pana-radio:disabled) > * { opacity: 0.5; }
+.pana-radio-list__item:has(.pana-radio:disabled) > .pana-radio { opacity: 1; }
+.pana-radio-list__content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.pana-radio-list__label {
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-radio-list__description {
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-body);
+}
+
+/* Radio indicator */
+.pana-radio {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-background-surface);
+  cursor: pointer;
+  transition-property: background-color, border-color;
+  transition-duration: var(--pana-motion-duration-fast);
+  transition-timing-function: var(--pana-motion-ease);
+}
+.pana-radio--sm { width: 20px; height: 20px; }
+.pana-radio::before {
+  content: "";
+  display: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-on-accent);
+}
+.pana-radio--sm::before { width: 8px; height: 8px; }
+.pana-radio:checked { border-color: var(--pana-color-accent); background-color: var(--pana-color-accent); }
+.pana-radio:checked::before { display: block; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-radio-list__item:hover:where(html:not([data-pana-input="touch"]) *) .pana-radio:not(:checked, :disabled),
+.pana-radio:hover:where(html:not([data-pana-input="touch"]) *):not(:checked, :disabled) {
+    border-color: color-mix(in srgb, var(--pana-color-border-strong), light-dark(black, white) 20%);
+    background-color: color-mix(in srgb, var(--pana-color-background-surface), light-dark(black, white) 5%);
+  }
+  .pana-radio-list__item:hover:where(html:not([data-pana-input="touch"]) *) .pana-radio:checked:not(:disabled),
+.pana-radio:checked:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled) {
+    border-color: color-mix(in srgb, var(--pana-color-accent), light-dark(black, white) 15%);
+    background-color: color-mix(in srgb, var(--pana-color-accent), light-dark(black, white) 15%);
+  }
+}
+.pana-radio:disabled { opacity: 0.5; border-color: var(--pana-color-border); cursor: default; }
+.pana-radio:disabled:not(:checked) { background-color: var(--pana-color-background-muted); }
+.pana-radio:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+@media (prefers-reduced-motion: reduce) { .pana-radio { transition: none; } }
+@media (forced-colors: active) { .pana-radio::before { background-color: CanvasText; } }

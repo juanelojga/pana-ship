@@ -1,0 +1,74 @@
+/*
+ * Avatar group: a row of overlapping avatars with a "+N" count.
+ *
+ *   <div class="pana-avatar-group pana-avatar-group--sm" role="group" aria-label="Board members">
+ *     <span class="pana-avatar" role="img" aria-label="Riley"><span class="pana-avatar__initials">C</span></span>
+ *     …
+ *     <span class="pana-avatar-group__more" role="img" aria-label="4 more">+4</span>
+ *   </div>
+ *
+ * The group sets size and shape for every avatar in it:
+ * --xsm, --sm, md (default), --lg, --xl and --rounded, --square.
+ */
+@import "../avatar/avatar.css";
+
+.pana-avatar-group {
+  --pana-avatar-size: 36px;
+  --_overlap: calc(var(--pana-avatar-size) / 4);
+  --_shape: var(--pana-radius-full);
+
+  display: flex;
+  align-items: center;
+  padding-left: var(--_overlap);
+}
+
+/* Each item gets a ring in the surface color so the overlap reads clearly */
+.pana-avatar-group > * {
+  box-sizing: content-box;
+  margin-left: calc(var(--_overlap) * -1);
+  border: 2px solid var(--pana-color-background-surface);
+  border-radius: var(--_shape);
+  background-clip: padding-box;
+}
+
+/* Avatars are see-through by default; in a group they sit on the surface
+   color so the one underneath does not show through */
+.pana-avatar-group > .pana-avatar {
+  background-color: var(--pana-color-background-surface);
+  background-image: linear-gradient(var(--pana-color-neutral), var(--pana-color-neutral));
+}
+
+.pana-avatar-group__more {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--pana-avatar-size);
+  height: var(--pana-avatar-size);
+  padding: 0 var(--pana-space-2);
+  box-sizing: border-box;
+  background-color: var(--pana-color-background-surface);
+  background-image: linear-gradient(var(--pana-color-neutral), var(--pana-color-neutral));
+  background-clip: padding-box;
+  color: var(--pana-color-text-secondary);
+  font-family: var(--pana-font-family);
+  font-size: max(12px, calc(var(--pana-avatar-size) * 0.35));
+  font-weight: var(--pana-font-weight-medium);
+  line-height: 1.5;
+}
+/* min-width counts the ring too, so the count is never narrower than an avatar */
+.pana-avatar-group > .pana-avatar-group__more {
+  box-sizing: border-box;
+  min-width: calc(var(--pana-avatar-size) + 4px);
+  height: calc(var(--pana-avatar-size) + 4px);
+}
+
+/* Sizes */
+.pana-avatar-group--xsm { --pana-avatar-size: 20px; }
+.pana-avatar-group--sm  { --pana-avatar-size: 24px; }
+.pana-avatar-group--lg  { --pana-avatar-size: 48px; }
+.pana-avatar-group--xl  { --pana-avatar-size: 128px; }
+
+/* Shapes */
+.pana-avatar-group--rounded { --_shape: var(--pana-radius-element); }
+.pana-avatar-group--square  { --_shape: 0; }

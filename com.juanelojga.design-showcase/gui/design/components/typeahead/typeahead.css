@@ -1,0 +1,93 @@
+/*
+ * Typeahead: a search field with a suggestion listbox.
+ *
+ *   <label class="pana-field__label" for="s-in">Search</label>
+ *   <div class="pana-typeahead" data-pana-typeahead>
+ *     <svg class="pana-typeahead__icon">search</svg>
+ *     <input class="pana-typeahead__input" role="combobox" aria-expanded="false"
+ *            id="s-in" aria-controls="s-list" aria-autocomplete="list" placeholder=" ">
+ *     <div class="pana-typeahead__list" id="s-list" role="listbox" hidden></div>
+ *   </div>
+ *
+ * typeahead.js: PanaTypeahead.attach(el, source(query) -> [{label, description?, value}], onSelect).
+ * Arrow keys move, Enter picks, Escape closes.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-typeahead {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  max-width: 100%; /* a fixed width never overflows a narrow container */
+  min-height: var(--pana-field-height);
+  padding: 0 var(--pana-space-3);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-field);
+  background-color: var(--pana-color-background-surface);
+  font-family: var(--pana-font-family);
+  cursor: text;
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease), box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-typeahead:focus-within { border-color: var(--pana-color-focus-ring); box-shadow: none; }
+/* Same outline as TextInput: one soft halo, keyboard/typing focus only */
+.pana-typeahead:has(:focus-visible) { box-shadow: var(--pana-focus-ring-soft); }
+.pana-typeahead__icon { flex-shrink: 0; width: 16px; height: 16px; color: var(--pana-color-text-secondary); }
+.pana-typeahead__input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font: var(--pana-font-size-body)/var(--pana-font-line-height-body) var(--pana-font-family);
+}
+.pana-typeahead__input::placeholder { color: var(--pana-color-text-secondary); }
+.pana-typeahead__input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.pana-typeahead__list {
+  /* Top layer (popover=manual), positioned fixed from the field rect by typeahead.js, so cards with overflow: clip never cut it. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-0-5);
+  box-sizing: border-box;
+  max-height: min(300px, 60vh);
+  padding: var(--pana-menu-inset);
+  overflow-y: auto;
+  border-radius: var(--pana-radius-menu);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-low);
+}
+.pana-typeahead__list[hidden] { display: none; }
+.pana-typeahead__option {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  min-height: 32px;
+  padding: var(--pana-space-1-5) var(--pana-space-2);
+  border-radius: var(--pana-radius-menu-item);
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  cursor: pointer;
+}
+.pana-typeahead__option[aria-selected="true"] { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-typeahead__option:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-typeahead__option-text { display: flex; flex-direction: column; min-width: 0; }
+.pana-typeahead__option-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pana-typeahead__option-description { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-caption); }
+.pana-typeahead__empty { padding: var(--pana-space-2); color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-body); }
+@media (forced-colors: active) { .pana-typeahead__option[aria-selected="true"] { outline: 1px solid Highlight; } .pana-typeahead__list { border: 1px solid CanvasText; } }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana AlertDialog</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/alertdialog/alertdialog.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="alertdialog">
+    <h2>AlertDialog</h2>
+    <p>The <a href="dialog.html">Dialog</a> alert variant: <code>pana-dialog pana-dialog--alert</code> with <code>role="alertdialog"</code>. It looks exactly like the Dialog confirmation (same surface, padding, Inter title, body text, footer). Only behavior differs: no close X, the scrim never dismisses, it closes on Escape or a footer button, and <code>returnValue</code> says which. The old <code>pana-alert-dialog</code> classes still work and render the same.</p>
+    <div class="gallery-example">
+      <span>Inline preview (button opens the modal)</span>
+      <div class="pana-dialog pana-dialog--alert pana-dialog--inline" role="group" aria-labelledby="i-t" style="--pana-dialog-width:400px"><div class="pana-dialog__header"><div class="pana-dialog__titles"><h2 class="pana-dialog__title" id="i-t">Discard draft?</h2></div></div><div class="pana-dialog__content"><span class="gallery-copy">Your reply will be lost.</span></div><div class="pana-dialog__footer"><button type="button" class="pana-button pana-button--secondary" data-pana-alert-dialog-open="discard">Keep editing</button><button type="button" class="pana-button pana-button--destructive" data-pana-alert-dialog-open="discard">Discard</button></div></div>
+      <dialog class="pana-dialog pana-dialog--alert" id="discard" role="alertdialog" aria-labelledby="discard-t" aria-describedby="discard-d" style="--pana-dialog-width:400px"><form method="dialog" class="pana-dialog__form"><div class="pana-dialog__header"><div class="pana-dialog__titles"><h2 class="pana-dialog__title" id="discard-t">Discard draft?</h2></div></div><div class="pana-dialog__content"><span class="gallery-copy" id="discard-d">Your reply will be lost.</span></div><div class="pana-dialog__footer"><button class="pana-button pana-button--secondary" value="cancel" autofocus>Keep editing</button><button class="pana-button pana-button--destructive" value="confirm">Discard</button></div></form></dialog>
+    </div>
+    <div class="gallery-example">
+      <span>Modal</span>
+      <div class="gallery-row"><button type="button" class="pana-button pana-button--destructive" data-pana-alert-dialog-open="del">Delete conversation</button></div><dialog class="pana-dialog pana-dialog--alert" id="del" role="alertdialog" aria-labelledby="del-t" aria-describedby="del-d" style="--pana-dialog-width:400px"><form method="dialog" class="pana-dialog__form"><div class="pana-dialog__header"><div class="pana-dialog__titles"><h2 class="pana-dialog__title" id="del-t">Delete this conversation?</h2></div></div><div class="pana-dialog__content"><span class="gallery-copy" id="del-d">It moves to Trash for 30 days.</span></div><div class="pana-dialog__footer"><button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button><button class="pana-button pana-button--destructive" value="confirm">Delete</button></div></form></dialog>
+    </div>
+  </section>
+</main>
+<script src="../components/alertdialog/alertdialog.js"></script>
+</body>
+</html>

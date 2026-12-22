@@ -1,0 +1,22 @@
+/*
+ * TimeInput: a typed time field. The box is identical to TextInput's, so it reuses textinput.css.
+ *
+ *   <div class="pana-text-input pana-time-input" data-value="09:30">
+ *     <svg class="pana-icon pana-icon--sm pana-icon--secondary">clock</svg>
+ *     <input class="pana-text-input__input" id="standup" placeholder="Select a time">
+ *   </div>
+ *
+ * Value: 24h "HH:MM" on data-value, shown as 12h or 24h (data-hour-format="24").
+ * Min width 120px. Sizes / status / disabled as TextInput.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-time-input { min-width: 120px; }
+.pana-time-input > .pana-icon { flex-shrink: 0; }
+.pana-time-input .pana-text-input__input { font-variant-numeric: tabular-nums; }
+/* Trailing input in a list row: size to the time itself so the row text keeps its room. */
+.pana-list__end > .pana-time-input { min-width: 0; }
+.pana-list__end > .pana-time-input .pana-text-input__input { width: var(--pana-list-row-trailing-time-width); flex: none; }

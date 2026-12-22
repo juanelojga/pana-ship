@@ -1,0 +1,196 @@
+/*
+ * Dropdown Menu: a button that opens a menu of actions.
+ * The trigger is a Button with a chevron (needs button.css and icon.css);
+ * dropdown.js builds and positions the menu.
+ *
+ *   <button type="button" class="pana-button pana-button--secondary" aria-haspopup="menu">
+ *     Actions <svg class="pana-icon pana-icon--sm" aria-hidden="true">...</svg>
+ *   </button>
+ *
+ * Menu markup (built by dropdown.js, or written by hand for a static preview):
+ *
+ *   <div class="pana-menu" role="menu">
+ *     <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Edit</span></div>
+ *     <div class="pana-menu__divider" role="separator"></div>
+ *     <div class="pana-menu__item pana-menu__item--destructive" role="menuitem" tabindex="-1">...</div>
+ *   </div>
+ *
+ * Row hover/focus = --pana-color-state-hover, pressed = --pana-color-state-pressed (layered); radius = --pana-radius-menu-item (nested: menu radius - inset).
+ * Rows: md (default, 32px), --sm (28px); --destructive; aria-disabled="true"
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+/* Floating layer: the browser's popover box, reset; dropdown.js sets left/top */
+.pana-menu-layer {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  animation: pana-popover-enter 230ms var(--pana-motion-ease) backwards;
+}
+/* Enters from the trigger side, same motion as Popover */
+.pana-menu-layer[data-side="below"] { --_x: 0; --_y: -1; }
+.pana-menu-layer[data-side="above"] { --_x: 0; --_y: 1; }
+
+@keyframes pana-popover-enter {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--_x, 0) * var(--pana-space-2)), calc(var(--_y, -1) * var(--pana-space-2))) scale(0.95);
+  }
+}
+@keyframes pana-popover-fade { from { opacity: 0; } }
+
+/* Menu panel */
+.pana-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-0-5);
+  box-sizing: border-box;
+  min-width: min(160px, 100vw - 2 * var(--pana-space-4)); /* dropdown.js raises it to the trigger width */
+  max-width: calc(100vw - 2 * var(--pana-space-4));
+  padding: var(--pana-menu-inset);
+  border-radius: var(--pana-radius-menu);
+  background-color: var(--pana-color-background-popover);
+  box-shadow: var(--pana-shadow-low);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-body);
+  outline: none;
+}
+
+/* Row */
+.pana-menu__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: var(--pana-space-1-5) var(--pana-space-2);
+  border-radius: var(--pana-radius-menu-item);
+  color: var(--pana-color-text-primary);
+  cursor: pointer;
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+  transition: background-color 130ms var(--pana-motion-ease);
+}
+.pana-menu__item--sm {
+  min-height: 28px;
+  padding-block: var(--pana-space-1);
+}
+
+.pana-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pana-menu__item:focus-visible:where(html:not([data-pana-input="touch"]) *),
+html:not([data-pana-input="touch"]) .pana-menu__item:focus {
+  background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+}
+.pana-menu__item:focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+}
+.pana-menu__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not([aria-disabled="true"]) {
+    background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+
+.pana-menu__item--destructive {
+  color: var(--pana-tint-on-red);
+}
+
+.pana-menu__item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.pana-menu__item[aria-disabled="true"] .pana-menu__label {
+  opacity: 0.5;
+}
+
+.pana-menu__divider {
+  flex-shrink: 0;
+  height: var(--pana-border-width);
+  margin: var(--pana-space-1) 0;
+  background-color: var(--pana-color-border);
+}
+
+/* Group: role="group" wrapper, named by aria-label; rows keep the panel's 2px rhythm */
+.pana-menu__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-0-5);
+}
+
+/* Checkbox Item: role="menuitemcheckbox", aria-checked; the 24px box leads the label */
+.pana-menu__checkbox {
+  order: -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-inner);
+  background-color: var(--pana-color-background-surface);
+  color: var(--pana-color-on-accent);
+  transition: background-color 150ms var(--pana-motion-ease), border-color 150ms var(--pana-motion-ease);
+}
+.pana-menu__checkbox svg { display: none; width: 14px; height: 14px; }
+[aria-checked="true"] > .pana-menu__checkbox { border-color: var(--pana-color-accent); background-color: var(--pana-color-accent); }
+[aria-checked="true"] > .pana-menu__checkbox svg { display: block; }
+
+/* Radio Item (single choice): role="menuitemradio" in a Radio Group. System-wide selection style:
+   same row as a plain item (padding, text size), no radio ring; a checkmark trails the selected row. */
+.pana-menu__radio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  color: var(--pana-color-accent);
+  visibility: hidden;
+}
+.pana-menu__radio svg { width: 16px; height: 16px; }
+[aria-checked="true"] > .pana-menu__radio { visibility: visible; }
+
+/* Submenu: a row with aria-haspopup and a trailing chevron; its panel sits 4px past the row's end, top-aligned */
+.pana-menu__chevron {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--pana-color-text-secondary);
+}
+.pana-menu__chevron:dir(rtl) { transform: scaleX(-1); }
+.pana-menu__item[aria-expanded="true"] {
+  background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+}
+.pana-menu--sub {
+  display: none;
+  position: absolute;
+  top: calc(-1 * var(--pana-space-1));
+  left: calc(100% + var(--pana-space-1) + var(--pana-space-1));
+  z-index: 1;
+  cursor: default;
+}
+.pana-menu__item[aria-expanded="true"] > .pana-menu--sub {
+  display: flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-menu-layer { animation-name: pana-popover-fade; }
+  .pana-menu__item,
+  .pana-menu__checkbox { transition: none; }
+}

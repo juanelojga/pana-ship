@@ -1,0 +1,178 @@
+/*
+ * CommandPalette: search-and-run menu (input, list, groups, items, empty
+ * state, footer) inside a Dialog, which provides the shell.
+ *
+ *   <dialog class="pana-dialog pana-command-palette" id="cmdk" aria-label="Commands" data-hotkey="k">
+ *     <div class="pana-command-palette__input">…search icon…
+ *       <input role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search commands" autofocus>
+ *     </div>
+ *     <div class="pana-command-palette__list" id="cmdk-list" role="listbox" aria-label="Commands">
+ *       <div class="pana-command-palette__group" role="group" aria-labelledby="g1">
+ *         <div class="pana-command-palette__heading" id="g1">Actions</div>
+ *         <div class="pana-command-palette__item" role="option" data-value="new">…</div>
+ *       </div>
+ *       <div class="pana-command-palette__empty" hidden>No results</div>
+ *     </div>
+ *     <div class="pana-command-palette__footer">…Kbd hints…</div>
+ *   </dialog>
+ * Needs dialog.css + dialog.js. --inline (with pana-dialog--inline) renders it in the page.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-command-palette {
+  --pana-dialog-width: 640px;
+  --pana-dialog-max-height: min(480px, calc(100dvh - 2 * var(--pana-space-4)));
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-command-palette--inline { position: relative; inset: auto; margin: 0; width: 100%; animation: none; }
+
+/* CommandPaletteInput: header row with a bottom divider */
+.pana-command-palette__input {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--pana-space-2);
+  padding: var(--pana-space-3) var(--pana-space-4);
+  border-bottom: 1px solid var(--pana-color-border);
+}
+.pana-command-palette__input > svg { width: 16px; height: 16px; flex: none; color: var(--pana-color-text-secondary); }
+.pana-command-palette__input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+@supports (-webkit-touch-callout: none) { @media (pointer: coarse) { .pana-command-palette__input input { font-size: max(16px, var(--pana-font-size-body)); } } }
+.pana-command-palette__input input::placeholder { color: var(--pana-color-text-secondary); }
+.pana-command-palette__input input::-webkit-search-cancel-button { display: none; }
+
+/* CommandPaletteList */
+.pana-command-palette__list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--pana-space-0-5);
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--pana-menu-inset);
+}
+
+/* CommandPaletteGroup */
+.pana-command-palette__group { display: flex; flex-direction: column; gap: var(--pana-space-0-5); padding-block: var(--pana-space-1); }
+.pana-command-palette__group[hidden] { display: none; }
+.pana-command-palette__heading {
+  padding: var(--pana-space-1) var(--pana-space-3);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+  user-select: none;
+}
+
+/* CommandPaletteItem */
+.pana-command-palette__item {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--pana-space-2) var(--pana-space-3);
+  border-radius: var(--pana-radius-menu-item);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body); 
+  line-height: var(--pana-font-line-height-body);
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+.pana-command-palette__item[hidden] { display: none; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-command-palette__item:hover:where(html:not([data-pana-input="touch"]) *) { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-command-palette__item[data-highlighted] { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+.pana-command-palette__item[aria-selected="true"] { background-color: var(--pana-color-accent-muted); }
+.pana-command-palette__item[aria-disabled="true"] { opacity: .5; cursor: default; background: none; }
+/* 16px icon box, line-height 1 so the glyph is centred on the 20px row */
+.pana-command-palette__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  line-height: 1;
+  color: var(--pana-color-text-secondary);
+}
+.pana-command-palette__icon > svg { width: 16px; height: 16px; display: block; }
+.pana-command-palette__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pana-command-palette__description { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-body); line-height: var(--pana-font-line-height-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 10; }
+.pana-command-palette__shortcut { display: inline-flex; gap: var(--pana-space-1); margin-inline-start: auto; flex: none; }
+
+/* CommandPaletteEmpty */
+.pana-command-palette__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--pana-space-8) var(--pana-space-4);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.pana-command-palette__empty[hidden] { display: none; }
+
+/* CommandPaletteFooter: hints with Kbd keys, top divider */
+.pana-command-palette__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--pana-space-4);
+  padding: var(--pana-space-2) var(--pana-space-4);
+  border-top: 1px solid var(--pana-color-border);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-caption);
+  color: var(--pana-color-text-secondary);
+}
+.pana-command-palette__hint { display: inline-flex; align-items: center; gap: var(--pana-space-1); }
+
+/* Kbd: 20px key cap, 2px bottom edge, centred glyph */
+.pana-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--pana-space-5);
+  height: var(--pana-space-5);
+  padding: 0 var(--pana-space-1);
+  border-radius: var(--pana-radius-inner);
+  border-bottom: 2px solid var(--pana-color-border-strong);
+  background-color: var(--pana-color-neutral);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: 1;
+  user-select: none;
+}
+
+@media (max-width: 480px) {
+  .pana-command-palette { --pana-dialog-max-height: min(480px, calc(100dvh - 2 * var(--pana-space-4))); margin-top: var(--pana-space-4); }
+  .pana-command-palette__footer { gap: var(--pana-space-3); }
+}
+@media (forced-colors: active) {
+  .pana-command-palette__item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

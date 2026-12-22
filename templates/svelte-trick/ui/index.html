@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>__NAME__</title>
+    <script>
+      // Theme boot, before any CSS (docs/frontend.md §9): the iframe does not inherit Pana's theme.
+      function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+      }
+      (function bootTheme() {
+        let theme = new URLSearchParams(location.search).get('theme');
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        applyTheme(theme);
+        window.addEventListener('message', (event) => {
+          if (event.source === parent && event.data && event.data.type === 'pana:theme')
+            applyTheme(event.data.theme);
+        });
+        parent.postMessage({ type: 'pana:theme-request' }, '*');
+      })();
+    </script>
+    <!-- pana:design -->
+  </head>
+  <body>
+    <main id="app" tabindex="-1"></main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

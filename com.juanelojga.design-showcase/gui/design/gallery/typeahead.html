@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Typeahead</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/typeahead/typeahead.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="typeahead">
+    <h2>Typeahead</h2>
+    <div class="gallery-example">
+      <span>Search (type "a")</span>
+      <label class="pana-field__label" for="ta-in">Search mail</label><div class="pana-typeahead" id="ta" style="width:360px"><svg class="pana-typeahead__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="search-01"><path d="M17 17L21 21" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><input class="pana-typeahead__input" type="search" role="combobox" aria-expanded="false" aria-autocomplete="list" id="ta-in" placeholder="Search mail"><div class="pana-typeahead__list" role="listbox" aria-label="Suggestions" hidden></div></div><div style="height:200px"></div>
+    </div>
+  </section>
+</main>
+<script src="../components/typeahead/typeahead.js"></script>
+<script>var P=[["Ana Thomas","ana@example.com"],["Leo Grey","leo@example.com"],["Mia Kato","mia@example.com"],["Quarterly numbers","Thread"]];PanaTypeahead.attach(document.getElementById("ta"),function(q){q=q.toLowerCase();return P.filter(function(p){return p.join(" ").toLowerCase().indexOf(q)>-1}).map(function(p){return{label:p[0],description:p[1]}})});</script>
+</body>
+</html>

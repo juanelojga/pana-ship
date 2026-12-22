@@ -1,0 +1,77 @@
+/*
+ * Tooltip: a short dark hint next to a control or an info icon.
+ * Built and positioned by tooltip.js; you only mark up the trigger:
+ *
+ *   <button class="pana-button" data-pana-tooltip="Sort by due date">Sort</button>
+ *
+ * Placement: data-placement="above" (default) | "below" | "start" | "end"
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-tooltip {
+  /* Reset the browser's popover box */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--pana-space-4));
+  padding: var(--pana-space-1) var(--pana-space-3);
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-text-primary);
+  color: var(--pana-color-background-surface);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-body);
+  text-align: start;
+  white-space: normal;
+  word-break: break-word;
+
+  /* Enter: fade in, grow from 95%, slide 8px from the trigger side */
+  --_from-x: 0;
+  --_from-y: 1;
+  animation: pana-tooltip-enter 230ms var(--pana-motion-ease) backwards;
+}
+
+/* Wrapped onto 2+ lines (tooltip.js sets data-multiline): a pill would bulge, so go card-like */
+.pana-tooltip[data-multiline] {
+  padding-block: var(--pana-space-2);
+  border-radius: var(--pana-radius-inner);
+}
+
+.pana-tooltip__text {
+  display: block;
+  max-width: 300px;
+}
+
+.pana-tooltip[data-placement="below"] { --_from-x: 0;  --_from-y: -1; }
+.pana-tooltip[data-placement="start"] { --_from-x: 1;  --_from-y: 0; }
+.pana-tooltip[data-placement="end"]   { --_from-x: -1; --_from-y: 0; }
+
+@keyframes pana-tooltip-enter {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--_from-x) * var(--pana-space-2)), calc(var(--_from-y) * var(--pana-space-2))) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-tooltip { animation: none; }
+}
+
+/* A non-focusable trigger (an info icon) gets a tab stop and this ring */
+[data-pana-tooltip-focus]:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--pana-radius-full);
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Toast</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/toast/toast.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="toast">
+    <h2>Toast</h2>
+    <div class="gallery-example">
+      <span>Trigger</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="pana-button pana-button--secondary" onclick="PanaToast.show({message:'Conversation archived',action:'Undo',onAction:function(){PanaToast.show({message:'Restored'})}})">Archive</button><button type="button" class="pana-button pana-button--secondary" onclick="PanaToast.show({message:'Saved to drafts'})">Plain</button></div>
+    </div>
+  </section>
+</main>
+<script src="../components/toast/toast.js"></script>
+</body>
+</html>

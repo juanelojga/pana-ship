@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Slider</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+  <link rel="stylesheet" href="../components/slider/slider.css">
+  <script src="../components/slider/slider.js"></script>
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="slider">
+    <h2>Slider</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <div class="pana-field" style="width:300px"><div class="pana-field__labels"><span class="pana-field__label" id="sl1">Volume</span></div><div class="pana-slider" aria-labelledby="sl1" data-value="50"></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Range slider</span>
+      <div class="pana-field" style="width:300px"><div class="pana-field__labels"><span class="pana-field__label" id="sl2">Price range</span></div><div class="pana-slider" aria-labelledby="sl2" data-value="20,80"></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Formatted value (valueDisplay=text)</span>
+      <div class="pana-field" style="width:300px"><div class="pana-field__labels"><span class="pana-field__label" id="sl3">Temperature</span></div><div class="pana-slider" aria-labelledby="sl3" data-value="72" data-min="60" data-max="90" data-display="text" data-format="{v}°F"></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>With marks</span>
+      <div class="pana-field" style="width:300px"><div class="pana-field__labels"><span class="pana-field__label" id="sl4">Volume</span></div><div class="pana-slider" aria-labelledby="sl4" data-value="50" data-marks="0:0,25:25,50:50,75:75,100:100"></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>With status</span>
+      <div style="width:300px;display:flex;flex-direction:column;gap:24px"><div class="pana-field" style=""><div class="pana-field__labels"><span class="pana-field__label" id="sl5">CPU Usage</span></div><div class="pana-slider" aria-labelledby="sl5" data-value="95"></div><div class="pana-field__status pana-field__status--detached pana-field__status--error">CPU usage is critically high</div></div><div class="pana-field" style=""><div class="pana-field__labels"><span class="pana-field__label" id="sl6">Memory</span></div><div class="pana-slider" aria-labelledby="sl6" data-value="50"></div><div class="pana-field__status pana-field__status--detached pana-field__status--warning">Memory usage is moderate</div></div><div class="pana-field" style=""><div class="pana-field__labels"><span class="pana-field__label" id="sl7">Disk</span></div><div class="pana-slider" aria-labelledby="sl7" data-value="75"></div><div class="pana-field__status pana-field__status--detached pana-field__status--success">Disk usage is healthy</div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Disabled</span>
+      <div class="pana-field" style="width:300px"><div class="pana-field__labels"><span class="pana-field__label" id="sl8">Volume</span></div><div class="pana-slider" aria-labelledby="sl8" data-value="40" aria-disabled="true"></div></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

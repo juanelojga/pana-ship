@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Switch</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/switch/switch.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="switch">
+    <h2>Switch</h2>
+    <div class="gallery-example">
+      <span>Basic</span>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <label class="pana-switch-field"><input type="checkbox" role="switch" class="pana-switch" checked><span class="pana-switch-field__labels"><span class="pana-switch-field__label">Notifications</span></span></label>
+        <label class="pana-switch-field"><input type="checkbox" role="switch" class="pana-switch"><span class="pana-switch-field__labels"><span class="pana-switch-field__label">Dark mode</span><span class="pana-switch-field__description">Follows the system when off.</span></span></label>
+        <label class="pana-switch-field"><input type="checkbox" role="switch" class="pana-switch" aria-disabled="true" onclick="return false"><span class="pana-switch-field__labels"><span class="pana-switch-field__label">Disabled</span></span></label>
+        <label class="pana-switch-field"><input type="checkbox" role="switch" class="pana-switch" checked aria-disabled="true" onclick="return false"><span class="pana-switch-field__labels"><span class="pana-switch-field__label">Disabled on</span></span></label>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>Sizes (sm, md)</span>
+      <div class="gallery-row" style="gap:16px;align-items:center">
+        <input type="checkbox" role="switch" class="pana-switch pana-switch--sm" aria-label="sm off">
+        <input type="checkbox" role="switch" class="pana-switch pana-switch--sm" checked aria-label="sm on">
+        <input type="checkbox" role="switch" class="pana-switch" aria-label="md off">
+        <input type="checkbox" role="switch" class="pana-switch" checked aria-label="md on">
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>Label start (settings row)</span>
+      <div style="max-width:360px">
+        <label class="pana-switch-field pana-switch-field--label-start"><input type="checkbox" role="switch" class="pana-switch" checked><span class="pana-switch-field__labels"><span class="pana-switch-field__label">Sync over cellular</span></span></label>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

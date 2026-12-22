@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana NumberInput</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+  <link rel="stylesheet" href="../components/numberinput/numberinput.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="numberinput">
+    <h2>NumberInput</h2>
+    <div class="gallery-example">
+      <span>Basic (ArrowUp/Down step, Shift x10, clamped 0 to 10)</span>
+      <div style="display:flex;flex-direction:column;gap:16px;max-width:240px">
+        <div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="n1">Quantity</label></div><div class="pana-field__control"><div class="pana-text-input pana-number-input"><input class="pana-text-input__input pana-number-input__input" id="n1" type="text" inputmode="decimal" role="spinbutton" aria-valuemin="0" aria-valuemax="10" aria-valuenow="3" value="3"></div></div></div>
+        <div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="n2">Price</label></div><div class="pana-field__control"><div class="pana-text-input pana-number-input"><input class="pana-text-input__input pana-number-input__input" id="n2" type="text" inputmode="decimal" role="spinbutton" aria-valuemin="0" aria-valuenow="12.50" value="12.50" data-step="0.25" aria-describedby="n2u"><span class="pana-number-input__unit" id="n2u">USD</span></div></div></div>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>Sizes (sm, md, lg)</span>
+      <div class="gallery-row" style="gap:12px;align-items:center">
+        <div class="pana-text-input pana-text-input--sm pana-number-input" style="width:120px"><input class="pana-text-input__input pana-number-input__input" type="text" inputmode="decimal" role="spinbutton" aria-label="sm" aria-valuenow="4" value="4"></div>
+        <div class="pana-text-input pana-number-input" style="width:120px"><input class="pana-text-input__input pana-number-input__input" type="text" inputmode="decimal" role="spinbutton" aria-label="md" aria-valuenow="4" value="4"></div>
+        <div class="pana-text-input pana-text-input--lg pana-number-input" style="width:120px"><input class="pana-text-input__input pana-number-input__input" type="text" inputmode="decimal" role="spinbutton" aria-label="lg" aria-valuenow="4" value="4"></div>
+      </div>
+    </div>
+    <div class="gallery-example">
+      <span>Error and disabled</span>
+      <div style="display:flex;flex-direction:column;gap:16px;max-width:240px">
+        <div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="n3">Seats</label></div><div class="pana-field__control"><div class="pana-text-input pana-text-input--error pana-number-input"><input class="pana-text-input__input pana-number-input__input" id="n3" type="text" inputmode="decimal" role="spinbutton" aria-invalid="true" aria-describedby="n3s" aria-valuenow="0" value="0"></div><div class="pana-field__status pana-field__status--error" id="n3s">At least one seat is required.</div></div></div>
+        <div class="pana-field pana-field--disabled"><div class="pana-field__labels"><label class="pana-field__label" for="n4">Retries</label></div><div class="pana-field__control"><div class="pana-text-input pana-text-input--disabled pana-number-input"><input class="pana-text-input__input pana-number-input__input" id="n4" type="text" role="spinbutton" aria-disabled="true" readonly aria-valuenow="3" value="3"><span class="pana-number-input__unit">times</span></div></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/numberinput/numberinput.js"></script>
+</body>
+</html>

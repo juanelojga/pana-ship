@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana TextArea</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/textarea/textarea.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="textarea">
+    <h2>TextArea</h2>
+    <div class="gallery-example">
+      <span>Default</span>
+      <div class="pana-field" style="width: 100%; max-width: 360px"><div class="pana-field__labels"><label class="pana-field__label" for="ta">Message</label><span class="pana-field__description" id="ta-d">Enter your message below.</span></div><div class="pana-text-area "><textarea class="pana-text-area__control" id="ta" rows="3" placeholder="Type your message here." data-pana-autosize></textarea></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Error</span>
+      <div class="pana-field" style="width: 100%; max-width: 360px"><div class="pana-field__labels"><label class="pana-field__label" for="tapana-text-area--error">Message</label><span class="pana-field__description" id="tapana-text-area--error-d">Enter your message below.</span></div><div class="pana-text-area pana-text-area--error"><textarea class="pana-text-area__control" id="tapana-text-area--error" rows="3" placeholder="Type your message here." data-pana-autosize></textarea></div><div class="pana-field__status pana-field__status--error">Message is required</div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Disabled</span>
+      <div class="pana-field" style="width: 100%; max-width: 360px"><div class="pana-field__labels"><label class="pana-field__label" for="tapana-text-area--disabled">Message</label><span class="pana-field__description" id="tapana-text-area--disabled-d">Enter your message below.</span></div><div class="pana-text-area pana-text-area--disabled"><textarea class="pana-text-area__control" id="tapana-text-area--disabled" rows="3" placeholder="Type your message here." data-pana-autosize disabled></textarea></div></div>
+    </div>
+  </section>
+</main>
+<script src="../components/textarea/textarea.js"></script>
+</body>
+</html>

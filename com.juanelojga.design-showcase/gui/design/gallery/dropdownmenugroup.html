@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Dropdown Menu Group</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/dropdown/dropdown.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="dropdownmenugroup">
+    <h2>Dropdown Menu Group</h2>
+    <div class="gallery-stack">
+      <div class="gallery-example">
+        <span>Static</span>
+        <div class="pana-menu" role="menu" aria-label="Static preview" style="width:220px">
+          <div class="pana-menu__group" role="group" aria-label="File">
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">New file</span></div>
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Open…</span></div>
+          </div>
+          <div class="pana-menu__divider" role="separator"></div>
+          <div class="pana-menu__group" role="group" aria-label="Share">
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Copy link</span></div>
+            <div class="pana-menu__item" role="menuitem" tabindex="-1"><span class="pana-menu__label">Invite people</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Live: two named groups, split by a divider</span>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" id="live">View options <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <p class="gallery-note" id="out"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/dropdown/dropdown.js"></script>
+<script>
+  PanaMenu.attach(document.getElementById('live'), [
+    {type: 'group', label: 'File', items: [{label: 'New file'}, {label: 'Open…'}]},
+    {type: 'divider'},
+    {type: 'group', label: 'Share', items: [{label: 'Copy link'}, {label: 'Invite people'}]}
+  ], function (value, item) {
+    document.getElementById('out').textContent = 'Selected: ' + value + ('checked' in item ? (item.checked ? ' (on)' : ' (off)') : '');
+  });
+</script>
+</body>
+</html>

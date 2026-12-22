@@ -1,0 +1,7 @@
+{
+  "id": "com.juanelojga.design-showcase",
+  "name": "Design Showcase",
+  "version": "0.1.0",
+  "icon": "hugeicons:grid-view",
+  "entrypoint": "gui/index.html"
+}

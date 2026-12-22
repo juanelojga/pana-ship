@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Group</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/switch/switch.css">
+  <link rel="stylesheet" href="../components/group/group.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="group">
+    <h2>Group</h2>
+
+    <div class="gallery-example">
+      <span>A settings page: groups of rows with a section title and helper text</span>
+      <div style="max-width: 420px; padding: 16px; background: var(--pana-color-background-body);">
+        <section class="pana-group" aria-labelledby="g-connection">
+          <h2 class="pana-group__label" id="g-connection">Connection</h2>
+          <div class="pana-group__card">
+            <a class="pana-group__row" href="#group">
+              <span>WhatsApp</span>
+              <span class="pana-group__value">Connected</span>
+              <svg class="pana-icon pana-icon--sm pana-group__chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-right-01"><path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+          </div>
+        </section>
+        <section class="pana-group" aria-labelledby="g-preferences">
+          <h2 class="pana-group__label" id="g-preferences">Preferences</h2>
+          <div class="pana-group__card">
+            <a class="pana-group__row" href="#group"><span>Language</span><span class="pana-group__value">English</span></a>
+            <button type="button" class="pana-group__row"><span>Time zone</span><span class="pana-group__value">Pacific</span></button>
+            <a class="pana-group__row" href="#group"><span>Notifications</span><span class="pana-group__value">On</span></a>
+          </div>
+        </section>
+        <section class="pana-group" aria-labelledby="g-rules">
+          <h2 class="pana-group__label" id="g-rules">Acting now</h2>
+          <div class="pana-group__card">
+            <label class="pana-group__row">
+              <span>Morning summary</span>
+              <input type="checkbox" role="switch" class="pana-switch" checked>
+            </label>
+            <label class="pana-group__row">
+              <span>Reply drafts</span>
+              <input type="checkbox" role="switch" class="pana-switch">
+            </label>
+            <div class="pana-group__row">
+              <span>Last run</span>
+              <span class="pana-group__value">Today, 8:00</span>
+            </div>
+          </div>
+          <p class="pana-group__helper">Nothing is sent without your OK.</p>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Drag</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/card/card.css">
+  <link rel="stylesheet" href="../components/drag/drag.css">
+  <style>
+    .demo-lists { display: flex; flex-wrap: wrap; gap: var(--pana-space-3); }
+    .demo-lists > div { flex: 1 1 0; min-width: 140px; }
+    .demo-list { display: flex; flex-direction: column; gap: var(--pana-space-2); min-height: 120px; }
+    .demo-item { --pana-card-padding: calc(var(--pana-space-3) + var(--pana-border-width)); }
+  </style>
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="drag">
+    <h2>Drag</h2>
+    <p class="gallery-note" style="margin:0 0 var(--pana-space-3)">5px threshold, lifted card follows the pointer, placeholder matches the card height, Escape cancels, edge auto-scroll.</p>
+    <div class="demo-lists">
+      <div>
+        <div class="pana-card pana-card--muted" style="--pana-card-padding:var(--pana-space-2)">
+          <div class="demo-list" data-demo-list="a">
+            <div class="pana-card pana-drag-item demo-item" data-demo-item="d1"><span class="gallery-copy">Drag me</span></div>
+            <div class="pana-card pana-drag-item demo-item" data-demo-item="d2"><span class="gallery-copy">Or me</span></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="pana-card pana-card--muted" style="--pana-card-padding:var(--pana-space-2)">
+          <div class="demo-list" data-demo-list="b">
+            <div class="pana-card pana-drag-item demo-item" data-demo-item="d3"><span class="gallery-copy">Drop here</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="gallery-note" id="out"></p>
+  </section>
+</main>
+<script src="../components/drag/drag.js"></script>
+<script>
+  var root = document.getElementById('drag');
+  var lists = Array.prototype.slice.call(root.querySelectorAll('[data-demo-list]'));
+  PanaDrag.attach({
+    root: root,
+    itemSelector: '[data-demo-item]',
+    getId: function (el) { return el.getAttribute('data-demo-item'); },
+    lists: function () { return lists.map(function (l) { return {id: l.getAttribute('data-demo-list'), el: l}; }); },
+    itemsIn: function (id) { return Array.prototype.slice.call(root.querySelectorAll('[data-demo-list="' + id + '"] [data-demo-item]')); },
+    ghostHost: function (id) { return root.querySelector('[data-demo-list="' + id + '"]'); },
+    onDrop: function (id, target) {
+      var item = root.querySelector('[data-demo-item="' + id + '"]');
+      var host = root.querySelector('[data-demo-list="' + target.list + '"]');
+      var rest = Array.prototype.filter.call(host.querySelectorAll('[data-demo-item]'), function (e) { return e !== item; });
+      host.insertBefore(item, rest[target.index] || null);
+      document.getElementById('out').textContent = 'Dropped ' + id + ' into ' + target.list + ' at ' + target.index;
+    }
+  });
+</script>
+</body>
+</html>

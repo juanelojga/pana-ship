@@ -1,0 +1,58 @@
+{
+  "name": "pana-ship",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./vite": {
+      "types": "./scripts/vite/pana-trick.d.mts",
+      "default": "./scripts/vite/pana-trick.mjs"
+    }
+  },
+  "scripts": {
+    "shots": "node scripts/capture-screenshots.mjs",
+    "docs": "node scripts/generate-docs.mjs",
+    "trick": "node scripts/build-trick.mjs",
+    "all": "npm run shots && npm run docs && npm run trick",
+    "new-trick": "node scripts/trick.mjs new",
+    "trick:dev": "node scripts/trick.mjs dev",
+    "trick:build": "node scripts/trick.mjs build",
+    "trick:test": "node scripts/trick.mjs test",
+    "trick:preview": "node scripts/trick.mjs preview",
+    "trick:verify": "node scripts/trick.mjs verify",
+    "trick:add": "node scripts/trick.mjs add",
+    "trick:remove": "node scripts/trick.mjs remove",
+    "trick:check": "node scripts/trick.mjs check",
+    "trick:bump": "node scripts/trick.mjs bump",
+    "trick:sync-py": "node scripts/py.mjs sync",
+    "lint": "eslint .",
+    "lint:py": "node scripts/py.mjs sync --check && uvx ruff check . && uvx ruff format --check . && node scripts/py.mjs typecheck",
+    "format": "prettier --write . && uvx ruff format . && uvx ruff check --fix .",
+    "format:check": "prettier --check .",
+    "check": "npm run format:check && npm run lint && npm run lint:py"
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.1",
+    "@eslint/js": "^10.0.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@testing-library/svelte": "^5.4.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "jsdom": "^29.1.1",
+    "marked": "^18.4.0",
+    "playwright": "^1.65.2",
+    "prettier": "^3.10.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,226 @@
+/* TextInput and shared Field labels/status.
+ * See README.md for markup, sizes, states, and accessible labeling. */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+/* Field */
+.pana-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-2);
+  min-width: 0;
+  isolation: isolate;
+  font-family: var(--pana-font-family);
+}
+.pana-field__labels {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pana-space-0-5);
+  text-align: start;
+}
+.pana-field__label {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-1);
+  justify-content: flex-start;
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-body);
+  cursor: pointer;
+}
+/* isLabelHidden: still names the control for screen readers */
+.pana-field__label--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pana-field--disabled .pana-field__label {
+  color: var(--pana-color-text-disabled);
+  cursor: default;
+}
+.pana-field__marker,
+.pana-field__description {
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  font-weight: var(--pana-font-weight-regular);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-field__info {
+  display: inline-flex;
+  color: var(--pana-color-text-secondary);
+  cursor: default;
+}
+
+/* Input + status message stack in a column: plain colored text under the field */
+.pana-field__control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pana-space-1);
+}
+/* Status as a direct child of .pana-field (TextArea, detached): same field->message gap */
+.pana-field > .pana-field__status {
+  margin-top: calc(var(--pana-space-1) - var(--pana-space-2));
+}
+/* No visible label or helper: reserve no gap above the field */
+.pana-field__labels:not(:has(> :not(.pana-field__label--hidden))) { display: contents; }
+
+.pana-field__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pana-space-1);
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-body);
+  overflow-wrap: anywhere;
+}
+/* --detached kept for compatibility; it now renders the same as the default */
+.pana-field__status > .pana-icon { height: 20px; flex-shrink: 0; }
+.pana-field__status--error   { color: var(--pana-color-on-danger-muted); }
+.pana-field__status--warning { color: var(--pana-color-on-warning-muted); }
+.pana-field__status--success { color: var(--pana-color-on-success-muted); }
+
+/* Input box */
+.pana-text-input {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  min-height: var(--pana-field-height);
+  padding: var(--pana-field-padding);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-field);
+  background-color: var(--pana-color-background-surface);
+  box-shadow: none;
+  cursor: text;
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-text-input--sm { min-height: var(--pana-control-height-sm); padding-block: 4px; }
+.pana-text-input--lg { min-height: var(--pana-control-height-lg); padding-block: 12px; }
+/* Search fields: same box as every text input (md 40, 10px field radius, same border); size modifiers still apply. */
+
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-text-input:hover:where(html:not([data-pana-input="touch"]) *):not(:focus-within, .pana-text-input--disabled) {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pana-color-border-strong) 30%, transparent);
+  }
+  .pana-text-input--error:hover:where(html:not([data-pana-input="touch"]) *):not(:focus-within, .pana-text-input--disabled) { box-shadow: var(--pana-shadow-inset-error); }
+  .pana-text-input--warning:hover:where(html:not([data-pana-input="touch"]) *):not(:focus-within, .pana-text-input--disabled) { box-shadow: var(--pana-shadow-inset-warning); }
+  .pana-text-input--success:hover:where(html:not([data-pana-input="touch"]) *):not(:focus-within, .pana-text-input--disabled) { box-shadow: var(--pana-shadow-inset-success); }
+}
+.pana-text-input:focus-within { border-color: var(--pana-color-focus-ring); }
+/* One soft halo, outside the border, keyboard/typing focus only */
+.pana-text-input:has(:focus-visible) { box-shadow: var(--pana-focus-ring-soft); }
+.pana-text-input--error,   .pana-text-input--error:focus-within   { border-color: var(--pana-color-on-danger-muted); }
+.pana-text-input--warning, .pana-text-input--warning:focus-within { border-color: var(--pana-color-on-warning-muted); }
+.pana-text-input--success, .pana-text-input--success:focus-within { border-color: var(--pana-color-on-success-muted); }
+
+.pana-text-input--disabled,
+.pana-text-input--disabled:focus-within {
+  border-color: var(--pana-color-border-strong);
+  box-shadow: none;
+  opacity: 0.5;
+  cursor: default;
+}
+/* A disabled input stays focusable (aria-disabled), so it still shows a ring */
+.pana-text-input--disabled:has(:focus-visible) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+
+.pana-text-input__input {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+}
+.pana-text-input__input::placeholder { color: var(--pana-color-text-secondary); }
+.pana-text-input--disabled .pana-text-input__input { cursor: default; }
+/* iOS zooms into focused fields under 16px */
+@media (pointer: coarse) {
+  @supports (-webkit-touch-callout: none) {
+    .pana-text-input__input { font-size: max(1rem, var(--pana-font-size-body)); }
+  }
+}
+
+.pana-text-input > .pana-icon { flex-shrink: 0; }
+
+/* Clear: a ghost IconButton trimmed to a 20px row */
+/* In-field exception to the one icon-button size: it sits inside the 32px input. */
+.pana-text-input .pana-button.pana-text-input__clear:is(.pana-icon-button, .pana-button--icon-only) {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  padding: 0;
+}
+.pana-text-input__clear[hidden] { display: none; }
+
+/* Busy: a small spinner, a 10px ring with a 2px stroke */
+.pana-text-input__spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.pana-text-input__spinner circle:first-child { stroke: var(--pana-color-track); }
+.pana-text-input__spinner circle:last-child {
+  stroke: var(--pana-color-accent);
+  stroke-dasharray: 11.78 19.63;
+  transform-origin: center;
+  animation: pana-text-input-spin var(--pana-motion-duration-spin) linear infinite;
+}
+@keyframes pana-text-input-spin {
+  from { transform: rotate(-90deg); }
+  to   { transform: rotate(270deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pana-text-input { transition: none; }
+}
+@media (forced-colors: active) {
+  .pana-text-input:focus-within { border-color: Highlight; }
+}
+
+/* Native search clear hidden: the component ships its own __clear button. */
+.pana-text-input__input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.pana-text-input__clear[hidden] { display: none; }
+
+/* Expandable search: a ghost icon button that becomes a search field in place.
+   <div class="pana-search-toggle" [data-open]><button class="pana-button pana-button--ghost pana-icon-button pana-search-toggle__button">…</button><div class="pana-text-input pana-search-toggle__field">…</div></div>
+   Closed: only the button shows. Open: the field fills the row. The app toggles data-open (open on click, close on Esc or blur when empty). */
+.pana-search-toggle { display: flex; align-items: center; min-width: 0; flex: none; }
+.pana-search-toggle > .pana-search-toggle__field { display: none; }
+.pana-search-toggle[data-open] { flex: 1 1 auto; }
+.pana-search-toggle[data-open] > .pana-search-toggle__button { display: none; }
+.pana-search-toggle[data-open] > .pana-search-toggle__field { display: flex; flex: 1 1 auto; min-width: 0; }
+/* Replacing search: in a toolbar, an open .pana-search-toggle--replace hides every sibling until it closes. */
+:has(> .pana-search-toggle--replace[data-open]) > :not(.pana-search-toggle) { display: none !important; }
+/* Trailing search group: <div class="pana-search-group">[other ghost buttons]<div class="pana-search-toggle pana-search-toggle--replace">…</div></div>
+   Sits at the row's end (leading items left, group right). Open replacing search fills the whole row,
+   hiding the group's siblings and the row's other children. */
+.pana-search-group { display: flex; align-items: center; gap: var(--pana-space-2); margin-inline-start: auto; min-width: 0; flex: none; }
+.pana-search-group:has(> .pana-search-toggle[data-open]) { flex: 1 1 auto; margin-inline-start: 0; }
+:has(> .pana-search-group > .pana-search-toggle--replace[data-open]) > :not(.pana-search-group) { display: none !important; }
+
+/* Labels are static, above the field: .pana-field > .pana-field__labels > .pana-field__label,
+ * then the control, then status. Use .pana-field__label--hidden where the value already says what the field is. */

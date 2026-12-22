@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana RadioList</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+  <link rel="stylesheet" href="../components/radiolist/radiolist.css">
+
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="radiolist">
+    <h2>RadioList</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg1l"><div class="pana-field__labels"><span class="pana-field__label" id="rg1l">Notification preference</span></div><div class="pana-radio-list"><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg1" value="email"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Email</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg1" value="sms"><span class="pana-radio-list__content"><span class="pana-radio-list__label">SMS</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg1" value="push"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Push notification</span></span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>With descriptions</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg2l" aria-describedby="rg2d"><div class="pana-field__labels"><span class="pana-field__label" id="rg2l">Notification preference</span><span class="pana-field__description" id="rg2d">Choose how you would like to be notified</span></div><div class="pana-radio-list"><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg2" value="email"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Email</span><span class="pana-radio-list__description">Receive notifications via email</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg2" value="sms"><span class="pana-radio-list__content"><span class="pana-radio-list__label">SMS</span><span class="pana-radio-list__description">Standard messaging rates apply</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg2" value="push"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Push notification</span><span class="pana-radio-list__description">Instant alerts on your device</span></span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Horizontal layout</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg3l"><div class="pana-field__labels"><span class="pana-field__label" id="rg3l">Size</span></div><div class="pana-radio-list pana-radio-list--horizontal"><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg3" value="sm"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Small</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg3" value="md" checked><span class="pana-radio-list__content"><span class="pana-radio-list__label">Medium</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg3" value="lg"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Large</span></span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Pricing tier (end content)</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg4l"><div class="pana-field__labels"><span class="pana-field__label" id="rg4l">Plan</span></div><div class="pana-radio-list"><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg4" value="free"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Free</span></span><span class="gallery-copy" style="color: var(--pana-color-text-secondary)">$0/mo</span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg4" value="pro"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Pro</span></span><span class="gallery-copy" style="color: var(--pana-color-text-secondary)">$9/mo</span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg4" value="enterprise"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Enterprise</span></span><span class="gallery-copy" style="color: var(--pana-color-text-secondary)">Custom</span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>With validation (pick one to clear the error)</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg5l" aria-describedby="rg5s" aria-required="true" aria-invalid="true"><div class="pana-field__labels"><span class="pana-field__label" id="rg5l">Notification preference <span class="pana-field__marker">Required</span></span></div><div class="pana-radio-list"><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg5" value="email" required><span class="pana-radio-list__content"><span class="pana-radio-list__label">Email</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg5" value="sms" required><span class="pana-radio-list__content"><span class="pana-radio-list__label">SMS</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio" name="rg5" value="push" required><span class="pana-radio-list__content"><span class="pana-radio-list__label">Push notification</span></span></label></div><div class="pana-field__status pana-field__status--detached pana-field__status--error" id="rg5s" data-status>Please select a notification method</div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Small size and disabled option</span>
+      <div class="pana-field" role="radiogroup" aria-labelledby="rg6l"><div class="pana-field__labels"><span class="pana-field__label" id="rg6l">Density</span></div><div class="pana-radio-list"><label class="pana-radio-list__item"><input type="radio" class="pana-radio pana-radio--sm" name="rg6" value="c"><span class="pana-radio-list__content"><span class="pana-radio-list__label">Compact</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio pana-radio--sm" name="rg6" value="b" checked><span class="pana-radio-list__content"><span class="pana-radio-list__label">Balanced</span></span></label><label class="pana-radio-list__item"><input type="radio" class="pana-radio pana-radio--sm" name="rg6" value="__dis" disabled><span class="pana-radio-list__content"><span class="pana-radio-list__label">Disabled option</span></span></label></div></div>
+    </div>
+  </section>
+</main>
+<script>document.addEventListener('change',function(e){var g=e.target.closest('[role=radiogroup]');if(!g)return;var s=g.querySelector('[data-status]');if(s){s.remove();g.removeAttribute('aria-invalid');}});</script>
+</body>
+</html>

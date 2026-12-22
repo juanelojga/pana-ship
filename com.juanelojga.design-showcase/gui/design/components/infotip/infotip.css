@@ -1,0 +1,48 @@
+/*
+ * InfoTip: a small "i" button, inheriting its color, that opens a Tooltip
+ * with help next to a label, value or metric.
+ *
+ *   <button type="button" class="pana-infotip" aria-label="About WIP limit"
+ *           data-pana-infotip="Max cards allowed in this column.">
+ *     <svg class="pana-icon" viewBox="0 0 16 16" aria-hidden="true">…info…</svg>
+ *   </button>
+ *   Sizes (icon): pana-infotip--xsm 12, sm 16 (default), --md 20, --lg 24
+ *   Needs tooltip.css + tooltip.js; infotip.js adds click-to-pin.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-infotip {
+  --_size: 16px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: content-box;
+  padding: var(--pana-space-0-5);
+  margin: 0;
+  border: 0;
+  border-radius: var(--pana-radius-full);
+  background-color: transparent;
+  color: var(--pana-color-text-secondary);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-infotip--xsm { --_size: 12px; }
+.pana-infotip--md { --_size: 20px; }
+.pana-infotip--lg { --_size: 24px; }
+.pana-infotip > svg { width: var(--_size); height: var(--_size); display: block; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-infotip:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"]) { color: var(--pana-color-text-primary); }
+}
+.pana-infotip[aria-expanded="true"] { color: var(--pana-color-text-primary); }
+.pana-infotip:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: 0;
+}
+.pana-infotip:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .pana-infotip { transition: none; } }

@@ -1,0 +1,30 @@
+/* Kanban template layout. Components come from components/*; this file owns only the board layout. */
+html, body { margin: 0; height: 100%; }
+body { background: var(--pana-color-background-body); color: var(--pana-color-text-primary); font-family: var(--pana-font-family); }
+.kb-viewport { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+.kb-header { flex-shrink: 0; padding: var(--pana-space-3) var(--pana-space-4); border-bottom: var(--pana-border-width) solid var(--pana-color-border-subtle); }
+.kb-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pana-space-2); }
+.kb-toolbar-lane { display: flex; align-items: center; gap: var(--pana-space-2); min-width: 0; }
+.kb-toolbar-lane--end { flex-wrap: wrap; justify-content: flex-end; }
+.kb-toolbar-icons { gap: var(--pana-space-1); }
+.kb-sprint { width: 160px; }
+.kb-toolbar-divider { align-self: stretch; }
+.kb-board { flex: 1; min-height: 0; display: flex; gap: var(--pana-space-4); padding: var(--pana-space-4); overflow-x: auto; overflow-y: hidden; }
+.kb-column { --pana-card-padding: 0px; flex: 0 0 300px; display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.kb-column-header { display: flex; align-items: center; justify-content: space-between; padding: var(--pana-space-3); }
+.kb-column-title { display: flex; align-items: center; gap: var(--pana-space-2); }
+.kb-info { display: inline-flex; }
+.kb-column-content { flex: 1; min-height: 0; overflow: auto; padding: var(--pana-space-2); }
+.kb-card-list { display: flex; flex-direction: column; gap: var(--pana-space-2); }
+.kb-card { --pana-card-padding: var(--pana-space-3); display: flex; flex-direction: column; gap: var(--pana-space-2); cursor: grab; touch-action: none; user-select: none; transition: box-shadow .12s ease; }
+.kb-card:hover { box-shadow: var(--pana-shadow-medium); }
+.kb-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.kb-card-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pana-space-2); }
+.kb-card-ref { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-caption); font-variant-numeric: tabular-nums; }
+.kb-card-body { display: flex; flex-direction: column; gap: var(--pana-space-1); }
+.kb-card-desc { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-caption); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.kb-column .pana-empty-state { padding-block: var(--pana-space-10, 40px); }
+
+@media (max-width: 520px) {
+  .kb-toolbar-lane { flex-wrap: wrap; }
+}

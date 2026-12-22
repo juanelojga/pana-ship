@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Dropdown Menu Checkbox Item</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/dropdown/dropdown.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="dropdownmenucheckboxitem">
+    <h2>Dropdown Menu Checkbox Item</h2>
+    <div class="gallery-stack">
+      <div class="gallery-example">
+        <span>Static</span>
+        <div class="pana-menu" role="menu" aria-label="Static preview" style="width:220px">
+          <div class="pana-menu__item" role="menuitemcheckbox" aria-checked="true" tabindex="-1"><span class="pana-menu__label">Due dates</span><span class="pana-menu__checkbox" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="tick-02"><path d="M5 14L8.5 17.5L19 6.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span></div>
+          <div class="pana-menu__item" role="menuitemcheckbox" aria-checked="false" tabindex="-1"><span class="pana-menu__label">Avatars</span><span class="pana-menu__checkbox" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="tick-02"><path d="M5 14L8.5 17.5L19 6.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></span></div>
+        </div>
+      </div>
+      <div class="gallery-example">
+        <span>Live: click or Space toggles and the menu stays open</span>
+        <div class="gallery-row">
+          <button type="button" class="pana-button pana-button--secondary" id="live">View options <svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-01"><path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button>
+        </div>
+        <p class="gallery-note" id="out"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="../components/dropdown/dropdown.js"></script>
+<script>
+  PanaMenu.attach(document.getElementById('live'), [
+    {type: 'checkbox', label: 'Due dates', checked: true},
+    {type: 'checkbox', label: 'Avatars'}
+  ], function (value, item) {
+    document.getElementById('out').textContent = 'Selected: ' + value + ('checked' in item ? (item.checked ? ' (on)' : ' (off)') : '');
+  });
+</script>
+</body>
+</html>

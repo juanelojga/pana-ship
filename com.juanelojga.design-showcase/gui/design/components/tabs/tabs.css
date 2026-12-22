@@ -1,0 +1,165 @@
+/*
+ * Tabs.
+ *
+ * Navigation (default): tabs are buttons or links, the current one has
+ * aria-current="true".
+ *   <nav class="pana-tabs pana-tabs--divider" aria-label="Sections">
+ *     <div class="pana-tabs__strip">
+ *       <button type="button" class="pana-tab" aria-current="true" data-value="home">
+ *         <span class="pana-tab__label" data-label="Home">Home</span></button>
+ *       …
+ *     </div>
+ *     <div class="pana-tabs__end">…actions…</div>   (optional)
+ *   </nav>
+ * Tab panels: role="tablist" on the strip; tabs get role="tab", aria-selected
+ * and aria-controls; tabs.js runs roving focus (arrows, Home, End).
+ *
+ * Look: a warm background-muted track (radius-track, 4px pad); the selected tab is a white
+ * background-card pill with shadow-xs + hairline ring. Counts are small neutral mono chips. Same look as SegmentedControl, but Tabs semantics.
+ * Sizes: --sm / md (default) / --lg = control height 32 / 40 / 48 outer. Layout: hug (default), --fill.
+ * The label reserves its semibold width, so selecting a tab never shifts the row.
+ * Icon: a leading svg.pana-tab__icon (14/16/18px). End content: badge, status dot.
+ * Selection: one .pana-tabs__thumb (added by tabs.js) slides to the selected tab; reduced motion snaps.
+ * TabMenu: a pana-tab with aria-haspopup="menu" and a chevron; wire with dropdown.js.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--pana-space-0-5);
+  max-width: 100%;
+  min-width: 0;
+  font-family: var(--pana-font-family);
+}
+.pana-tabs--fill { width: 100%; }
+/* --divider is kept for compatibility; the track replaces the underline. */
+.pana-tabs__strip {
+  --_pad: var(--pana-space-1);
+  --_radius: var(--pana-radius-16);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  align-self: flex-start;
+  gap: var(--pana-space-0-5);
+  min-width: 0;
+  padding: var(--_pad);
+  border-radius: var(--_radius);
+  background-color: var(--pana-color-background-muted);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.pana-tabs__strip::-webkit-scrollbar { display: none; }
+.pana-tabs--fill .pana-tabs__strip { width: 100%; }
+.pana-tabs__end { display: flex; align-items: center; gap: var(--pana-space-1); margin-inline-start: auto; }
+
+.pana-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: var(--pana-space-1);
+  box-sizing: border-box;
+  min-height: calc(var(--pana-control-height-md) - 2 * var(--_pad));
+  margin: 0;
+  padding: 0 var(--pana-space-3);
+  border: 0 none;
+  border-radius: max(0px, calc(var(--_radius) - var(--_pad)));
+  background-color: transparent;
+  color: var(--pana-color-text-secondary);
+  font-family: inherit;
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              background-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-tabs--sm .pana-tab { min-height: calc(var(--pana-control-height-sm) - 2 * var(--_pad)); padding: 0 var(--pana-space-2); }
+.pana-tabs--lg .pana-tab { min-height: calc(var(--pana-control-height-lg) - 2 * var(--_pad)); padding: 0 var(--pana-space-4); font-size: var(--pana-font-size-large); line-height: var(--pana-font-line-height-large); }
+.pana-tabs--fill .pana-tabs__strip { flex: 1 1 auto; }
+.pana-tabs--fill .pana-tab { flex: 1; }
+
+/* Hover/pressed wash */
+.pana-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-tab:hover:where(html:not([data-pana-input="touch"]) *):not(:disabled, [aria-disabled="true"])::before { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+.pana-tab:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:disabled, [aria-disabled="true"])::before { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+
+/* Selected: white card pill on the warm muted track, hairline ring, no underline. */
+.pana-tab:is([aria-current="true"], [aria-selected="true"], [data-selected]) {
+  background-color: var(--pana-color-background-card);
+  box-shadow: var(--pana-shadow-xs), 0 0 0 var(--pana-border-width) var(--pana-color-border-subtle);
+  color: var(--pana-color-text-primary);
+  font-weight: var(--pana-font-weight-semibold);
+}
+.pana-tab:is([aria-current="true"], [aria-selected="true"], [data-selected])::before { background-image: none !important; }
+
+/* Label reserves the semibold width */
+.pana-tab__label { display: inline-grid; }
+.pana-tab__label::after {
+  content: attr(data-label);
+  grid-area: 1 / 1;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  font-weight: var(--pana-font-weight-semibold);
+  pointer-events: none;
+}
+.pana-tab__icon { flex-shrink: 0; width: var(--pana-space-4); height: var(--pana-space-4); }
+.pana-tabs--sm .pana-tab__icon { width: calc(var(--pana-space-3) + var(--pana-space-0-5)); height: calc(var(--pana-space-3) + var(--pana-space-0-5)); }
+.pana-tabs--lg .pana-tab__icon { width: calc(var(--pana-space-4) + var(--pana-space-0-5)); height: calc(var(--pana-space-4) + var(--pana-space-0-5)); }
+.pana-tab__end { display: inline-flex; align-items: center; flex-shrink: 0; }
+.pana-tab__end .pana-badge { font-family: var(--pana-font-family-code); font-size: var(--pana-font-size-caption); font-weight: var(--pana-font-weight-medium); font-variant-numeric: tabular-nums; border-radius: var(--pana-radius-inner); }
+.pana-tab__end .pana-badge--neutral { --_bg: var(--pana-color-neutral); --_fg: var(--pana-color-text-secondary); }
+.pana-tab__end .pana-badge--error { --_bg: var(--pana-color-danger); --_fg: var(--pana-color-on-danger); }
+
+.pana-tab:is(:disabled, [aria-disabled="true"]) { color: var(--pana-color-text-disabled); cursor: default; }
+.pana-tab:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  /* inset so the scrolling track never clips it */
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+}
+
+/* Sliding thumb: tabs.js adds .has-pana-thumb and moves one white pill;
+   the selected tab then goes transparent so only the thumb paints. */
+.pana-tabs__thumb {
+  position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none;
+  border-radius: max(0px, calc(var(--_radius) - var(--_pad)));
+  background-color: var(--pana-color-background-card);
+  box-shadow: var(--pana-shadow-xs), 0 0 0 var(--pana-border-width) var(--pana-color-border-subtle);
+  visibility: hidden;
+}
+.pana-tab { z-index: 1; }
+.pana-tabs.has-pana-thumb .pana-tabs__thumb { visibility: visible; }
+.pana-tabs.has-pana-thumb .pana-tab:is([aria-current="true"], [aria-selected="true"], [data-selected]) { background-color: transparent; box-shadow: none; transition: color var(--pana-motion-duration-fast) var(--pana-motion-ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-tab, .pana-tab::before { transition: none; }
+}
+@media (forced-colors: active) {
+  .pana-tabs__strip { border: var(--pana-border-width) solid CanvasText; }
+  .pana-tabs__thumb { display: none; }
+  .pana-tabs.has-pana-thumb .pana-tab:is([aria-current="true"], [aria-selected="true"]),
+  .pana-tab:is([aria-current="true"], [aria-selected="true"]) { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
+}

@@ -1,0 +1,23 @@
+/*
+ * ToggleButtonGroup: connected ToggleButtons, single or multiple select.
+ *
+ *   <div class="pana-button-group pana-toggle-button-group" role="group"
+ *        aria-label="Align" data-type="single">
+ *     <button class="pana-button pana-toggle-button" aria-pressed="true" value="left">...</button>
+ *   </div>
+ *
+ * data-type="single" (default): one on at a time, clicking it again clears it.
+ * data-type="multiple": each button toggles on its own.
+ * Layout, dividers, --vertical and aria-disabled come from ButtonGroup.
+ */
+@import "../buttongroup/buttongroup.css";
+@import "../togglebutton/togglebutton.css";
+
+/* Ghost members sit on one shared neutral track so the group reads as a unit */
+.pana-toggle-button-group {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--pana-color-border);
+}
+.pana-toggle-button-group > .pana-toggle-button + .pana-toggle-button {
+  border-inline-start-color: var(--pana-color-border);
+}

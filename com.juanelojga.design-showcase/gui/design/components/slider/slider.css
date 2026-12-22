@@ -1,0 +1,145 @@
+/*
+ * Slider. slider.js builds the parts; you write the host,
+ * usually inside a pana-field (textinput.css) for the label and status:
+ *
+ *   <div class="pana-field">
+ *     <div class="pana-field__labels"><span class="pana-field__label" id="vol">Volume</span></div>
+ *     <div class="pana-slider" data-value="50" aria-labelledby="vol"></div>
+ *   </div>
+ *
+ * data-min / data-max / data-step (0 / 100 / 1); data-value="20,80" for a range;
+ * data-min-steps (range gap, default 0); data-display="tooltip" (default) | "text" | "none";
+ * data-format="{v}°F"; data-marks="0:0,25:25,50:50" (value:label); disabled: aria-disabled="true".
+ * Fires "pana-change" (live) and "pana-change-end" with {detail: {value}}.
+ *
+ * Geometry: 4px track (color-track), 20px accent thumb (hover 15% tint,
+ * pressed overlay), fill and thumbs travel inside the thumb-inset box.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  width: 100%;
+  font-family: var(--pana-font-family);
+}
+.pana-slider__track-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  height: 20px;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.pana-slider--marked .pana-slider__track-box { margin-bottom: 20px; }
+.pana-slider[aria-disabled="true"] .pana-slider__track-box { opacity: 0.5; cursor: default; }
+.pana-slider__track,
+.pana-slider__fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  border-radius: var(--pana-radius-full);
+  transform: translateY(-50%);
+}
+.pana-slider__track { inset-inline: 0; background-color: var(--pana-color-track); }
+.pana-slider__fill {
+  /* fill runs from the start thumb's centre to the end thumb's centre */
+  inset-inline-start: calc(10px + var(--_s, 0) * (100% - 20px) - 10px * var(--_single, 0));
+  width: calc((var(--_e) - var(--_s, 0)) * (100% - 20px) + 10px * var(--_single, 0));
+  background-color: var(--pana-color-accent);
+  pointer-events: none;
+}
+.pana-slider__thumb {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  inset-inline-start: calc(var(--_p) * (100% - 20px));
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-accent);
+  outline: none;
+  cursor: grab;
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-slider__thumb::before { content: ""; position: absolute; inset: -2px; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-slider:not([aria-disabled="true"]) .pana-slider__thumb:hover:where(html:not([data-pana-input="touch"]) *) {
+    background-color: color-mix(in srgb, var(--pana-color-accent), light-dark(black, white) 15%);
+  }
+}
+.pana-slider__thumb[data-pressed] {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+  cursor: grabbing;
+}
+.pana-slider__thumb:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-slider[aria-disabled="true"] .pana-slider__thumb { background-color: var(--pana-color-background-muted); cursor: default; }
+
+.pana-slider__value {
+  flex-shrink: 0;
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  white-space: nowrap;
+}
+
+/* Value tooltip (hover and keyboard focus on a thumb) */
+.pana-slider__tip {
+  position: absolute;
+  bottom: calc(100% + var(--pana-space-2));
+  left: 50%;
+  padding: var(--pana-space-1) var(--pana-space-2);
+  border-radius: var(--pana-radius-container);
+  background-color: var(--pana-color-text-primary);
+  color: var(--pana-color-background-surface);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-slider__thumb:focus-visible > .pana-slider__tip,
+.pana-slider__thumb[data-pressed] > .pana-slider__tip { opacity: 1; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-slider__thumb:hover:where(html:not([data-pana-input="touch"]) *) > .pana-slider__tip { opacity: 1; }
+}
+
+/* Marks: 2x8 ticks, accent once filled; labels 12px secondary, 14px below centre */
+.pana-slider__marks { position: absolute; inset-inline: 10px; top: 50%; pointer-events: none; }
+.pana-slider__mark {
+  position: absolute;
+  width: 2px;
+  height: 8px;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-track);
+  transform: translate(-50%, -50%);
+}
+.pana-slider__mark[data-filled] { background-color: var(--pana-color-accent); }
+.pana-slider__mark-label {
+  position: absolute;
+  top: 14px;
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-caption);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+[dir="rtl"] :is(.pana-slider__mark, .pana-slider__mark-label) { transform: translate(50%, -50%); }
+
+@media (prefers-reduced-motion: reduce) { .pana-slider__thumb, .pana-slider__tip { transition-duration: 0s; } }
+@media (forced-colors: active) {
+  .pana-slider__thumb { background-color: CanvasText; }
+  .pana-slider__fill { background-color: Highlight; }
+}

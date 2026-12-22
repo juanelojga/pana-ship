@@ -1,0 +1,58 @@
+/*
+ * Tokenizer: a field that turns entries into removable tokens.
+ * Uses Token (token.css) for the chips and the Field label from textinput.css.
+ *
+ *   <div class="pana-field">
+ *     <label class="pana-field__label" for="to">To</label>
+ *     <div class="pana-tokenizer" data-pana-tokenizer role="group" aria-label="Recipients">
+ *       <span class="pana-token"><span class="pana-token__label">ana@x.io</span>
+ *         <button class="pana-token__remove" aria-label="Remove ana@x.io">×</button></span>
+ *       <input class="pana-tokenizer__input" id="to">
+ *     </div>
+ *   </div>
+ *
+ * tokenizer.js: Enter / comma / Tab adds, Backspace on empty removes the last,
+ * × removes; fires "pana-tokens" with detail.values.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+@import "../token/token.css";
+@import "../textinput/textinput.css";
+
+.pana-tokenizer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pana-space-1);
+  box-sizing: border-box;
+  min-height: var(--pana-field-height);
+  padding: 3px var(--pana-space-1);
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-field);
+  background-color: var(--pana-color-background-surface);
+  cursor: text;
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-tokenizer:focus-within { border-color: var(--pana-color-accent); box-shadow: inset 0 0 0 2px var(--pana-color-accent-muted); }
+.pana-tokenizer .pana-token { height: var(--pana-token-height-lg); }
+.pana-tokenizer__input {
+  flex: 1;
+  min-width: 80px;
+  height: var(--pana-token-height-lg);
+  margin: 0;
+  padding: 0 var(--pana-space-1);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+}
+.pana-tokenizer__input::placeholder { color: var(--pana-color-text-secondary); }
+.pana-tokenizer--error { border-color: var(--pana-color-danger); }
+@media (forced-colors: active) { .pana-tokenizer:focus-within { border-color: Highlight; } }

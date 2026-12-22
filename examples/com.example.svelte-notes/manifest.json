@@ -1,0 +1,16 @@
+{
+  "id": "com.example.svelte-notes",
+  "name": "Svelte Notes",
+  "version": "0.1.1",
+  "icon": "hugeicons:file-01",
+  "entrypoint": "gui/index.html",
+  "app_support_dir": "com.example.svelte-notes",
+  "events": {
+    "note_added": { "schema": { "text": "string" }, "handler": "scripts/run.sh" },
+    "note_removed": { "schema": { "id": "integer" }, "handler": "scripts/run.sh" }
+  },
+  "queries": {
+    "list_notes": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+  }
+}

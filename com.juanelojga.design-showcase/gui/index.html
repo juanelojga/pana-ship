@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Design Showcase</title>
+    <script>
+      // Theme boot (docs/design.md): the iframe does not inherit the app theme.
+      // Example frames follow along through window.onPanaTheme (app.js).
+      function applyTheme(theme) {
+        theme = theme === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        if (window.onPanaTheme) window.onPanaTheme(theme);
+      }
+      (function bootTheme() {
+        let theme = new URLSearchParams(location.search).get('theme');
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        applyTheme(theme);
+        window.addEventListener('message', (event) => {
+          if (event.source === parent && event.data && event.data.type === 'pana:theme') {
+            applyTheme(event.data.theme);
+          }
+        });
+        if (parent !== window) parent.postMessage({ type: 'pana:theme-request' }, '*');
+      })();
+    </script>
+    <!-- The full design system is vendored in design/ by scripts/build-trick.mjs. -->
+    <link rel="stylesheet" href="design/components/icon/icon.css" />
+    <link rel="stylesheet" href="design/components/button/button.css" />
+    <link rel="stylesheet" href="design/components/iconbutton/iconbutton.css" />
+    <link rel="stylesheet" href="design/components/badge/badge.css" />
+    <link rel="stylesheet" href="design/components/tabs/tabs.css" />
+    <link rel="stylesheet" href="design/components/textinput/textinput.css" />
+    <link rel="stylesheet" href="design/components/list/list.css" />
+    <link rel="stylesheet" href="design/components/group/group.css" />
+    <link rel="stylesheet" href="design/components/segmentedcontrol/segmentedcontrol.css" />
+    <link rel="stylesheet" href="design/components/skeleton/skeleton.css" />
+    <link rel="stylesheet" href="design/components/emptystate/emptystate.css" />
+    <link rel="stylesheet" href="design/components/banner/banner.css" />
+    <link rel="stylesheet" href="design/components/markdown/markdown.css" />
+    <link rel="stylesheet" href="design/components/toast/toast.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="design/js/pana-base.js"></script>
+    <script src="design/js/pana-icons.js"></script>
+    <script src="design/components/segmentedcontrol/segmentedcontrol.js"></script>
+    <script src="design/components/toast/toast.js"></script>
+  </head>
+  <body>
+    <main id="view" tabindex="-1"></main>
+    <script type="module">
+      import { start } from './app.js';
+      start();
+    </script>
+  </body>
+</html>

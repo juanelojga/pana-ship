@@ -1,0 +1,140 @@
+/*
+ * Avatar
+ *
+ *   <span class="pana-avatar" role="img" aria-label="Riley Park">
+ *     <span class="pana-avatar__initials">RP</span>
+ *   </span>
+ *
+ * Content: __initials, an <img class="pana-avatar__image">, or an
+ *          <svg class="pana-avatar__icon"> (default person icon).
+ * Sizes:   --xsm 20, --sm 24, md 36 (default), --lg 48, --xl 128,
+ *          or any px size with style="--pana-avatar-size: 64px".
+ * Shapes:  circle (default), --rounded, --square
+ * Status:  a __status dot inside: --success, --neutral (ring), --error (minus),
+ *          e.g. <span class="pana-avatar__status pana-avatar__status--success"></span>
+ * Interactive: put the classes on an <a> or <button>.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-avatar {
+  --_size: var(--pana-avatar-size, 36px);
+  --_radius: var(--pana-radius-full);
+
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--_size);
+  height: var(--_size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--_radius);
+  background-color: var(--pana-color-neutral);
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: calc(var(--_size) * 0.4);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: 1;
+  text-decoration: none;
+  text-transform: uppercase;
+  user-select: none;
+  vertical-align: middle;
+}
+:is(a, button).pana-avatar { cursor: pointer; }
+
+.pana-avatar:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+
+/* Sizes */
+.pana-avatar--xsm { --pana-avatar-size: 20px; }
+.pana-avatar--sm  { --pana-avatar-size: 24px; }
+.pana-avatar--lg  { --pana-avatar-size: 48px; }
+.pana-avatar--xl  { --pana-avatar-size: 128px; }
+
+/* Shapes */
+.pana-avatar--rounded { --_radius: var(--pana-radius-element); }
+.pana-avatar--square  { --_radius: 0; }
+
+/* Content */
+.pana-avatar__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.pana-avatar__icon {
+  width: 60%;
+  height: 60%;
+  fill: currentColor;
+}
+
+/*
+ * Status dot, tiered by avatar size: <=36px dot 10 / border 1 / glyph 1,
+ * <=72px 20 / 2 / 1.5, larger 32 / 4 / 2. The steps are computed in CSS so any
+ * custom --pana-avatar-size lands on the right tier.
+ */
+.pana-avatar__status {
+  --_s1: clamp(0px, (var(--_size) - 36px) * 1000, 1px); /* 0 or 1px: past 36 */
+  --_s2: clamp(0px, (var(--_size) - 72px) * 1000, 1px); /* 0 or 1px: past 72 */
+  --_dot: calc(10px + var(--_s1) * 10 + var(--_s2) * 12);
+  --_ring: calc(1px + var(--_s1) + var(--_s2) * 2);
+  --_stroke: calc(1px + var(--_s1) * 0.5 + var(--_s2) * 0.5);
+
+  position: absolute;
+  right: calc(var(--_size) * 0.1464);
+  bottom: calc(var(--_size) * 0.1464);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--_dot);
+  height: var(--_dot);
+  border: var(--_ring) solid var(--pana-color-background-surface);
+  border-radius: var(--pana-radius-full);
+  background-color: var(--pana-color-success);
+  color: var(--pana-color-on-success);
+  transform: translate(50%, 50%);
+}
+.pana-avatar--rounded .pana-avatar__status,
+.pana-avatar--square .pana-avatar__status {
+  right: 0;
+  bottom: 0;
+  transform: translate(25%, 25%);
+}
+
+.pana-avatar__status--neutral {
+  background-color: var(--pana-color-background-surface);
+  color: var(--pana-color-text-secondary);
+}
+.pana-avatar__status--error {
+  background-color: var(--pana-color-danger);
+  color: var(--pana-color-on-danger);
+}
+
+/* Shape glyphs so status does not rely on colour: ring and minus bar */
+.pana-avatar__status--neutral::before,
+.pana-avatar__status--error::before {
+  content: "";
+  box-sizing: border-box;
+}
+.pana-avatar__status--neutral::before {
+  width: 100%;
+  height: 100%;
+  border: var(--_stroke) solid currentColor;
+  border-radius: 50%;
+}
+.pana-avatar__status--error::before {
+  width: 75%;
+  height: var(--_stroke);
+  border-radius: var(--_stroke);
+  background-color: currentColor;
+}

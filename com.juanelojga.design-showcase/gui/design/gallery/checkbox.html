@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Checkbox</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+  <link rel="stylesheet" href="../components/checkbox/checkbox.css">
+
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="checkbox">
+    <h2>Checkbox</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <div style="display:flex;flex-direction:column;gap:8px"><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Checked</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Unchecked</span></span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Basic</span>
+      <div style="display:flex;flex-direction:column;gap:16px"><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked aria-describedby="cd3"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Checked</span><span class="pana-checkbox-input__description" id="cd3">This checkbox is currently on.</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" aria-describedby="cd4"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Unchecked</span><span class="pana-checkbox-input__description" id="cd4">This checkbox is currently off.</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" aria-disabled="true" aria-describedby="cd5"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Disabled</span><span class="pana-checkbox-input__description" id="cd5">This checkbox cannot be changed.</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" data-indeterminate aria-describedby="cd6"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Indeterminate</span><span class="pana-checkbox-input__description" id="cd6">This checkbox represents a partial selection.</span></span></label></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Indeterminate state (select all)</span>
+      <div id="notif"><div style="display:flex;flex-direction:column;gap:12px"><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" data-indeterminate aria-describedby="cd7"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Select all notifications</span><span class="pana-checkbox-input__description" id="cd7">2 of 4 enabled</span></span></label></div><hr><div style="display:flex;flex-direction:column;gap:12px"><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Email notifications</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Push notifications</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">SMS alerts</span></span></label></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Slack messages</span></span></label></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Status variations</span>
+      <div style="display:flex;flex-direction:column;gap:16px"><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" aria-describedby="cd12 cs12" aria-invalid="true"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Error</span><span class="pana-checkbox-input__description" id="cd12">Required field that has not been accepted.</span></span></label><div class="pana-field__status pana-field__status--detached pana-field__status--error" id="cs12">You must accept the terms to continue</div></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked aria-describedby="cd13 cs13"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Warning</span><span class="pana-checkbox-input__description" id="cd13">Enabled setting with a side effect to be aware of.</span></span></label><div class="pana-field__status pana-field__status--detached pana-field__status--warning" id="cs13">This data may be shared with partners</div></div><div class="pana-checkbox-input"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox" checked aria-describedby="cd14 cs14"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Success</span><span class="pana-checkbox-input__description" id="cd14">Confirmed setting that has been verified.</span></span></label><div class="pana-field__status pana-field__status--detached pana-field__status--success" id="cs14">Your email has been verified</div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Sizes (sm 20px, md 24px) and states</span>
+      <div class="gallery-row" style="gap:16px;align-items:center"><input type="checkbox" class="pana-checkbox" aria-label="demo"><input type="checkbox" class="pana-checkbox" checked aria-label="demo"><input type="checkbox" class="pana-checkbox" data-indeterminate aria-label="demo"><input type="checkbox" class="pana-checkbox" aria-disabled="true" aria-label="demo"><input type="checkbox" class="pana-checkbox" aria-disabled="true" checked aria-label="demo"><input type="checkbox" class="pana-checkbox pana-checkbox--sm" aria-label="demo"><input type="checkbox" class="pana-checkbox pana-checkbox--sm" checked aria-label="demo"><input type="checkbox" class="pana-checkbox pana-checkbox--sm" data-indeterminate aria-label="demo"><input type="checkbox" class="pana-checkbox pana-checkbox--sm" aria-disabled="true" aria-label="demo"><input type="checkbox" class="pana-checkbox pana-checkbox--sm" aria-disabled="true" checked aria-label="demo"></div>
+    </div>
+    <div class="gallery-example">
+      <span>Hidden label</span>
+      <div class="pana-checkbox-input pana-checkbox-input--label-hidden"><label class="pana-checkbox-input__row"><input type="checkbox" class="pana-checkbox pana-checkbox--sm"><span class="pana-checkbox-input__labels"><span class="pana-checkbox-input__label">Select row</span></span></label></div>
+    </div>
+  </section>
+</main>
+<script>
+document.querySelectorAll('[data-indeterminate]').forEach(function (b) { b.indeterminate = true; });
+document.addEventListener('click', function (e) { var b = e.target.closest('.pana-checkbox[aria-disabled="true"]'); if (b) e.preventDefault(); });
+(function () {
+  var root = document.getElementById('notif'), boxes = root.querySelectorAll('.pana-checkbox');
+  var all = boxes[0], items = Array.prototype.slice.call(boxes, 1), d = root.querySelector('.pana-checkbox-input__description');
+  function sync() { var n = items.filter(function (b) { return b.checked; }).length; all.checked = n === items.length; all.indeterminate = n > 0 && n < items.length; d.textContent = n + ' of ' + items.length + ' enabled'; }
+  all.addEventListener('change', function () { items.forEach(function (b) { b.checked = all.checked; }); sync(); });
+  items.forEach(function (b) { b.addEventListener('change', sync); });
+})();
+</script>
+</body>
+</html>

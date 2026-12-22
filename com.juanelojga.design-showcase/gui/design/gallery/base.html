@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana Base</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/tooltip/tooltip.css">
+  <link rel="stylesheet" href="../components/card/card.css">
+  <link rel="stylesheet" href="../components/list/list.css">
+  <script src="../components/tooltip/tooltip.js"></script>
+  <link rel="stylesheet" href="../components/badge/badge.css">
+  <link rel="stylesheet" href="../components/button/button.css">
+  <link rel="stylesheet" href="../components/iconbutton/iconbutton.css">
+  <link rel="stylesheet" href="../components/statusdot/statusdot.css">
+  <link rel="stylesheet" href="../components/textinput/textinput.css">
+</head>
+<body>
+<main class="gallery">
+  <p class="gallery-note">Native elements and utility classes with base styles from <code>css/base.css</code>, loaded after <code>css/tokens.css</code>, <code>css/fonts.css</code> and <code>css/reset.css</code>: no component, no extra stylesheet.</p>
+  <section class="gallery-section" id="link">
+    <h2>Link: &lt;a&gt;</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <a href="#">Documentation</a>
+    </div>
+    <div class="gallery-example">
+      <span>Inline link</span>
+      <span class="gallery-copy">Read the <a href="#">documentation</a> before you start.</span>
+    </div>
+    <div class="gallery-example">
+      <span>External links</span>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><a class="pana-link pana-link--standalone" href="https://github.com" target="_blank" rel="noopener noreferrer">GitHub<svg class="pana-icon pana-icon--xsm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="link-square-02"><path d="M11.0991 3.00012C7.45013 3.00669 5.53932 3.09629 4.31817 4.31764C3.00034 5.63568 3.00034 7.75704 3.00034 11.9997C3.00034 16.2424 3.00034 18.3638 4.31817 19.6818C5.63599 20.9999 7.75701 20.9999 11.9991 20.9999C16.241 20.9999 18.3621 20.9999 19.6799 19.6818C20.901 18.4605 20.9906 16.5493 20.9972 12.8998" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.556 3.49612L11.0487 13.0586M20.556 3.49612C20.062 3.00151 16.7343 3.04761 16.0308 3.05762M20.556 3.49612C21.05 3.99074 21.0039 7.32273 20.9939 8.02714" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><span class="pana-visually-hidden">(opens in new tab)</span></a><a class="pana-link pana-link--standalone" href="https://developer.mozilla.org" target="_blank" rel="noopener noreferrer">MDN Web Docs<svg class="pana-icon pana-icon--xsm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="link-square-02"><path d="M11.0991 3.00012C7.45013 3.00669 5.53932 3.09629 4.31817 4.31764C3.00034 5.63568 3.00034 7.75704 3.00034 11.9997C3.00034 16.2424 3.00034 18.3638 4.31817 19.6818C5.63599 20.9999 7.75701 20.9999 11.9991 20.9999C16.241 20.9999 18.3621 20.9999 19.6799 19.6818C20.901 18.4605 20.9906 16.5493 20.9972 12.8998" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.556 3.49612L11.0487 13.0586M20.556 3.49612C20.062 3.00151 16.7343 3.04761 16.0308 3.05762M20.556 3.49612C21.05 3.99074 21.0039 7.32273 20.9939 8.02714" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><span class="pana-visually-hidden">(opens in new tab)</span></a><a class="pana-link pana-link--standalone pana-link--underline" href="https://react.dev" target="_blank" rel="noopener noreferrer">React Documentation<svg class="pana-icon pana-icon--xsm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="link-square-02"><path d="M11.0991 3.00012C7.45013 3.00669 5.53932 3.09629 4.31817 4.31764C3.00034 5.63568 3.00034 7.75704 3.00034 11.9997C3.00034 16.2424 3.00034 18.3638 4.31817 19.6818C5.63599 20.9999 7.75701 20.9999 11.9991 20.9999C16.241 20.9999 18.3621 20.9999 19.6799 19.6818C20.901 18.4605 20.9906 16.5493 20.9972 12.8998" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20.556 3.49612L11.0487 13.0586M20.556 3.49612C20.062 3.00151 16.7343 3.04761 16.0308 3.05762M20.556 3.49612C21.05 3.99074 21.0039 7.32273 20.9939 8.02714" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><span class="pana-visually-hidden">(opens in new tab)</span></a></div>
+    </div>
+    <div class="gallery-example">
+      <span>Links with tooltips</span>
+      <div style="display:flex;gap:16px;align-items:center"><a class="pana-link pana-link--standalone" href="#" data-pana-tooltip="Configure your account settings">Settings</a><a class="pana-link pana-link--standalone" href="#" data-pana-tooltip="View and edit your profile">Profile</a><a class="pana-link pana-link--standalone pana-link--secondary" href="#" data-pana-tooltip="Get help and support">Help</a></div>
+    </div>
+    <div class="gallery-example">
+      <span>Colors, button link and disabled</span>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><a class="pana-link pana-link--standalone" href="#">Accent</a><a class="pana-link pana-link--standalone pana-link--primary" href="#">Primary</a><a class="pana-link pana-link--standalone pana-link--secondary" href="#">Secondary</a><button type="button" class="pana-link pana-link--standalone">Button link</button><a class="pana-link pana-link--standalone" aria-disabled="true">Disabled</a></div>
+    </div>
+  </section>
+  <section class="gallery-section" id="hr">
+    <h2>Divider: &lt;hr&gt;</h2>
+    <div class="gallery-stack">
+      <hr>
+      <hr class="pana-hr--strong">
+      <div class="gallery-row" style="height:32px; gap:12px; align-items:stretch; flex-wrap:nowrap">
+        <span style="font-size:var(--pana-font-size-body); line-height:var(--pana-font-line-height-body)">Left</span>
+        <hr class="pana-hr--vertical pana-hr--strong" aria-orientation="vertical">
+        <span style="font-size:var(--pana-font-size-body); line-height:var(--pana-font-line-height-body)">Right</span>
+      </div>
+    </div>
+    <p class="gallery-note">Subtle, strong, and a vertical strong divider between two items.</p>
+  </section>
+  <section class="gallery-section" id="section">
+    <h2>Section: &lt;section class="pana-section"&gt;</h2>
+    <div class="gallery-stack">
+      <section class="pana-section"><span class="gallery-copy">Default (surface)</span></section>
+      <section class="pana-section pana-section--muted"><span class="gallery-copy">Muted</span></section>
+      <section class="pana-section pana-section--transparent"><span class="gallery-copy">Transparent</span></section>
+    </div>
+    <h3>Section title</h3>
+    <div class="gallery-stack">
+      <section class="pana-section pana-section--transparent">
+        <h2 class="pana-section__title">Identity</h2>
+        <div class="pana-card pana-card--flush"><ul class="pana-list pana-list--divided pana-list--comfortable" role="list"><li class="pana-list__item"><span class="pana-list__content"><span class="pana-list__title">Name</span></span><span class="pana-list__end">Riley</span></li><li class="pana-list__item"><span class="pana-list__content"><span class="pana-list__title">Row text lines up with the title above</span></span></li></ul></div>
+      </section>
+    </div>
+  </section>
+  <section class="gallery-section" id="visuallyhidden">
+    <h2>Visually hidden: .pana-visually-hidden</h2>
+    <div class="gallery-example">
+      <span>Showcase</span>
+      <div style="display:flex;flex-direction:column;gap:20px;align-items:center"><div style="display:flex;gap:24px;flex-wrap:wrap;justify-content:center;align-items:stretch"><div class="pana-card pana-card--muted"><div style="display:flex;flex-direction:column;gap:16px;align-items:center"><small>What you see</small><div style="display:flex;gap:8px"><button type="button" class="pana-button pana-button--ghost pana-icon-button"><span class="pana-visually-hidden">Download</span><svg class="pana-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="download-04"><path d="M16.9504 12.1817C17.1981 12.814 16.5076 13.5726 15.1267 15.0899C13.6702 16.6902 12.9201 17.4904 12 17.5C11.0799 17.4904 10.3298 16.6902 8.87331 15.0899C7.49239 13.5726 6.80193 12.814 7.04964 12.1817C7.05868 12.1586 7.06851 12.1359 7.0791 12.1135C7.34928 11.542 8.24477 11.5029 10 11.5002V4.99998C10 4.53501 10 4.30253 10.0511 4.11179C10.1898 3.59414 10.5941 3.1898 11.1118 3.05111C11.3025 3 11.535 3 12 3C12.4649 3 12.6974 3 12.8882 3.05111C13.4058 3.1898 13.8102 3.59414 13.9489 4.11179C14 4.30253 14 4.53501 14 4.99998V11.5002C15.7552 11.5029 16.6507 11.542 16.9209 12.1135C16.9315 12.1359 16.9413 12.1586 16.9504 12.1817Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M5.00006 21H19.0001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button><button type="button" class="pana-button pana-button--ghost pana-icon-button"><span class="pana-visually-hidden">Share</span><svg class="pana-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="share-08"><path d="M21 6.5C21 8.15685 19.6569 9.5 18 9.5C16.3431 9.5 15 8.15685 15 6.5C15 4.84315 16.3431 3.5 18 3.5C19.6569 3.5 21 4.84315 21 6.5Z" stroke="currentColor" stroke-width="1.5"/><path d="M9 12C9 13.6569 7.65685 15 6 15C4.34315 15 3 13.6569 3 12C3 10.3431 4.34315 9 6 9C7.65685 9 9 10.3431 9 12Z" stroke="currentColor" stroke-width="1.5"/><path d="M21 17.5C21 19.1569 19.6569 20.5 18 20.5C16.3431 20.5 15 19.1569 15 17.5C15 15.8431 16.3431 14.5 18 14.5C19.6569 14.5 21 15.8431 21 17.5Z" stroke="currentColor" stroke-width="1.5"/><path d="M8.72852 10.7495L15.2285 7.75M8.72852 13.25L15.2285 16.2495" stroke="currentColor" stroke-width="1.5"/></svg></button><button type="button" class="pana-button pana-button--ghost pana-icon-button"><span class="pana-visually-hidden">Delete</span><svg class="pana-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="delete-02"><path d="M18.8516 16.3743L19.5 6H4.5L5.14839 16.3743C5.315 19.0401 5.39831 20.373 6.26426 21.1865C7.13021 22 8.46571 22 11.1367 22H12.8633C15.5343 22 16.8698 22 17.7357 21.1865C18.6017 20.373 18.685 19.0401 18.8516 16.3743Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M16 6H21M16 6L15.3778 4.34082C15.0007 3.33524 14.8122 2.83245 14.4402 2.50292C14.3213 2.39765 14.1904 2.3069 14.0501 2.2326C13.6109 2 13.074 2 12 2C10.926 2 10.3891 2 9.9499 2.2326C9.8096 2.3069 9.67865 2.39765 9.55982 2.50292C9.18783 2.83245 8.99928 3.33524 8.62219 4.34082L8 6M16 6H8M3 6H8" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M9.5 11V17M14.5 11V17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></button></div></div></div><div class="pana-card pana-card--muted"><div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:8px;align-items:center"><svg class="pana-icon pana-icon--sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="volume-high"><path d="M14 14.8135V9.18646C14 6.04126 14 4.46866 13.0747 4.0773C12.1494 3.68593 11.0603 4.79793 8.88232 7.02192C7.75439 8.17365 7.11085 8.42869 5.50604 8.42869C4.10257 8.42869 3.40084 8.42869 2.89675 8.77262C1.85035 9.48655 2.00852 10.882 2.00852 12C2.00852 13.118 1.85035 14.5134 2.89675 15.2274C3.40084 15.5713 4.10257 15.5713 5.50604 15.5713C7.11085 15.5713 7.75439 15.8264 8.88232 16.9781C11.0603 19.2021 12.1494 20.3141 13.0747 19.9227C14 19.5313 14 17.9587 14 14.8135Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M17 9C17.6254 9.81968 18 10.8634 18 12C18 13.1366 17.6254 14.1803 17 15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M20 7C21.2508 8.36613 22 10.1057 22 12C22 13.8943 21.2508 15.6339 20 17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><small>What a screen reader hears</small></div><div style="display:flex;flex-direction:column;gap:8px"><span class="gallery-copy">Download, button</span><span class="gallery-copy">Share, button</span><span class="gallery-copy">Delete, button</span></div></div></div></div><div class="pana-visually-hidden" aria-live="polite">Actions available: Download, Share, Delete.</div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Live region</span>
+      <div style="display:flex;flex-direction:column;gap:16px;align-items:flex-start"><small>Drag-and-drop and other visual-only changes are silent to screen readers. A live region narrates them.</small><div style="display:flex;gap:12px;align-items:center"><button type="button" class="pana-button pana-button--secondary" id="mv">Move task</button><span class="gallery-copy">Task is in <b id="col">Backlog</b></span></div><div class="pana-visually-hidden" aria-live="polite" id="mvlive">Task moved to Backlog</div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Structural heading</span>
+      <div style="display:flex;flex-direction:column;gap:12px;align-items:flex-start"><small>The layout makes this group obvious to sighted users. A hidden heading gives screen-reader users the same landmark to jump to.</small><h2 class="pana-visually-hidden">Build status</h2><div style="display:flex;flex-direction:column;gap:8px"><div class="pana-card pana-card--muted" style="--pana-card-padding:12px"><div style="display:flex;gap:12px;align-items:center"><span class="gallery-copy">web-app</span><span class="pana-badge pana-badge--success">Passing</span></div></div><div class="pana-card pana-card--muted" style="--pana-card-padding:12px"><div style="display:flex;gap:12px;align-items:center"><span class="gallery-copy">charts</span><span class="pana-badge pana-badge--error">Failing</span></div></div><div class="pana-card pana-card--muted" style="--pana-card-padding:12px"><div style="display:flex;gap:12px;align-items:center"><span class="gallery-copy">cli</span><span class="pana-badge pana-badge--success">Passing</span></div></div></div></div>
+    </div>
+    <div class="gallery-example">
+      <span>Supplementary context</span>
+      <div style="display:flex;gap:16px;flex-wrap:wrap"><div class="pana-card pana-card--muted"><div style="display:flex;flex-direction:column;gap:4px"><small>Revenue</small><span style="font-family: var(--pana-font-family-display); font-size: var(--pana-font-size-heading); line-height: 1.2414">$48.2k</span><div style="display:flex;gap:4px;align-items:center"><svg class="pana-icon pana-icon--sm pana-icon--accent" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-up-02"><path d="M12 5.5V19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M18 11C18 11 13.5811 5.00001 12 5C10.4188 4.99999 6 11 6 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><span class="gallery-copy">+12%<span class="pana-visually-hidden"> increase from last month</span></span></div></div></div><div class="pana-card pana-card--muted"><div style="display:flex;flex-direction:column;gap:4px"><small>Churn</small><span style="font-family: var(--pana-font-family-display); font-size: var(--pana-font-size-heading); line-height: 1.2414">2.1%</span><div style="display:flex;gap:4px;align-items:center"><svg class="pana-icon pana-icon--sm pana-icon--secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" data-icon="arrow-down-02"><path d="M12 18.502V5.00195" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M18 13.002C18 13.002 13.5811 19.0019 12 19.002C10.4188 19.002 6 13.002 6 13.002" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg><span class="gallery-copy">-4%<span class="pana-visually-hidden"> decrease from last month</span></span></div></div></div></div>
+    </div>
+  </section>
+  <section class="gallery-section" id="layout">
+    <h2>Layout and stacks: .pana-layout, .pana-hstack, .pana-vstack</h2>
+    <div class="pana-vstack pana-stack--gap-3">
+      <small>Layout with a divided header and a scrolling body, built with horizontal and vertical stacks</small>
+      <div style="height:220px">
+        <div class="pana-card pana-card--muted" style="--pana-card-padding:0; height:100%">
+          <div class="pana-layout">
+            <div class="pana-layout__header pana-layout__header--divider">
+              <div class="pana-hstack pana-stack--between">
+                <div class="pana-hstack pana-stack--gap-2">
+                  <span class="pana-status-dot pana-status-dot--accent" role="img" aria-label="status"></span>
+                  <h4>In progress</h4>
+                </div>
+                <small>2</small>
+              </div>
+            </div>
+            <div class="pana-layout__content">
+              <div class="pana-vstack pana-stack--gap-2">
+                <div class="pana-card" style="--pana-card-padding:var(--pana-space-3)"><span class="gallery-copy">Row 1</span></div>
+                <div class="pana-card" style="--pana-card-padding:var(--pana-space-3)"><span class="gallery-copy">Row 2</span></div>
+                <div class="pana-card" style="--pana-card-padding:var(--pana-space-3)"><span class="gallery-copy">Row 3 (scrolls)</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="gallery-section" id="formlayout">
+    <h2>Form layout: .pana-form-layout</h2>
+    <div class="gallery-example">
+      <span>Vertical (default)</span>
+      <form class="pana-form-layout" style="max-width:420px" onsubmit="return false"><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="a1">First name</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="a1" type="text" placeholder="Enter text"></div></div></div><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="a2">Last name</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="a2" type="text" placeholder="Enter your last name"></div></div></div><div class="pana-form-layout__actions"><button type="button" class="pana-button pana-button--ghost">Cancel</button><button type="button" class="pana-button pana-button--primary">Save</button></div></form>
+    </div>
+    <div class="gallery-example">
+      <span>Horizontal</span>
+      <form class="pana-form-layout pana-form-layout--horizontal" style="max-width:560px" onsubmit="return false"><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="b1">City</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="b1" type="text" placeholder="Enter text"></div></div></div><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="b2">State</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="b2" type="text" placeholder="Enter text"></div></div></div><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="b3">ZIP</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="b3" type="text" placeholder="e.g. 94301"></div></div></div></form>
+    </div>
+    <div class="gallery-example">
+      <span>Horizontal labels (stacks at 480px and below)</span>
+      <form class="pana-form-layout pana-form-layout--horizontal-labels" style="max-width:560px" onsubmit="return false"><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="c1">Display name</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="c1" type="text" placeholder="Enter text"></div></div></div><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="c2">Email</label><span class="pana-field__description">Used for sign-in</span></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="c2" type="text" placeholder="Enter text"></div></div></div><div class="pana-field"><div class="pana-field__labels"><label class="pana-field__label" for="c3">Job title</label></div><div class="pana-field__control"><div class="pana-text-input"><input class="pana-text-input__input" id="c3" type="text" placeholder="e.g. Designer"></div></div></div><div class="pana-form-layout__actions"><button type="button" class="pana-button pana-button--ghost">Cancel</button><button type="button" class="pana-button pana-button--primary">Save</button></div></form>
+    </div>
+  </section>
+</main>
+<script>(function(){var c=['Backlog','In progress','Done'],i=0;document.getElementById('mv').addEventListener('click',function(){i=(i+1)%3;document.getElementById('col').textContent=c[i];document.getElementById('mvlive').textContent='Task moved to '+c[i];});})();</script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+# Bumps the patch version of every trick a merge changed, so PRs never touch `version`.
+# Backstage installs release/next on Development and main on Production; each install
+# needs a new version to upgrade. A merge into main is bumped again, then main is merged
+# back into release/next so the next release PR does not conflict on `version`.
+#
+# Pushes made with GITHUB_TOKEN start no workflow, so the bump and the merge back
+# do not run this again.
+name: bump
+on:
+  push:
+    branches: [release/next, main]
+permissions:
+  contents: write
+# One run at a time: the merge back from main and a release/next bump touch the same lines.
+concurrency:
+  group: bump
+  cancel-in-progress: false
+jobs:
+  bump:
+    # A new branch has no previous commit to compare versions against.
+    if: github.event.created == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        # submodules: scripts/trick.mjs reads the design system's RELEASE.json.
+        # fetch-depth 0: compare with the commit before the push.
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - name: Bump every trick changed by the push
+        env:
+          BRANCH: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The branch tip, which may be ahead of this push if an earlier run pushed.
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          npm run trick:bump -- --changed-since "$BEFORE"
+          if ! git diff --quiet; then
+            git commit -am "Bump changed tricks on $BRANCH"
+            git push origin "$BRANCH"
+          fi
+      - name: Merge main back into release/next
+        if: github.ref_name == 'main'
+        run: |
+          git fetch origin release/next
+          git checkout -B release/next origin/release/next
+          git merge --no-edit main
+          git push origin release/next

@@ -1,0 +1,188 @@
+/*
+ * Table-filter template: page layout only. Every
+ * control is a Pana component; this file places them and carries the few
+ * template-local styles that belong to this page (filter row reserve, search
+ * focus growth, bulk band, detail panel, view options transfer lists).
+ */
+html, body { height: 100%; margin: 0; }
+body { background: var(--pana-color-background-body); color: var(--pana-color-text-primary); font-family: var(--pana-font-family); }
+
+.tf-shell { display: flex; height: 100dvh; min-height: 0; background: var(--pana-color-background-body); }
+.tf-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.tf-header { position: relative; flex-shrink: 0; border-bottom: var(--pana-border-width) solid var(--pana-color-border); container: toolbar / inline-size; }
+.tf-header > .pana-progress-bar { position: absolute; inset: 0 0 auto 0; min-width: 0; }
+.tf-header > .pana-progress-bar .pana-progress-bar__track { border-radius: 0; height: 4px; }
+.tf-section { display: flex; flex-direction: column; gap: var(--pana-space-4); padding: var(--pana-space-4); }
+.tf-title-row { display: flex; align-items: center; gap: var(--pana-space-3); }
+.tf-title-row > h1 { flex: 1; min-width: 0; }
+
+.tf-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--pana-space-3); }
+.tf-toolbar__primary { flex: 1 1 0; min-width: 0; }
+@container toolbar (max-width: 860px) { .tf-toolbar__primary { flex-basis: 100%; } }
+.tf-toolbar__end { display: flex; align-items: center; gap: var(--pana-space-3); margin-inline-start: auto; }
+
+/* Filter row: search, then the clauses' slot, which holds 184px back for the readout */
+.tf-filter-row { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--pana-space-2); row-gap: 6px; min-height: 32px; }
+.tf-search { flex-shrink: 1; min-width: 120px; width: 120px; transition: width var(--pana-motion-duration-fast) var(--pana-motion-ease); }
+.tf-search:focus-within { width: 240px; }
+.tf-filter-slot { display: flex; align-items: center; flex: 1 1 0; min-width: 0; padding-inline-end: 184px; }
+.tf-filter-slot > .pana-overflow-list { flex: 0 1 auto; padding: 3px; margin: -3px; }
+.tf-filter-meta { display: flex; align-items: center; gap: var(--pana-space-2); flex-shrink: 0; margin-inline-start: 8px; margin-inline-end: -184px; line-height: normal; }
+.tf-dot { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-caption); }
+
+/* Bulk band (Section muted, 12/6 padding) */
+.tf-bulk {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--pana-space-3); row-gap: 6px; min-height: 32px;
+  padding: var(--pana-space-1-5) var(--pana-space-3);
+  /* The band bleeds to both page edges and closes the header, no radius */
+  margin: 0 calc(-1 * var(--pana-space-4)) calc(-1 * var(--pana-space-4));
+  border-radius: 0;
+  background: var(--pana-color-background-muted);
+  animation: tf-band 230ms var(--pana-motion-ease) backwards;
+}
+@keyframes tf-band { from { opacity: 0; transform: translateY(-4px); } }
+.tf-bulk__actions { display: flex; gap: var(--pana-space-1); flex: 1; align-items: center; }
+.tf-bulk__count { display: flex; gap: var(--pana-space-3); align-items: center; }
+
+/* Content: 16px padding, the table bleeds and scrolls sideways */
+.tf-content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--pana-space-4) var(--pana-space-4); }
+/* The table bleeds to both page edges and starts flush under the header rule */
+.tf-table-wrap { margin-inline: calc(-1 * var(--pana-space-4)); }
+.tf-table-wrap .pana-table { --pana-table-edge-start: var(--pana-space-4); }
+.tf-table-wrap .pana-table tbody tr:not([data-group]) { cursor: pointer; }
+/* No checked-row highlight: the row fill means "open in the panel", so a ticked row keeps no wash */
+.tf-table-wrap .pana-table tbody tr[aria-selected="true"]:not(:hover, [data-active]) { background-color: transparent; }
+.tf-table-wrap .pana-table tbody tr[data-active] { background-color: var(--pana-color-accent-muted); }
+.tf-sticky { position: sticky; z-index: 1; background-color: var(--pana-color-background-body); }
+thead .tf-sticky { z-index: 2; }
+.tf-sticky--edge-start { box-shadow: inset -1px 0 0 var(--pana-color-border); }
+.tf-sticky--edge-end { box-shadow: inset 1px 0 0 var(--pana-color-border); }
+.tf-job { display: flex; align-items: center; gap: var(--pana-space-3); }
+.tf-job__text { display: flex; flex-direction: column; min-width: 0; }
+.tf-job__media { display: grid; place-items: center; flex-shrink: 0; width: 48px; aspect-ratio: 4 / 3; border-radius: var(--pana-radius-element); background: var(--pana-color-background-muted); }
+.tf-cell-row { display: flex; align-items: center; gap: var(--pana-space-2); min-width: 0; }
+.tf-one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-status-dot--pulsing { animation: tf-pulse 1.6s ease-in-out infinite; }
+@keyframes tf-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--pana-tint-on-red) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .tf-status-dot--pulsing { animation: none; } }
+.tf-sentinel { display: flex; flex-direction: column; min-height: 56px; justify-content: center; align-items: center; }
+.tf-skeleton-row { display: flex; gap: 0; width: 100%; padding-block: 12px; border-bottom: 1px solid var(--pana-color-border); }
+.tf-skeleton-row > span { padding-inline: 12px; flex: 1; }
+
+/* Detail panel (LayoutPanel end, resizable, divider) */
+.tf-panel { position: relative; display: flex; flex-direction: column; flex-shrink: 0; width: var(--tf-panel-width, 360px); min-width: 280px; max-width: 50vw; min-height: 0; overflow-y: auto; border-inline-start: var(--pana-border-width) solid var(--pana-color-border); }
+.tf-panel[hidden] { display: none; }
+.tf-resize { position: absolute; inset-block: 0; inset-inline-start: -4px; width: 8px; cursor: ew-resize; z-index: 3; touch-action: none; }
+.tf-resize::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px; background: transparent; transition: background-color var(--pana-motion-duration-fast); }
+.tf-resize:hover::after, .tf-resize:focus-visible::after, .tf-resize[data-dragging]::after { background: var(--pana-color-accent); }
+.tf-resize:focus-visible { outline: none; }
+.tf-detail-section { display: flex; flex-direction: column; gap: var(--pana-space-4); padding: var(--pana-space-4); }
+.tf-detail-head { display: flex; gap: var(--pana-space-2); align-items: flex-start; }
+.tf-detail-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--pana-space-2); }
+.tf-detail-actions { display: flex; gap: var(--pana-space-2); }
+.tf-detail-actions > * { flex: 1; }
+.tf-history { display: flex; flex-direction: column; gap: var(--pana-space-2); }
+.tf-history-item { display: flex; align-items: center; gap: var(--pana-space-2); padding: var(--pana-space-2); margin-inline: calc(-1 * var(--pana-space-2)); border: 0; border-radius: var(--pana-radius-element); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.tf-history-item:hover { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+.tf-history-item > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+/* View options popover: 660px, flush; rail | pane */
+.tf-view { display: flex; min-height: 380px; max-height: min(480px, 70vh); --pana-popover-padding: 0; }
+.tf-view__rail { display: flex; flex-direction: column; gap: var(--pana-space-1); padding: var(--pana-space-1); border-inline-end: var(--pana-border-width) solid var(--pana-color-border); flex-shrink: 0; }
+.tf-view__rail .pana-button { justify-content: flex-start; }
+.tf-view__pane { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.tf-view__title { padding: var(--pana-space-4) var(--pana-space-4) var(--pana-space-3); }
+.tf-view__body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.tf-transfer { display: flex; flex: 1; min-height: 0; border-top: var(--pana-border-width) solid var(--pana-color-border); }
+.tf-transfer > section { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.tf-transfer > section + section { border-inline-start: var(--pana-border-width) solid var(--pana-color-border); }
+.tf-transfer header { display: flex; align-items: center; justify-content: space-between; gap: var(--pana-space-2); padding: var(--pana-space-2) var(--pana-space-2) var(--pana-space-2) var(--pana-space-4); }
+.tf-transfer ul { list-style: none; margin: 0; padding: 0 var(--pana-space-2) var(--pana-space-2); overflow-y: auto; display: flex; flex-direction: column; }
+.tf-transfer li { display: flex; align-items: center; gap: var(--pana-space-2); min-height: 32px; padding-inline-start: var(--pana-space-2); border-radius: var(--pana-radius-element); }
+.tf-transfer li > span:first-child { flex: 1; min-width: 0; }
+.tf-transfer .tf-empty { padding: var(--pana-space-4); text-align: center; }
+.tf-view__padded { padding: 0 var(--pana-space-4) var(--pana-space-4); display: flex; flex-direction: column; gap: var(--pana-space-4); }
+.pana-bottom-sheet .tf-view__padded { padding-top: var(--pana-space-3); }
+.pana-bottom-sheet .tf-transfer { flex-direction: column; border-top: 0; }
+.pana-bottom-sheet .tf-transfer > section + section { border-inline-start: 0; border-top: var(--pana-border-width) solid var(--pana-color-border); }
+
+/* Saved view summary */
+.tf-summary { display: flex; flex-wrap: wrap; gap: var(--pana-space-1); row-gap: 4px; }
+
+/* Filter clauses hug their labels on the row (fields default to full width) */
+.tf-filter-row :is(.pana-multi-selector, .pana-selector) { width: auto; max-width: 260px; flex-shrink: 0; }
+.pana-filter-overflow__panel :is(.pana-multi-selector, .pana-selector) { max-width: none; }
+.tf-header > .pana-progress-bar { pointer-events: none; z-index: 2; }
+.tf-header > .pana-progress-bar[hidden] { display: none; }
+
+/* The selection column widens to 48px so the checkbox lands on the 16px gutter */
+.tf-table-wrap .pana-table__select { width: 48px; }
+.tf-table-wrap .pana-table :is(th, td).pana-table__select:first-child { padding-inline-start: var(--pana-space-4); text-align: start; }
+
+/* Clause clear: 20px ghost x, 8px before the chevron */
+.tf-clause-clear { display: inline-grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--pana-radius-element); background: none; color: var(--pana-color-text-secondary); cursor: pointer; }
+.tf-clause-clear svg { width: 16px; height: 16px; }
+@media (hover: hover) { .tf-clause-clear:hover { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); color: var(--pana-color-text-primary); } }
+.tf-clause-clear:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: 0; }
+.pana-multi-selector.tf-clearable { position: relative; }
+.pana-multi-selector.tf-clearable .pana-multi-selector__content { margin-inline-end: 28px; }
+.pana-multi-selector.tf-clearable > .tf-clause-clear { position: absolute; inset-block-start: 50%; translate: 0 -50%; inset-inline-end: var(--tf-clear-end, 37px); z-index: 1; }
+
+/* Saved views (moved from the dropped Bookmark component, 2026-11-16) */
+.pana-bookmark-icon--filled { fill: currentColor; }
+
+.tf-saved-views {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  min-width: 0;
+  font-family: var(--pana-font-family);
+}
+.tf-saved-views__label {
+  flex-shrink: 0;
+  color: var(--pana-color-text-primary);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-body);
+  white-space: nowrap;
+}
+.tf-saved-views__scroller {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--pana-space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
+}
+.tf-saved-views__scroller::-webkit-scrollbar { display: none; }
+.tf-saved-views__scroller > * { flex-shrink: 0; }
+.tf-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+
+/* Quote filter: a Selector-looking trigger that opens a Popover with a range Slider */
+.tf-quote { height: 28px; padding-block: 0; }
+.tf-quote__trigger { justify-content: space-between; gap: var(--pana-space-2); align-self: stretch; border-radius: var(--pana-radius-control); }
+.tf-quote__text { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.tf-quote__chevron { flex-shrink: 0; transition: transform var(--pana-motion-duration-fast) var(--pana-motion-ease); }
+.tf-quote__trigger[aria-expanded="true"] .tf-quote__chevron { transform: rotate(180deg); }
+.tf-quote__content { box-sizing: border-box; max-height: min(480px, calc(100vh - 2 * var(--pana-space-4))); overflow: auto; --pana-popover-padding: var(--pana-space-3); }
+@media (prefers-reduced-motion: reduce) { .tf-quote__chevron { transition: none; } }
+
+/* Job details: label/value pairs */
+.tf-meta { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--pana-space-2) var(--pana-space-4); align-items: baseline; margin: 0; }
+.tf-meta dt { color: var(--pana-color-text-secondary); }
+.tf-meta dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Filter row: search and every filter chip share one height (control-height-sm), set or empty.
+   Fields default to min-height field-height; the row pins them so a chip never grows when it holds a value. */
+.tf-filter-row :is(.pana-text-input, .pana-multi-selector, .pana-selector) {
+  box-sizing: border-box;
+  height: var(--pana-control-height-sm);
+  min-height: var(--pana-control-height-sm);
+  padding-block: 0;
+}
+.tf-filter-row .pana-multi-selector__trigger { height: 100%; }
+.tf-filter-row .pana-multi-selector__content { flex-wrap: nowrap; overflow: hidden; }

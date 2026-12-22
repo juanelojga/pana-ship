@@ -1,0 +1,31 @@
+/*
+ * OverflowList: a row that shows what fits and folds
+ * the rest into an indicator. overflowlist.js does the measuring.
+ *
+ *   <div class="pana-overflow-list" style="--pana-overflow-gap: 8px">
+ *     <button class="pana-button pana-button--secondary pana-button--sm">Edit</button>
+ *     …
+ *     <button class="pana-button pana-button--ghost pana-button--sm" data-overflow-indicator data-label="+{n} more"></button>
+ *   </div>
+ *
+ * data-max-visible, data-min-visible, data-collapse-from="start", data-max-rows="2"
+ * (wraps, then folds what passes the last row). An indicator with
+ * data-overflow-menu opens a dropdown of the hidden items (dropdown.js).
+ * Fires "pana-overflow-change" with {detail: {hidden: [index…]}}.
+ */
+.pana-overflow-list {
+  display: flex;
+  align-items: center;
+  gap: var(--pana-overflow-gap, 8px);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pana-overflow-list--multi-row {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  white-space: normal;
+}
+.pana-overflow-list > [data-overflow-hidden],
+.pana-overflow-list > [data-overflow-indicator][hidden] { display: none; }
+.pana-overflow-list > * { flex-shrink: 0; }

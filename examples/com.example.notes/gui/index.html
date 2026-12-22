@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <body data-state="loading">
+    <form id="add"><input name="text" aria-label="New note" /><button>Add</button></form>
+    <p id="status" role="status"></p>
+    <ul id="notes"></ul>
+    <script type="module">
+      import { start } from './app.js';
+      // Pana rewrites this URL when it serves the page. Served any other way, it is
+      // left as is, and the page uses the mock.
+      const SDK_URL = '{{CP_BASE_URL}}/sdk/trick.v3.js';
+      const { Trick } = await import(SDK_URL.includes('{{') ? './dev/mock-sdk.js' : SDK_URL);
+      start(Trick({ id: location.pathname.split('/')[2] || 'com.example.notes' }));
+    </script>
+  </body>
+</html>

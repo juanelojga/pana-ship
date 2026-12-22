@@ -1,0 +1,250 @@
+/* List: rows with start/content/end slots and optional choice controls.
+ * See README.md for markup, variants, and keyboard responsibilities. */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: clip;
+  isolation: isolate;
+  font-family: var(--pana-font-family);
+  color: var(--pana-color-text-primary);
+}
+.pana-list__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  padding: var(--pana-space-2);
+  border-radius: var(--pana-radius-element);
+  text-align: start;
+  text-decoration: none;
+  color: inherit;
+}
+.pana-list--comfortable > .pana-list__item {
+  /* Padding-driven: 10px block puts a two-line row at 60px (20+20+20).
+   * min-height 44px (iOS tap target) lifts a one-line row from 40 to 44 and
+   * absorbs start/end slots up to 24px, so icons and checks never set height. */
+  min-height: var(--pana-list-row-min-height);
+  padding: var(--pana-space-3) var(--pana-list-row-padding-inline);
+}
+.pana-list--divided > .pana-list__item { border-radius: 0; }
+.pana-list--divided > .pana-list__item + .pana-list__item { border-top: var(--pana-border-width) solid var(--pana-color-border); }
+:is(a, button, [tabindex]).pana-list__item { cursor: pointer; }
+/* Hover/press/focus: a rounded pill (::before) filling the row's padding box. In divided lists the
+ * dividers touching the active row (its own top border, the next row's top border) turn transparent
+ * and the pill extends 1px (--pana-border-width) over each hidden divider, so there is no seam. Layered state --pana-color-state-hover (hover/focus),
+ * --pana-color-state-pressed (pressed). Layout untouched. Choice rows too.
+ * Inside a flush card the list gets --pana-list-pill-inset padding on all sides, so the pill floats
+ * with an even gap to the card edge (first/last rows included) and its radius is concentric with the
+ * card (card radius - border - inset). Row inline padding shrinks by the inset, keeping row text
+ * aligned with .pana-section__title. */
+/* Use .pana-list-viewport for an intermediate scroll/group wrapper in a flush card.
+ * It preserves the same divider/pill inset and text alignment as a direct list. */
+.pana-list { --pana-list-pill-radius: var(--pana-radius-element); }
+.pana-card--flush > .pana-list,
+.pana-card--flush > .pana-list-viewport > .pana-list {
+  padding: var(--pana-list-pill-inset);
+  --pana-list-pill-radius: var(--pana-radius-pill-flush);
+}
+.pana-card--flush > .pana-list--comfortable > .pana-list__item,
+.pana-card--flush > .pana-list-viewport > .pana-list--comfortable > .pana-list__item {
+  padding-inline: calc(var(--pana-list-row-padding-inline) - var(--pana-list-pill-inset));
+}
+:is(a, button, [tabindex]).pana-list__item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  border-radius: var(--pana-list-pill-radius);
+  background-color: transparent;
+  pointer-events: none;
+}
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *),
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *),
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *) + .pana-list__item,
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) + .pana-list__item { border-top-color: transparent; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-list--divided > :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *),
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *) + .pana-list__item { border-top-color: transparent; }
+}
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item + .pana-list__item::before { top: calc(-1 * var(--pana-border-width)); }
+.pana-list--divided > :is(a, button, [tabindex]).pana-list__item:not(:last-child)::before { bottom: calc(-1 * var(--pana-border-width)); }
+/* lift the active row so its pill paints over the next row's hidden divider */
+:is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *),
+:is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) { z-index: 1; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *) { z-index: 1; }
+}
+:is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *)::before { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *)::before { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+}
+:is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *)::before { background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed)); }
+:is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *) { outline: none; }
+:is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *)::before {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: 0;
+}
+/* Touch: focus restored to a row (e.g. back from a detail page) must not fall back to the UA ring. Keyboard keeps the ring above. */
+.pana-list__item:focus:where(html[data-pana-input="touch"] *) { outline: none; }
+.pana-list__item:not(:is(a, button, [tabindex])):focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: calc(-1 * var(--pana-focus-ring-width));
+}
+/* Selected row = the hover pill one shade deeper (state-selected), same radius, dividers hidden. */
+.pana-list__item[aria-current="true"] { z-index: 1; }
+.pana-list__item[aria-current="true"]::before { background-image: linear-gradient(var(--pana-color-state-selected), var(--pana-color-state-selected)); }
+.pana-list--divided > .pana-list__item[aria-current="true"],
+.pana-list--divided > .pana-list__item[aria-current="true"] + .pana-list__item { border-top-color: transparent; }
+.pana-list__start, .pana-list__end { display: flex; flex-shrink: 0; align-items: center; gap: var(--pana-space-2); }
+.pana-list__end { align-self: center; color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-secondary); line-height: var(--pana-font-line-height-body); }
+/* Inputs and selects in a row's trailing slot align their value to the right edge. */
+.pana-list__end :is(.pana-text-input__input, .pana-time-input input, input[type="text"], input[type="time"], select, .pana-selector__value) { text-align: end; text-align-last: end; justify-content: flex-end; }
+.pana-list__content { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+/* Separate the title from its description, not the lines within either. */
+.pana-list__content > .pana-list__title + .pana-list__description { margin-block-start: 0px; }
+/* Leading slot (logo/icon) to text: item gap (space-2) topped up to space-3. */
+.pana-list__start + .pana-list__content { margin-inline-start: calc(var(--pana-space-3) - var(--pana-space-2)); }
+.pana-list__title, .pana-list__description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pana-list--wrap .pana-list__title, .pana-list--wrap .pana-list__description,
+.pana-list__item--wrap .pana-list__title, .pana-list__item--wrap .pana-list__description {
+  overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip;
+}
+.pana-list__title { color: var(--pana-color-text-primary); font-size: var(--pana-font-size-body); line-height: var(--pana-font-line-height-body); font-weight: var(--pana-font-weight-regular); }
+.pana-list__description { color: var(--pana-color-text-secondary); font-size: var(--pana-font-size-secondary); line-height: var(--pana-font-line-height-secondary); font-weight: var(--pana-font-weight-regular); }
+.pana-list__item--emphasized .pana-list__title { font-weight: var(--pana-font-weight-medium); }
+.pana-list__item--unread .pana-list__title { font-weight: var(--pana-font-weight-semibold); }
+
+.pana-list__check { flex-shrink: 0; color: var(--pana-color-accent); visibility: hidden; }
+.pana-list__item:is([aria-checked="true"], [aria-selected="true"]) > .pana-list__check { visibility: visible; }
+
+@media (forced-colors: active) {
+  .pana-list__item[aria-current="true"] { outline: 1px solid Highlight; }
+  .pana-list__check { color: Highlight; }
+}
+
+/* Inactive row (e.g. a disconnected account): start and content dim, the end action stays full strength */
+.pana-list__item--inactive > .pana-list__start,
+.pana-list__item--inactive > .pana-list__content {
+  opacity: 0.5;
+  transition: opacity 150ms var(--pana-motion-ease);
+}
+
+/* Muted row: fixed or system-owned items. Secondary text, quieter icon, not interactive. */
+.pana-list__item--muted .pana-list__title { color: var(--pana-color-text-secondary); }
+.pana-list__item--muted > .pana-list__start { color: var(--pana-color-text-disabled); }
+
+/* Suggested row: an item you can add. Secondary text; the start icon is the add affordance in accent. */
+.pana-list__item--suggested .pana-list__title { color: var(--pana-color-text-secondary); }
+.pana-list__item--suggested > .pana-list__start { color: var(--pana-color-accent); }
+
+/* Inline edit (Tasks-style): click a row's title to edit in place. Swap the title span for
+ * <textarea class="pana-list__edit" rows="1">; Enter saves, Esc cancels, blur saves, empty deletes.
+ * The row gets pana-list__item--editing: same row, same type, just a caret on the faint hover
+ * ground. No box, no ring: the caret is the focus indicator. */
+.pana-list__edit {
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0;
+  border: 0; outline: 0; box-shadow: none; resize: none; overflow: hidden; background: transparent;
+  -webkit-appearance: none; appearance: none; border-radius: 0;
+  color: var(--pana-color-text-primary); font: inherit; font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body); field-sizing: content; caret-color: var(--pana-color-accent);
+}
+.pana-list__edit:focus, .pana-list__edit:focus-visible:where(html:not([data-pana-input="touch"]) *) { outline: 0; box-shadow: none; }
+.pana-list__edit::placeholder { color: var(--pana-color-text-secondary); }
+/* Read and edit share one type box: the field inherits the title's font, size, line height and
+ * spacing, so swapping in place never jumps. Same size as the standard cell on all inputs (no visible enlargement). */
+.pana-list__edit { font-size: inherit; line-height: inherit; letter-spacing: inherit; font-weight: inherit; color: inherit; }
+.pana-list__item[data-edit]:not(.pana-list__item--editing) { cursor: text; }
+.pana-list__item[data-edit] > .pana-list__action { cursor: pointer; }
+.pana-list__item--editing { z-index: 1; }
+.pana-list__item--editing::before { background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover)); }
+.pana-list--divided > .pana-list__item--editing,
+.pana-list--divided > .pana-list__item--editing + .pana-list__item { border-top-color: transparent; }
+/* The click-to-edit title trigger: no UA box on mouse focus; a subtle underline for keyboard. */
+.pana-list__item[data-edit] .pana-list__title > [tabindex] { outline: none; border-radius: var(--pana-radius-focus-text); }
+.pana-list__item[data-edit] .pana-list__title > [tabindex]:focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  text-decoration: underline; text-decoration-color: var(--pana-color-focus-ring);
+  text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
+
+/* Trailing hover action (e.g. delete): <button class="pana-list__action" aria-label="Delete rule">
+ * <svg class="pana-icon">…delete-02…</svg></button> as the row's last child. Hidden until the row is
+ * hovered, focused within, or editing (touch has no hover, so editing reveals it there). Keyboard
+ * focus always reveals it. Use pointerdown preventDefault so clicking it does not blur an edit first. */
+.pana-list__action {
+  flex-shrink: 0; align-self: center; display: inline-flex; align-items: center; justify-content: center;
+  inline-size: 28px; block-size: 28px; margin-block: -4px; margin-inline-end: -4px; padding: 0;
+  border: 0; border-radius: var(--pana-radius-control); background: transparent; color: var(--pana-color-text-secondary);
+  cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms var(--pana-motion-ease), background-color 120ms;
+}
+.pana-list__action .pana-icon { inline-size: 18px; block-size: 18px; }
+.pana-list__item:focus-within > .pana-list__action,
+.pana-list__item--editing > .pana-list__action,
+.pana-list__action:focus-visible:where(html:not([data-pana-input="touch"]) *) { opacity: 1; pointer-events: auto; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-list__item:hover:where(html:not([data-pana-input="touch"]) *) > .pana-list__action { opacity: 1; pointer-events: auto; }
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-list__action:hover:where(html:not([data-pana-input="touch"]) *) { background: var(--pana-color-state-hover); color: var(--pana-color-text-primary); }
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-list__action--danger:hover:where(html:not([data-pana-input="touch"]) *) { color: var(--pana-color-danger); }
+}
+.pana-list__action:focus { outline: none; }
+.pana-list__action:focus-visible:where(html:not([data-pana-input="touch"]) *) { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: 0; }
+@media (hover: none) { .pana-list__item:not(.pana-list__item--editing):not(:focus-within) > .pana-list__action { opacity: 0; pointer-events: none; } }
+.pana-list__item[data-edit] .pana-list__title { cursor: text; }
+
+/* Contained: the list is its own white card on the beige page ground (Inbox email list).
+ *   <ul class="pana-list pana-list--contained" role="list">…</ul>
+ * Card ground --pana-color-background-card, radius --pana-radius-container, inner padding
+ * --pana-list-pill-inset so hover/selected pills float concentric with the card. Rows are always
+ * separated by hairlines inset from the card edges (aligned with row text, never touching the card);
+ * no divider after the last row. Dividers next to an active/selected row hide, like --divided. */
+.pana-list--contained {
+  padding: var(--pana-list-pill-inset);
+  background-color: var(--pana-color-background-card);
+  border-radius: var(--pana-radius-container);
+  --pana-list-pill-radius: var(--pana-radius-pill-flush);
+}
+.pana-list--contained > .pana-list__item + .pana-list__item::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--pana-list-divider-inset-inline-start, var(--_pana-list-divider-inset, var(--pana-space-2))) var(--pana-list-divider-inset-inline-end, var(--_pana-list-divider-inset, var(--pana-space-2)));
+  border-top: var(--pana-border-width) solid var(--pana-color-border);
+  pointer-events: none;
+}
+.pana-list--contained.pana-list--comfortable {
+  --_pana-list-divider-inset: calc(var(--pana-list-row-padding-inline) - var(--pana-list-pill-inset));
+}
+.pana-list--contained.pana-list--comfortable > .pana-list__item {
+  padding-inline: calc(var(--pana-list-row-padding-inline) - var(--pana-list-pill-inset));
+}
+.pana-list--contained > .pana-list__item:is([aria-current="true"], .pana-list__item--editing)::after,
+.pana-list--contained > .pana-list__item:is([aria-current="true"], .pana-list__item--editing) + .pana-list__item::after,
+.pana-list--contained > :is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *)::after,
+.pana-list--contained > :is(a, button, [tabindex]).pana-list__item:focus-visible:where(html:not([data-pana-input="touch"]) *) + .pana-list__item::after,
+.pana-list--contained > :is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *)::after,
+.pana-list--contained > :is(a, button, [tabindex]).pana-list__item:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) + .pana-list__item::after { opacity: 0; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-list--contained > :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *)::after,
+  .pana-list--contained > :is(a, button, [tabindex]).pana-list__item:hover:where(html:not([data-pana-input="touch"]) *) + .pana-list__item::after { opacity: 0; }
+}
+@media (forced-colors: active) { .pana-list--contained { outline: 1px solid CanvasText; } }

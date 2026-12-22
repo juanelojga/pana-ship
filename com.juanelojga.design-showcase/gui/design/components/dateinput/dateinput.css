@@ -1,0 +1,44 @@
+/*
+ * DateInput: a single date field with a calendar picker. The box is identical to
+ * TextInput's, so it reuses textinput.css; the picker is a Popover holding a Calendar.
+ *
+ *   <div class="pana-text-input pana-date-input">
+ *     <button type="button" class="pana-date-input__toggle" aria-label="Open calendar"
+ *             aria-haspopup="dialog" aria-controls="due-pop"><svg class="pana-icon pana-icon--sm pana-icon--secondary">…</svg></button>
+ *     <input class="pana-text-input__input" id="due" role="combobox" aria-expanded="false" value="November 18, 2026">
+ *   </div>
+ *   <div class="pana-popover pana-date-input__popover" id="due-pop" popover="auto" role="dialog" aria-label="Choose date">
+ *     <div class="pana-calendar" data-mode="single"></div>
+ *   </div>
+ *
+ * Needs textinput.css, icon.css, popover.css/js, calendar.css/js, dateinput.js.
+ * Sizes as TextInput (--sm / --lg); min width 180px.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-date-input { min-width: 180px; }
+.pana-date-input__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background: transparent;
+  color: var(--pana-color-text-secondary);
+  cursor: pointer;
+}
+.pana-date-input__toggle:focus-visible {
+  outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring);
+  outline-offset: var(--pana-focus-ring-offset);
+}
+.pana-date-input__toggle > svg { width: 16px; height: 16px; }
+.pana-text-input--disabled .pana-date-input__toggle { cursor: default; }
+
+/* Picker surface: calendar owns its padding */
+.pana-date-input__popover { --pana-popover-padding: 0; }

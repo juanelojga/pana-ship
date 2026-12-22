@@ -1,0 +1,7 @@
+{
+  "id": "com.example.notes",
+  "name": "Notes",
+  "version": "0.1.0",
+  "events": { "note_added": { "schema": { "text": "string" }, "handler": "scripts/run.sh" } },
+  "queries": { "list_notes": { "params": {}, "handler": "scripts/run.sh", "returns": "array" } }
+}

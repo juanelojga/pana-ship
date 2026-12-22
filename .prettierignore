@@ -1,0 +1,21 @@
+# Shared by ESLint (eslint.config.js reads this file).
+node_modules/
+vendor/
+data/
+docs/
+package-lock.json
+*.md
+
+# Nested Claude Code worktrees are separate checkouts.
+/.claude/worktrees/
+
+# gui/ is build output for Svelte tricks (ui/ is the source) ...
+/*/gui/
+/examples/*/gui/
+# ... but hand-written in plain-JS tricks.
+!com.juanelojga.design-showcase/gui/
+!examples/com.example.notes/gui/
+# Vendored design system and generated data, in any gui/.
+/*/gui/design/
+/examples/*/gui/design/
+/*/gui/catalog.json

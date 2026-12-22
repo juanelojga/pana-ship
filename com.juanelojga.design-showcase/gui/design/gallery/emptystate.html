@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pana EmptyState</title>
+  <script src="theme.js"></script>
+  <script src="../js/pana-base.js"></script>
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="../components/card/card.css">
+  <link rel="stylesheet" href="../components/icon/icon.css">
+  <link rel="stylesheet" href="../components/emptystate/emptystate.css">
+</head>
+<body>
+<main class="gallery">
+  <section class="gallery-section" id="emptystate">
+    <h2>EmptyState</h2>
+    <div class="gallery-row" style="gap:var(--pana-space-3)">
+      <div class="pana-card pana-card--muted" style="--pana-card-padding:var(--pana-space-2)">
+        <div class="pana-empty-state">
+          <div class="pana-empty-state__icon" aria-hidden="true"><svg class="pana-icon pana-icon--lg pana-icon--secondary" viewBox="0 0 24 24" fill="none" data-icon="inbox"><path d="M2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M21.5 13.5H16.5743C15.7322 13.5 15.0706 14.2036 14.6995 14.9472C14.2963 15.7551 13.4889 16.5 12 16.5C10.5111 16.5 9.70373 15.7551 9.30054 14.9472C8.92942 14.2036 8.26777 13.5 7.42566 13.5H2.5" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"/></svg></div>
+          <div class="pana-empty-state__text">
+            <h3 class="pana-empty-state__title">Your Panas can talk</h3>
+            <p class="pana-empty-state__description">Add a friend or colleague so your Pana can coordinate with theirs.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="gallery-row" style="gap:var(--pana-space-3)">
+      <div class="pana-card pana-card--muted" style="--pana-card-padding:var(--pana-space-2)">
+        <div class="pana-empty-state pana-empty-state--compact">
+          <div class="pana-empty-state__icon" aria-hidden="true"><svg class="pana-icon pana-icon--lg pana-icon--secondary" viewBox="0 0 24 24" fill="none" data-icon="inbox"><path d="M2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/><path d="M21.5 13.5H16.5743C15.7322 13.5 15.0706 14.2036 14.6995 14.9472C14.2963 15.7551 13.4889 16.5 12 16.5C10.5111 16.5 9.70373 15.7551 9.30054 14.9472C8.92942 14.2036 8.26777 13.5 7.42566 13.5H2.5" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"/></svg></div>
+          <div class="pana-empty-state__text">
+            <h3 class="pana-empty-state__title">To-do is empty</h3>
+            <p class="pana-empty-state__description">Items pulled into this sprint appear here.</p>
+          </div>
+        </div>
+      </div>
+      <div class="pana-card pana-card--muted" style="--pana-card-padding:var(--pana-space-2)">
+        <div class="pana-empty-state">
+          <div class="pana-empty-state__icon" aria-hidden="true"><svg class="pana-icon pana-icon--lg pana-icon--secondary" viewBox="0 0 24 24" fill="none" data-icon="checkmark-circle-02"><path d="M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z" stroke="currentColor" stroke-width="1.5"/><path d="M8 12.5L10.5 15L16 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg></div>
+          <div class="pana-empty-state__text">
+            <h3 class="pana-empty-state__title">Nothing done yet</h3>
+            <p class="pana-empty-state__description">Completed items appear here.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="gallery-note">Compact, then default.</p>
+  </section>
+</main>
+</body>
+</html>

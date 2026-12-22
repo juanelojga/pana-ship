@@ -1,0 +1,176 @@
+/*
+ * Button
+ *
+ *   <button class="pana-button pana-button--primary">Save</button>
+ *
+ * Variants: --primary (default), --secondary, --ghost, --destructive
+ * Sizes:    --sm, --md (default), --lg
+ * Elevation: --elevation-low, --elevation-med, --elevation-high (floating / FAB)
+ * States:   :disabled or aria-disabled="true"; aria-busy="true" shows a spinner
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+/* Button-only tokens: inverted (near-black) primary,
+   neutral secondary, solid danger destructive. Shared accent/danger untouched. */
+:root {
+  --pana-button-primary-bg: var(--pana-color-background-inverted);
+  --pana-button-primary-fg: var(--pana-color-on-accent);
+  --pana-button-primary-hover: color-mix(in srgb, var(--pana-color-on-accent) 10%, transparent);
+  --pana-button-primary-pressed: color-mix(in srgb, var(--pana-color-on-accent) 20%, transparent);
+  --pana-button-secondary-bg: var(--pana-color-neutral);
+  --pana-button-secondary-fg: var(--pana-color-text-primary);
+  --pana-button-ghost-fg: var(--pana-color-text-primary);
+  --pana-button-destructive-bg: var(--pana-color-danger);
+  --pana-button-destructive-fg: var(--pana-color-on-danger);
+  --pana-button-focus-ring: var(--pana-color-background-inverted);
+}
+
+.pana-button {
+  --_bg: var(--pana-button-primary-bg);
+  --_fg: var(--pana-button-primary-fg);
+  --_ring: var(--pana-button-focus-ring);
+  --_hover: var(--pana-color-state-hover);
+  --_pressed: var(--pana-color-state-pressed);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pana-space-2);
+  box-sizing: border-box;
+  height: var(--pana-control-height-md);
+  max-width: 100%;
+  padding: 0 var(--pana-space-4);
+  border: 0;
+  border-radius: var(--pana-radius-control);
+  background-color: var(--_bg);
+  color: var(--_fg);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-body);
+  white-space: nowrap;
+  /* Never let a flex parent squash a button below its size (a column that overflows
+     would otherwise shrink it to its 20px line box). */
+  flex-shrink: 0;
+  cursor: pointer;
+  transition-property: background-color, background-image, color, opacity;
+  transition-duration: var(--pana-motion-duration-fast);
+  transition-timing-function: var(--pana-motion-ease);
+}
+
+/* Variants */
+.pana-button--primary {
+  --_hover: var(--pana-button-primary-hover);
+  --_pressed: var(--pana-button-primary-pressed);
+}
+.pana-button:not(.pana-button--secondary):not(.pana-button--ghost):not(.pana-button--destructive) {
+  --_hover: var(--pana-button-primary-hover);
+  --_pressed: var(--pana-button-primary-pressed);
+}
+.pana-button--secondary {
+  --_bg: var(--pana-button-secondary-bg);
+  --_fg: var(--pana-button-secondary-fg);
+}
+.pana-button--ghost {
+  --_bg: transparent;
+  --_fg: var(--pana-button-ghost-fg);
+}
+.pana-button--destructive {
+  --_bg: var(--pana-button-destructive-bg);
+  --_fg: var(--pana-button-destructive-fg);
+  --_ring: var(--pana-color-danger);
+}
+
+/* Icon, icon-only, trailing content, link, full width */
+.pana-button > svg { width: 16px; height: 16px; flex: none; }
+.pana-button__end { margin-left: var(--pana-space-1); opacity: 0.7; }
+a.pana-button { text-decoration: none; }
+.pana-button--full { display: flex; width: 100%; }
+
+/* Sizes */
+.pana-button--sm {
+  height: var(--pana-control-height-sm);
+  padding-inline: var(--pana-space-3);
+}
+.pana-button--lg {
+  height: var(--pana-control-height-lg);
+  padding-inline: var(--pana-space-6);
+  font-size: var(--pana-font-size-large);
+  line-height: var(--pana-font-line-height-large);
+}
+
+/* Icon buttons: ONE size and shape everywhere (close, back, more, clear…): a 32px
+   rounded square with the control radius (a circle when --lg). --icon-only and .pana-icon-button are the same
+   thing; --sm / --lg do not change an icon button, so headers never mix sizes. */
+.pana-button.pana-button--icon-only,
+.pana-button.pana-icon-button,
+.pana-button.pana-button--icon-only:is(.pana-button--sm, .pana-button--lg),
+.pana-button.pana-icon-button:is(.pana-button--sm, .pana-button--lg) {
+  width: var(--pana-icon-button-size, 32px);
+  height: var(--pana-icon-button-size, 32px);
+  padding: 0;
+  border-radius: var(--pana-radius-control);
+}
+
+/* Every large button is a full pill (any variant, text or icon-only). sm and md stay squarish. */
+.pana-button.pana-button--lg {
+  border-radius: var(--pana-radius-full);
+}
+
+/* Interaction */
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-button:hover:where(html:not([data-pana-input="touch"]) *) {
+  background-image: linear-gradient(var(--_hover), var(--_hover));
+}
+}
+.pana-button:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *) {
+  background-image: linear-gradient(var(--_pressed), var(--_pressed));
+}
+.pana-button:focus { outline: none; }
+/* Keyboard only: one soft halo. Transparent outline keeps a ring in forced-colors mode. */
+.pana-button:focus-visible:where(html:not([data-pana-input="touch"]) *) {
+  outline: var(--pana-focus-ring-width) solid transparent;
+  outline-offset: 0;
+  box-shadow: var(--pana-focus-ring-soft);
+}
+
+/* Disabled and busy: keep the button in the tab order, block the action */
+.pana-button:disabled,
+.pana-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+  background-image: none;
+}
+.pana-button[aria-busy="true"] {
+  opacity: 1;
+  color: transparent;
+}
+.pana-button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  background-color: var(--_fg);
+  /* A 135 degree arc with round caps */
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-dasharray='11.78 19.63'/%3E%3C/svg%3E");
+  animation: pana-button-spin var(--pana-motion-duration-spin) linear infinite;
+}
+
+@keyframes pana-button-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pana-button { transition: none; }
+}
+
+/* Elevation: raises a floating button above content */
+.pana-button--elevation-low  { box-shadow: var(--pana-shadow-low); }
+.pana-button--elevation-med  { box-shadow: var(--pana-shadow-medium); }
+.pana-button--elevation-high { box-shadow: var(--pana-shadow-high); }

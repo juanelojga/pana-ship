@@ -1,0 +1,69 @@
+/*
+ * Markdown: typography for rendered markdown / rich text.
+ *
+ *   <div class="pana-markdown" role="document">
+ *     <h2>Heading</h2><p>Text with <code>code</code> and <a href="#">links</a>.</p>
+ *     <ul><li>Item</li></ul><blockquote>Quote</blockquote><pre><code>block</code></pre>
+ *   </div>
+ *
+ * Styles plain HTML children, so it takes the output of any markdown renderer.
+ * Line length caps at --pana-markdown-measure (72ch).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-markdown {
+  --_measure: var(--pana-markdown-measure, 72ch);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-body);
+  line-height: var(--pana-font-line-height-body);
+  overflow-wrap: break-word;
+}
+.pana-markdown > :first-child { margin-top: 0; }
+.pana-markdown > :last-child { margin-bottom: 0; }
+.pana-markdown :is(h1, h2, h3, h4) {
+  max-width: var(--_measure);
+  margin: var(--pana-space-5) 0 var(--pana-space-3);
+  font-weight: var(--pana-font-weight-semibold);
+}
+.pana-markdown h1 { font-family: var(--pana-font-family-title); font-weight: var(--pana-font-weight-title); font-size: var(--pana-font-size-title); line-height: var(--pana-font-line-height-title); }
+.pana-markdown h2 { font-size: var(--pana-font-size-heading); line-height: var(--pana-font-line-height-heading); }
+.pana-markdown :is(h3, h4) { font-size: var(--pana-font-size-large); line-height: var(--pana-font-line-height-large); }
+.pana-markdown :is(p, ul, ol, pre, table) { max-width: var(--_measure); margin: var(--pana-space-3) 0; }
+.pana-markdown :is(ul, ol) { padding-inline-start: var(--pana-space-5); }
+.pana-markdown ul { list-style: disc; }
+.pana-markdown ol { list-style: decimal; }
+/* The measure is the text width: padding sits outside it. */
+.pana-markdown :is(ul, ol, pre, blockquote) { box-sizing: content-box; }
+.pana-markdown li + li { margin-top: var(--pana-space-0-5); }
+.pana-markdown a { color: var(--pana-color-text-link); text-decoration: underline; text-underline-offset: 2px; }
+.pana-markdown a:focus-visible { outline: var(--pana-focus-ring-width) solid var(--pana-color-focus-ring); outline-offset: 2px; border-radius: var(--pana-radius-inner); }
+.pana-markdown strong { font-weight: var(--pana-font-weight-semibold); }
+.pana-markdown blockquote {
+  max-width: var(--_measure);
+  margin: var(--pana-space-4) 0;
+  padding-inline-start: var(--pana-space-4);
+  border-inline-start: var(--pana-space-0-5) solid var(--pana-color-border-strong);
+  color: var(--pana-color-text-secondary);
+}
+.pana-markdown code {
+  padding: 0 var(--pana-space-1);
+  border-radius: var(--pana-radius-inner);
+  background-color: var(--pana-color-background-muted);
+  font-family: var(--pana-font-family-code);
+  font-size: 0.9em;
+}
+.pana-markdown pre {
+  font-family: monospace; /* sets the line box; the code inside uses the code font */
+  padding: var(--pana-space-3);
+  border-radius: var(--pana-radius-element);
+  background-color: var(--pana-color-background-muted);
+  overflow-x: auto;
+}
+.pana-markdown pre code { padding: 0; background: none; }
+.pana-markdown hr { margin: var(--pana-space-4) 0; border: 0; border-top: var(--pana-border-width) solid var(--pana-color-border); }
