@@ -26,12 +26,12 @@ class Ship(unittest.TestCase):
             name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "owner"}, payload=fields
         )
 
-    def setup_project(self, trusted: str = "feature/app-1") -> None:
+    def setup_project(self, push_fixes: bool = False) -> None:
         with patch("subprocess.run") as tool:
             tool.return_value.stdout = json.dumps(BOARDS)
             self.assertEqual(self.call("projects_synced"), {"ok": True, "count": 2})
         self.assertEqual(
-            self.call("project_saved", project="a", repository="acme/app", trusted=trusted),
+            self.call("project_saved", project="a", repository="acme/app", push_fixes=push_fixes),
             {"ok": True},
         )
 
@@ -39,16 +39,19 @@ class Ship(unittest.TestCase):
         self.setup_project()
         data = self.call("dashboard")
         self.assertEqual([p["repository"] for p in data["projects"]], ["acme/app", "acme/web"])
-        self.assertEqual(data["projects"][0]["trusted"], "feature/app-1")
+        for project in data["projects"]:
+            self.assertNotIn("trusted", project)
+            self.assertIs(project["push_fixes"], False)
         self.assertFalse(
-            self.call("project_saved", project="a", repository="../bad", trusted="")["ok"]
+            self.call("project_saved", project="a", repository="../bad", push_fixes=False)["ok"]
         )
-        for branch in ["*", "release/next", "main", "../x", "hotfix/*"]:
-            self.assertFalse(
-                self.call("project_saved", project="a", repository="acme/app", trusted=branch)["ok"]
-            )
         self.assertFalse(
-            self.call("project_saved", project="none", repository="acme/app", trusted="")["ok"]
+            self.call("project_saved", project="a", repository="acme/app", push_fixes="true")["ok"]
+        )
+        self.assertFalse(
+            self.call("project_saved", project="none", repository="acme/app", push_fixes=False)[
+                "ok"
+            ]
         )
         for name in ["projects_synced", "project_saved", "review_started", "dashboard", "overview"]:
             self.assertFalse(
@@ -56,7 +59,7 @@ class Ship(unittest.TestCase):
             )
 
     def test_review_cache(self) -> None:
-        self.setup_project("")
+        self.setup_project()
         host = Host(self)
         host.scan()
         row = self.call("dashboard")["projects"][0]["reviews"][0]
@@ -74,10 +77,12 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.diffs, 3)
 
     def test_verified_commit_and_second_review(self) -> None:
-        self.setup_project()
+        self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
+        host.pr["head"]["ref"] = "bugfix/app-1-new-branch"
         host.scan()
+        self.assertEqual(host.commit_branch, "bugfix/app-1-new-branch")
         current = self.call("dashboard")["projects"][0]["reviews"][0]
         self.assertNotIn("standards", current["result"])
         rows = trick.call(
@@ -92,15 +97,35 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_no_unsafe_push(self) -> None:
+    def test_pushes_require_opt_in_even_after_a_cached_review(self) -> None:
         self.setup_project()
+        first = Host(self)
+        first.bug()
+        first.scan()
+        self.assertFalse(any(path.endswith("/dispatches") for path in first.calls))
+        self.assertNotIn("/graphql", first.calls)
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "findings")
+        self.assertTrue(
+            self.call("project_saved", project="a", repository="acme/app", push_fixes=True)["ok"]
+        )
+        second = Host(self)
+        second.bug()
+        second.scan()
+        self.assertEqual(second.commit_branch, "feature/app-1")
+
+    def test_no_unsafe_push(self) -> None:
+        self.setup_project(push_fixes=True)
         for scenario in (
             "draft",
             "fork",
             "protected",
             "failed",
             "moved",
-            "untrusted",
+            "release",
+            "default",
+            "main",
+            "master",
             "no_ticket",
             "ambiguous",
         ):
@@ -111,8 +136,12 @@ class Ship(unittest.TestCase):
                 host.pr["draft"] = scenario == "draft"
                 host.verified = scenario != "failed"
                 host.moved = scenario == "moved"
-                if scenario == "untrusted":
-                    host.pr["head"]["ref"] = "other/app-1"
+                if scenario in {"release", "default", "main", "master"}:
+                    host.pr["title"] = "APP-1"
+                    host.pr["head"]["ref"] = {
+                        "release": "release/stable",
+                        "default": "trunk",
+                    }.get(scenario, scenario)
                 if scenario == "fork":
                     host.pr["head"]["repo"]["full_name"] = "fork/app"
                 if scenario == "no_ticket":
@@ -126,14 +155,13 @@ class Ship(unittest.TestCase):
                 if scenario in {"failed", "moved"}:
                     self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
 
-    def test_remapping_never_transfers_trust(self) -> None:
-        self.setup_project()
+    def test_remapping_disables_verified_fixes(self) -> None:
+        self.setup_project(push_fixes=True)
+        self.assertIs(self.call("dashboard")["projects"][0]["push_fixes"], True)
         self.assertTrue(
-            self.call(
-                "project_saved", project="a", repository="other/app", trusted="feature/app-1"
-            )["ok"]
+            self.call("project_saved", project="a", repository="other/app", push_fixes=True)["ok"]
         )
-        self.assertEqual(self.call("dashboard")["projects"][0]["trusted"], "")
+        self.assertIs(self.call("dashboard")["projects"][0]["push_fixes"], False)
 
     def test_limits_active_scans(self) -> None:
         self.setup_project()
@@ -143,7 +171,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(start.call_count, 1)
 
     def test_ticket_change_refreshes_review(self) -> None:
-        self.setup_project("")
+        self.setup_project()
         host = Host(self)
         host.scan()
         host.requirement = "Also handle duplicate input."
@@ -151,7 +179,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.jobs, 4)
 
     def test_failed_verification_does_not_rebill_review(self) -> None:
-        self.setup_project()
+        self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
         host.verified = False
@@ -160,7 +188,7 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs), (1, 3))
 
     def test_stale_after_push_does_not_abort_other_prs(self) -> None:
-        self.setup_project()
+        self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
         host.after_push_changed = True
@@ -171,7 +199,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(rows[1]["result"]["status"], "blocked")
 
     def test_changed_ticket_during_verification_blocks_commit(self) -> None:
-        self.setup_project()
+        self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
         host.change_during_verification = True
@@ -180,7 +208,7 @@ class Ship(unittest.TestCase):
         self.assertNotIn("/graphql", host.calls)
 
     def test_no_second_attempt_on_unresolved_findings(self) -> None:
-        self.setup_project()
+        self.setup_project(push_fixes=True)
         host = Host(self)
         host.bug()
         host.unresolved = True
@@ -227,6 +255,7 @@ class Host:
     def __init__(self, test: Ship) -> None:
         self.test = test
         self.diffs = self.jobs = 0
+        self.commit_branch = ""
         self.pr: dict[str, Any] = {
             "number": 7,
             "title": "Fix wallet",
@@ -275,7 +304,7 @@ class Host:
         if "/branches/" in path:
             return {"protected": self.protected, "commit": {"sha": self.pr["head"]["sha"]}}
         if path == "/repos/acme/app":
-            return {"default_branch": "main"}
+            return {"default_branch": "trunk"}
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHkK"}
         if path.endswith("/dispatches"):
@@ -292,7 +321,9 @@ class Host:
                 "conclusion": "success" if self.verified else "failure",
             }
         if path == "/graphql":
-            assert body and body["variables"]["input"]["expectedHeadOid"] == "a" * 40
+            assert body
+            self.commit_branch = body["variables"]["input"]["branch"]["branchName"]
+            assert body["variables"]["input"]["expectedHeadOid"] == "a" * 40
             self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "d" * 40}}
             if self.after_push_changed:
                 self.pr["head"]["sha"] = "e" * 40

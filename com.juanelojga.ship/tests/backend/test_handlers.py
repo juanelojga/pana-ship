@@ -60,7 +60,7 @@ class Handlers(unittest.TestCase):
 
     def test_project_saved_replies(self) -> None:
         reply = self.run_handler(
-            "EVENT", "project_saved", project="a", repository="demo", trusted=""
+            "EVENT", "project_saved", project="a", repository="demo", push_fixes=False
         )
         self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
 

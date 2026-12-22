@@ -173,7 +173,7 @@ def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
         and old.get("complete")
         and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
-        and old.get("trusted") == project["trusted"]
+        and old.get("push_fixes", False) == bool(project["push_fixes"])
     ):
         return False
     return bool(old.get("fingerprint") == fingerprint(tickets.get(key)))
@@ -197,14 +197,18 @@ class Scan:
         return self.rules[sha]
 
     def read_only(self, pr: Data) -> bool:
+        branch = pr["head"]["ref"]
         return bool(
             pr["draft"]
-            or pr["head"]["ref"] not in self.project["trusted"].split()
+            or not self.project["push_fixes"]
+            or not branch
+            or branch in {"main", "master", "HEAD", "release"}
+            or branch.startswith(("refs/", "release/"))
             or (pr["head"].get("repo") or {}).get("full_name", "").lower()
             != self.project["repository"].lower()
         )
 
-    def trusted(self, pr: Data) -> None:
+    def require_writable(self, pr: Data) -> None:
         branch = pr["head"]["ref"]
         if self.read_only(pr):
             raise Fail("Read-only branch. Review these findings manually.")
@@ -215,18 +219,17 @@ class Scan:
             raise Fail("Protected or changed branch. No fix pushed.")
         with trick.db() as db:
             if not db.execute(
-                "UPDATE projects SET updated=? WHERE run=? AND trusted=? AND repository=?",
+                "UPDATE projects SET updated=? WHERE run=? AND push_fixes=1 AND repository=?",
                 (
                     int(time.time()),
                     self.project["run"],
-                    self.project["trusted"],
                     self.project["repository"],
                 ),
             ).rowcount:
                 raise Fail("Project settings changed. No fix pushed.")
 
     def verify(self, pr: Data, files: list[dict[str, str]], result: Data) -> None:
-        self.trusted(current(self.root, pr))
+        self.require_writable(current(self.root, pr))
         dispatch = github(
             self.root + "/actions/workflows/ship-verify.yml/dispatches",
             {"ref": BASE, "inputs": {"head": pr["head"]["sha"], "files": json.dumps(files)}},
@@ -248,7 +251,7 @@ class Scan:
         raise Fail("Verification failed, expired or used another base. No fix pushed.")
 
     def fix(self, pr: Data, result: Data, issues: list[Data], card: Data) -> str:
-        self.trusted(current(self.root, pr))
+        self.require_writable(current(self.root, pr))
         sha = pr["head"]["sha"]
         paths = {issue["path"] for issue in issues if editable(issue["path"])}
         if not paths or len(paths) > EDIT_LIMIT:
@@ -264,7 +267,7 @@ class Scan:
         latest = Tickets(self.project["id"]).get(result["ticket"])
         if fingerprint(latest) != result["fingerprint"]:
             raise Fail("Board requirements changed. Scan again before fixing.")
-        self.trusted(current(self.root, pr))
+        self.require_writable(current(self.root, pr))
         reply = github("/graphql", commit_input(self.project["repository"], pr, files))
         if reply.get("errors"):
             raise Fail("GitHub declined the commit. Check the branch and scan again.")
@@ -293,7 +296,7 @@ class Scan:
             "title": pr["title"],
             "branch": pr["head"]["ref"],
             "draft": pr["draft"],
-            "trusted": self.project["trusted"],
+            "push_fixes": bool(self.project["push_fixes"]),
             "model": "",
         }
         try:

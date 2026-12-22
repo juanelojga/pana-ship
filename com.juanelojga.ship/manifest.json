@@ -8,7 +8,7 @@
   "events": {
     "projects_synced": { "schema": {}, "handler": "scripts/run.sh" },
     "project_saved": {
-      "schema": { "project": "string", "repository": "string", "trusted": "string" },
+      "schema": { "project": "string", "repository": "string", "push_fixes": "boolean" },
       "handler": "scripts/run.sh"
     },
     "review_started": {

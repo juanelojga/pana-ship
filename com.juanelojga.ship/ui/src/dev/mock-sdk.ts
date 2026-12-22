@@ -5,7 +5,7 @@ import type { Project, Review } from '../lib/api';
 interface Db {
   projects: Project[];
 }
-const KEY = 'mock-com.juanelojga.ship';
+const KEY = 'mock-com.juanelojga.ship-v2';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -56,7 +56,7 @@ function seed(): Db {
         id: 'demo',
         prefix: 'APP',
         repository: 'example/workspace',
-        trusted: '',
+        push_fixes: false,
         run: '',
         scanned: now() - 300,
         error: '',
@@ -71,7 +71,7 @@ function seed(): Db {
         id: 'docs',
         prefix: 'DOC',
         repository: '',
-        trusted: '',
+        push_fixes: false,
         run: '',
         scanned: 0,
         error: '',
@@ -118,17 +118,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
-      let names = String(input.trusted).trim().split(/\s+/).filter(Boolean);
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
-      if (
-        names.some(
-          (n) =>
-            !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(n) ||
-            /^(main|master|HEAD|release)$|^(refs|release)\/|\.\.|\/\/|[./]$/.test(n),
-        )
-      )
-        return { ok: false, error: 'Use exact feature branch names separated by spaces.' };
       const p = db.projects.find((p) => p.id === input.project);
       if (!p || p.run)
         return {
@@ -136,11 +127,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           error: 'Select an available project and wait for any review to finish.',
         };
       if (repository !== p.repository) {
-        if (p.repository) names = [];
         p.reviews = [];
         p.scanned = 0;
       }
-      Object.assign(p, { repository, trusted: [...new Set(names)].join(' '), error: '' });
+      const push_fixes =
+        (!p.repository || p.repository === repository) && input.push_fixes === true;
+      Object.assign(p, { repository, push_fixes, error: '' });
       return { ok: true };
     },
     review_started: (db, { project, refresh }) => {
