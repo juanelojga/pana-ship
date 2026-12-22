@@ -9,14 +9,14 @@ from pathlib import PurePosixPath
 from repository_context import SECRET, UNAVAILABLE, sensitive
 
 Read = Callable[[str], str | None]
-SHIP_TEST = re.compile(r"(?:[\w-]+/)*__tests__/ship_\w+\.test\.[jt]sx?\Z")
+SHIP_TEST = re.compile(r"(?:(?:[\w-]+/)*__tests__/ship_\w+\.test|tests/test_ship_\w+)\.[jt]sx?\Z")
 MATCHER = re.compile(
     r"\.(?:toBeInTheDocument|toBeDisabled|toBeEnabled|toHaveAttribute|toBeVisible|toHaveTextContent)\("
 )
 
 
 def setup_lines(path: str, test: str, read: Read) -> list[str]:
-    if not SHIP_TEST.fullmatch(path) or "jest." not in test or "@testing-library/react" not in test:
+    if not SHIP_TEST.fullmatch(path) or "vitest" in test or "@testing-library/react" not in test:
         return []
     for parent in PurePosixPath(path).parents:
         data = read(str(parent / "package.json"))
@@ -24,7 +24,7 @@ def setup_lines(path: str, test: str, read: Read) -> list[str]:
             continue
         package = json.loads(data)
         deps = {**package.get("dependencies", {}), **package.get("devDependencies", {})}
-        if "jest" not in deps:
+        if "jest" not in deps or ("vitest" in deps and "jest." not in test):
             return []
         lines = []
         if (
@@ -57,5 +57,8 @@ def repair(path: str, test: str, read: Read) -> dict[str, str] | None:
         return None
     if not lines:
         return None
-    contents = "\n".join([*lines, test])
+    # Keep Jest environment directives and leading comments ahead of the imports.
+    header = re.match(r"(?:\s|//[^\n]*\n|/\*.*?\*/)*", test, re.S)
+    offset = header.end() if header else 0
+    contents = test[:offset] + "\n".join([*lines, test[offset:]])
     return {"path": path, "contents": base64.b64encode(contents.encode()).decode()}

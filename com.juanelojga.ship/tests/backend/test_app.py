@@ -253,11 +253,15 @@ test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument()
             ),
             "web/__mocks__/@radix-ui/react-dialog.js": "module.exports = {Root: () => null};",
         }
-        # The test was absent from the parent of Ship's commit.
+        retry.ci = "missing"
         retry.scan(refresh=True)
         self.assertFalse(retry.pushed, "Existing user tests must stay unchanged")
         retry.absent.add((path, "a" * 40))
+        retry.ci = "success"
         retry.scan(refresh=True)
+        self.assertFalse(retry.pushed, "Leave passing tests alone")
+        retry.ci = "failure"
+        retry.scan()
         self.assertEqual(
             retry.pushed,
             {
@@ -265,7 +269,7 @@ test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument()
                 'jest.unmock("@radix-ui/react-dialog");\n' + original
             },
         )
-        self.assertEqual(retry.jobs, 6)
+        self.assertEqual(retry.jobs, 8)
         self.assertEqual(retry.calls.count("/graphql"), 1)
 
     def test_new_jest_test_gets_matcher_setup_before_push(self) -> None:
@@ -283,6 +287,24 @@ test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument()
             host.pushed["src/__tests__/ship_panel.test.jsx"].startswith(
                 'import "@testing-library/jest-dom";'
             )
+        )
+
+    def test_jest_setup_keeps_the_environment_docblock_first(self) -> None:
+        host = self.large_fix()
+        host.workflow = False
+        host.sources["package.json"] = (
+            '{"devDependencies":{"jest":"1","@testing-library/jest-dom":"1"}}'
+        )
+        path = "tests/test_ship_panel.jsx"
+        directive = "/** @jest-environment jsdom */\n"
+        host.proposals[0].update(
+            test_path=path,
+            test=directive + 'import {render} from "@testing-library/react"; '
+            'test("on",()=>expect(button).toBeDisabled());',
+        )
+        host.scan()
+        self.assertTrue(
+            host.pushed[path].startswith(directive + 'import "@testing-library/jest-dom";')
         )
 
     def test_large_verified_fix_sends_exact_commit_in_compact_form(self) -> None:

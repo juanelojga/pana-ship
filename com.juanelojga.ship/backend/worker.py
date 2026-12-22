@@ -210,6 +210,18 @@ def fingerprint(card: Data) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
 
 
+def unverified_parent(project: Data, pr: Data) -> str | None:
+    sha = pr["head"]["sha"]
+    with trick.db() as db:
+        previous = db.execute(
+            """SELECT head FROM reviews WHERE project=? AND repository=? AND number=?
+               AND json_type(result,'$.fix')='text' AND json_extract(result,'$.fix')=?
+               AND json_extract(result,'$.verification') IS NULL LIMIT 1""",
+            (project["id"], project["repository"], pr["number"], sha),
+        ).fetchone()
+    return str(previous["head"]) if previous else None
+
+
 def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
     with trick.db() as db:
         row = db.execute(
@@ -238,6 +250,8 @@ def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> bool:
     root = "/repos/" + project["repository"]
     ci = checks.collect(root, pr["head"]["sha"])
     current(root, pr)
+    if not ci_only and ci["state"] == "failed" and unverified_parent(project, pr):
+        return False
     old["ci"] = ci
     if old["status"] in ("ready", "ci"):
         old["status"] = "ready" if ci["state"] == "passed" else "ci"
@@ -349,16 +363,10 @@ class Scan:
         if not candidates:
             return None
         sha = pr["head"]["sha"]
-        with trick.db() as db:
-            previous = db.execute(
-                """SELECT head FROM reviews WHERE project=? AND repository=? AND number=?
-                   AND json_type(result,'$.fix')='text' AND json_extract(result,'$.fix')=?
-                   AND json_extract(result,'$.verification') IS NULL LIMIT 1""",
-                (self.project["id"], self.project["repository"], pr["number"], sha),
-            ).fetchone()
+        previous = unverified_parent(self.project, pr)
         if previous:
             for path in candidates:
-                if source(self.root, path, previous["head"]) is None:
+                if source(self.root, path, previous) is None:
                     test = source(self.root, path, sha)
                     if test:
                         return jest_setup.repair(path, test, lambda p: source(self.root, p, sha))
@@ -400,7 +408,9 @@ class Scan:
             if issues:
                 result["reason"] = "Read-only branch. Review these findings manually."
             return None
-        repair = self.prior_test(pr, diff)
+        repair = (
+            self.prior_test(pr, diff) if result["ci"]["state"] in {"failed", "missing"} else None
+        )
         if not issues and not repair:
             return None
         self.progress("preparing")
