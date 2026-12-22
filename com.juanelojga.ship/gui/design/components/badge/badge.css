@@ -1,0 +1,76 @@
+/*
+ * Badge: a short status or label pill.
+ *
+ *   <span class="pana-badge pana-badge--success">Done</span>
+ *
+ * Status:  neutral (default), --info, --success, --warning, --error
+ * Tints:   --blue, --cyan, --green, --orange, --pink, --purple,
+ *          --red, --teal, --yellow (soft background, dark text)
+ * Size:    --sm, a compact count pill (stays round for one digit), sized for
+ *          section titles and list rows: <span class="pana-badge pana-badge--sm pana-badge--info">3</span>
+ * A leading <svg> icon is sized for you.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-badge {
+  --_bg: var(--pana-color-neutral);
+  --_fg: var(--pana-color-text-primary);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pana-space-1);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--pana-radius-full);
+  background-color: var(--_bg);
+  color: var(--_fg);
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-secondary);
+  font-weight: var(--pana-font-weight-medium);
+  line-height: var(--pana-font-line-height-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.pana-badge > svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+/* Size: compact count pill. Ignores the case and family of a mono/caps parent (section titles). */
+.pana-badge--sm {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+  font-family: var(--pana-font-family);
+  font-size: var(--pana-font-size-caption);
+  line-height: var(--pana-font-line-height-caption);
+  text-transform: none;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+/* Status */
+.pana-badge--info    { --_bg: var(--pana-color-info);    --_fg: var(--pana-color-on-info); }
+.pana-badge--success { --_bg: var(--pana-color-success); --_fg: var(--pana-color-on-success); }
+.pana-badge--warning { --_bg: var(--pana-color-warning); --_fg: var(--pana-color-on-warning); }
+.pana-badge--error   { --_bg: var(--pana-color-danger);  --_fg: var(--pana-color-on-danger); }
+
+/* Tints */
+.pana-badge--blue   { --_bg: var(--pana-tint-blue);   --_fg: var(--pana-tint-on-blue); }
+.pana-badge--cyan   { --_bg: var(--pana-tint-cyan);   --_fg: var(--pana-tint-on-cyan); }
+.pana-badge--green  { --_bg: var(--pana-tint-green);  --_fg: var(--pana-tint-on-green); }
+.pana-badge--orange { --_bg: var(--pana-tint-orange); --_fg: var(--pana-tint-on-orange); }
+.pana-badge--pink   { --_bg: var(--pana-tint-pink);   --_fg: var(--pana-tint-on-pink); }
+.pana-badge--purple { --_bg: var(--pana-tint-purple); --_fg: var(--pana-tint-on-purple); }
+.pana-badge--red    { --_bg: var(--pana-tint-red);    --_fg: var(--pana-tint-on-red); }
+.pana-badge--teal   { --_bg: var(--pana-tint-teal);   --_fg: var(--pana-tint-on-teal); }
+.pana-badge--yellow { --_bg: var(--pana-tint-yellow); --_fg: var(--pana-tint-on-yellow); }

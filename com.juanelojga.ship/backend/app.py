@@ -1,0 +1,177 @@
+"""Owner-only Ship handlers. Network work runs outside SQLite transactions."""
+
+import json
+import re
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import board
+from pana_trick import Fail, Result, Trick
+
+MIGRATIONS = [
+    """
+CREATE TABLE projects(
+ id TEXT PRIMARY KEY, prefix TEXT, repository TEXT, trusted TEXT DEFAULT '',
+ active INTEGER DEFAULT 1, run TEXT DEFAULT '', updated INTEGER DEFAULT 0,
+ error TEXT DEFAULT '', scanned INTEGER DEFAULT 0
+);
+CREATE TABLE reviews(
+ id INTEGER PRIMARY KEY, project TEXT, repository TEXT, number INTEGER,
+ head TEXT, base TEXT, created INTEGER, result TEXT
+);
+CREATE INDEX history ON reviews(project,repository,number,id);
+CREATE TABLE queue(
+ project TEXT, repository TEXT, number INTEGER, review INTEGER REFERENCES reviews(id),
+ PRIMARY KEY(project,repository,number)
+);
+"""
+]
+trick = Trick(MIGRATIONS)
+LEASE = 1800
+
+
+def owner() -> None:
+    if trick.env.get("TRICK_CALLER_ROLE") != "owner":
+        raise Fail("Only the owner can use Ship.")
+
+
+@trick.handler("overview")
+def overview() -> Result:
+    owner()
+    with trick.db() as conn:
+        return {"count": conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]}
+
+
+@trick.handler("projects_synced")
+def projects_synced() -> Result:
+    owner()
+    rows = board.projects()
+    with trick.db() as conn:
+        if conn.execute(
+            "SELECT 1 FROM projects WHERE run!='' AND updated>?", (time.time() - LEASE,)
+        ).fetchone():
+            raise Fail("Wait for the current review to finish.")
+        conn.execute("UPDATE projects SET active=0")
+        conn.executemany(
+            """INSERT INTO projects(id,prefix,repository) VALUES (?,?,?)
+        ON CONFLICT(id) DO UPDATE SET active=1,prefix=excluded.prefix,
+        repository=CASE WHEN projects.repository='' THEN excluded.repository
+                        ELSE projects.repository END""",
+            rows,
+        )
+    return {"count": len(rows)}
+
+
+@trick.handler("project_saved")
+def project_saved() -> Result:
+    owner()
+    project = trick.payload("project")
+    repo = trick.payload("repository").strip()
+    names = trick.payload("trusted").split()
+    if not board.valid_repo(repo):
+        raise Fail("Enter a GitHub repository as owner/name.")
+    for name in names:
+        if (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", name)
+            or name in {"main", "master", "HEAD", "release"}
+            or name.startswith(("refs/", "release/"))
+            or ".." in name
+            or "//" in name
+            or name.endswith((".", "/"))
+        ):
+            raise Fail("Use exact feature branch names separated by spaces.")
+    with trick.db() as conn:
+        if not conn.execute(
+            """UPDATE projects SET repository=?,
+          trusted=CASE WHEN repository='' OR repository=? THEN ? ELSE '' END,
+          scanned=CASE WHEN repository=? THEN scanned ELSE 0 END,error='',run=''
+          WHERE id=? AND active=1 AND (run='' OR updated<=?)""",
+            (repo, repo, " ".join(dict.fromkeys(names)), repo, project, time.time() - LEASE),
+        ).rowcount:
+            raise Fail("Select an available project and wait for any review to finish.")
+    return None
+
+
+@trick.handler("review_started")
+def review_started() -> Result:
+    owner()
+    project = trick.payload("project")
+    refresh = trick.payload("refresh", bool)
+    host_python = "/opt/mano/system/.venv/bin/python"
+    run = uuid.uuid4().hex
+    now = int(time.time())
+    with trick.db() as conn:
+        if not conn.execute(
+            """UPDATE projects SET run=?,updated=?,error=''
+          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)""",
+            (run, now, project, now - LEASE),
+        ).rowcount:
+            raise Fail("Choose a connected project with no review running.")
+    try:
+        subprocess.Popen(  # noqa: S603
+            [
+                host_python if Path(host_python).exists() else sys.executable,
+                str(Path(__file__).with_name("worker.py").resolve()),
+                run,
+                str(int(refresh)),
+            ],
+            env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        with trick.db() as conn:
+            conn.execute("UPDATE projects SET run='' WHERE run=?", (run,))
+        raise Fail("Could not start the review worker.") from None
+    return {"run": run}
+
+
+@trick.handler("dashboard")
+def dashboard() -> Result:
+    owner()
+    with trick.db() as conn:
+        projects = []
+        for row in conn.execute("SELECT * FROM projects WHERE active=1 ORDER BY prefix"):
+            project = dict(row)
+            if project["run"] and project["updated"] <= time.time() - LEASE:
+                project.update(run="", error="Review interrupted. Start again to resume.")
+            rows = conn.execute(
+                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
+                json_remove(r.result,'$.standards','$.requirements',
+                '$.trusted','$.fingerprint') AS result
+                FROM reviews r JOIN queue q ON q.review=r.id
+                WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
+                (row["id"], row["repository"]),
+            )
+            project["reviews"] = [{**dict(r), "result": json.loads(r["result"])} for r in rows]
+            projects.append(project)
+    return {"projects": projects}
+
+
+@trick.handler("review_history")
+def review_history() -> Result:
+    owner()
+    review = trick.param("review", int)
+    with trick.db() as conn:
+        rows = conn.execute(
+            """SELECT r.id,r.number,r.head,r.base,r.created,r.id=q.review AS current,
+        json_remove(r.result,'$.trusted','$.fingerprint') AS result
+        FROM queue q JOIN reviews r USING(project,repository,number)
+        JOIN projects p ON p.id=q.project AND p.repository=q.repository
+        WHERE p.active=1 AND q.review=? ORDER BY r.id DESC LIMIT 6""",
+            (review,),
+        ).fetchall()
+    if not rows:
+        raise Fail("Review changed. Refresh the queue.")
+    return {"reviews": [{**dict(r), "result": json.loads(r["result"])} for r in rows]}
+
+
+# pana:handlers (npm run trick:add inserts new handlers above this line)
+
+if __name__ == "__main__":
+    trick.run()

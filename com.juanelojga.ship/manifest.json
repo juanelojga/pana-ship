@@ -1,0 +1,28 @@
+{
+  "id": "com.juanelojga.ship",
+  "name": "Ship",
+  "version": "0.1.0",
+  "icon": "hugeicons:security-check",
+  "entrypoint": "gui/index.html",
+  "app_support_dir": "com.juanelojga.ship",
+  "events": {
+    "projects_synced": { "schema": {}, "handler": "scripts/run.sh" },
+    "project_saved": {
+      "schema": { "project": "string", "repository": "string", "trusted": "string" },
+      "handler": "scripts/run.sh"
+    },
+    "review_started": {
+      "schema": { "project": "string", "refresh": "boolean" },
+      "handler": "scripts/run.sh"
+    }
+  },
+  "queries": {
+    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "dashboard": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "review_history": {
+      "params": { "review": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    }
+  }
+}
