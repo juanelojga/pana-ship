@@ -6,7 +6,7 @@ interface Db {
   projects: Project[];
   merged?: string[];
 }
-const KEY = 'mock-com.juanelojga.ship-v2';
+const KEY = 'mock-com.juanelojga.ship-v3';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -35,6 +35,19 @@ const sample = (
 });
 function seed(): Db {
   const invoice = sample(4, 208, 'Keep invoice totals in sync', 'APP-84', 'a2d28c3', 'findings');
+  invoice.result.status = 'partial';
+  invoice.result.reason = 'Some files need manual review. Automatic fixes are off.';
+  invoice.result.scope = {
+    total: 3,
+    reviewed: 2,
+    incomplete: true,
+    indexed: 84,
+    sources: ['src/invoices.py', 'src/totals.py', 'tests/test_invoice.py'],
+    dependencies: { 'src/invoices.py': ['src/totals.py'] },
+    skipped: [{ path: 'public/logo.png', reason: 'Binary or oversized file' }],
+    recovered: ['tests/test_invoice.py'],
+    limitations: ['Only a sample of potential callers and tests was searched.'],
+  };
   invoice.result.requirements = {
     summary: 'A removed line still counts toward the subtotal.',
     findings: [

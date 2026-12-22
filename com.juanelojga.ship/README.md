@@ -2,9 +2,15 @@
 
 Sync Board, pick a project and save its GitHub repository if Board leaves it blank. Ship keeps this mapping locally. Choose **List open PRs** to see PRs targeting `release/next` without spending Claude credits. Click **Review** on a single row or ask Pana to “Review APP PR #12”. Ship reviews only that PR and stops. Choose another PR after the review finishes. Branch or title must identify one Board key for that project, such as `feature/app-42-search`. Drafts and forks can be reviewed.
 
-Ship uses the shared Board command, Pana's GitHub connector, and Claude Connector with background calls. Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends the diff, repository guidance and matching ticket data to Claude on that account. Each uncached complete review uses two independent calls. Fix proposals and re-reviews use more credits. No scheduled work starts.
+Ship uses the shared Board command, Pana's GitHub connector, and Claude Connector with background calls. Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends the diff, a bounded repository path index, selected source excerpts, inferred dependencies, repository guidance and matching ticket data to Claude on that account. Each uncached complete review uses two independent calls. Fix proposals and re-reviews use more credits. No scheduled work starts.
 
 Results live in the trick's private SQLite database. Dashboard reads are local. Saved reviews include PRs that may since have closed. Ship checks the selected PR’s GitHub metadata and Board requirements. It can reuse completed reports for unchanged head, base, title, branch, draft, ticket and push settings. Use **Review again** on one row to retry failed verification or use a newer model. Changing repositories turns off verified pushes. Large, binary and incomplete diffs may require manual review. An interrupted worker can be retried after 30 minutes of inactivity.
+
+## What Ship reviewed
+
+Both review passes see a repository map at the selected revision. Ship reads the head and base trees and prioritizes changed files, direct imports, likely callers, tests and manifests. It infers local imports for Python and JavaScript/TypeScript. Dynamic calls, aliases and unexamined callers can be missed. The review shows selected sources, inferred edges and any limits. The context budget is 120,000 serialized characters with up to six changed files and twelve related candidates. Ship never runs repository code on Pana.
+
+If a patch is missing or incomplete, Ship tries to compare full text at the merge base and head, including additions, deletions and renames. It attempts up to twelve recoveries. Binary, oversized, likely sensitive or inaccessible files stay listed with reasons. Other readable changes still get reviewed. A **Partial review** cannot become Ready or push fixes. With no readable changes Ship skips Claude entirely. Raw source context is transient. Saved reports include file names and may quote evidence.
 
 ## Squash and merge one PR
 

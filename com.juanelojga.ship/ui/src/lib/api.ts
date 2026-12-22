@@ -18,7 +18,18 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'fixed';
+    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial';
+    scope?: {
+      reviewed: number;
+      total: number;
+      incomplete: boolean;
+      indexed?: number;
+      skipped?: { path: string; reason: string }[];
+      recovered?: string[];
+      sources?: string[];
+      dependencies?: Record<string, string[]>;
+      limitations?: string[];
+    };
     standards?: Report;
     requirements?: Report;
     reason?: string;

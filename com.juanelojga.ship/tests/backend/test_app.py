@@ -254,19 +254,73 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_incomplete_patch_and_partial_model_reply(self) -> None:
+    def test_mixed_patch_reviews_text_without_auto_fix_or_ready(self) -> None:
+        self.setup_project(push_fixes=True)
+        host = Host(self)
+        host.bug()
+        host.files.append({"filename": "public/logo.png", "changes": 0, "status": "added"})
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.jobs, 2)
+        for data in host.inputs:
+            self.assertEqual(list(data["diff"]), ["src/app.py"])
+            self.assertIn("return y", data["repository"]["files"]["src/app.py"]["head"])
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "partial")
+        row = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(row["id"])},
+        )["reviews"][0]
+        self.assertEqual(row["result"]["scope"]["skipped"][0]["path"], "public/logo.png")
+        self.assertNotIn("/graphql", host.calls)
+        self.assertFalse(any("/dispatches" in path for path in host.calls))
+
+    def test_recovers_missing_patch_using_merge_base(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        del host.files[0]["patch"]
+        host.scan()
+        data = host.inputs[0]["diff"]["src/app.py"]
+        self.assertEqual(data["before"], "return x\n")
+        self.assertEqual(data["after"], "return y\n")
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        row = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(row["id"])},
+        )["reviews"][0]
+        self.assertEqual(row["result"]["scope"]["recovered"], ["src/app.py"])
+
+    def test_no_readable_files_skips_claude(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [
+            {"filename": "x.bin", "changes": 0, "patch": "Binary files differ"},
+            {"filename": ".env", "changes": 1, "patch": "+PRIVATE"},
+        ]
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.jobs, 0)
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "partial")
+        self.assertNotIn("PRIVATE", json.dumps(row))
+
+    def test_incomplete_file_list_and_partial_model_reply(self) -> None:
         self.setup_project()
         host = Host(self)
         host.pr["changed_files"] = 2
         host.scan()
-        self.assertEqual(host.jobs, 0)
+        self.assertEqual(host.jobs, 2)
         self.assertEqual(
-            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "partial"
         )
         host.pr["changed_files"] = 1
         host.stop = "max_tokens"
         host.scan()
-        self.assertEqual(host.jobs, 1)
+        self.assertEqual(host.jobs, 3)
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
@@ -418,6 +472,15 @@ class Host:
     def __init__(self, test: Ship) -> None:
         self.test = test
         self.diffs = self.jobs = 0
+        self.inputs: list[dict[str, Any]] = []
+        self.files: list[dict[str, Any]] = [
+            {
+                "filename": "src/app.py",
+                "patch": "@@ -1 +1 @@\n-return x\n+return y",
+                "changes": 2,
+                "status": "modified",
+            }
+        ]
         self.commit_branch = ""
         self.pr: dict[str, Any] = {
             "number": 7,
@@ -457,13 +520,13 @@ class Host:
             return self.pr
         if "/files?" in path:
             self.diffs += 1
-            return [
-                {
-                    "filename": "src/app.py",
-                    "patch": "@@ -1 +1 @@\n-return x\n+return y",
-                    "changes": 2,
-                }
-            ]
+            return self.files
+        if "/git/trees/" in path:
+            return {"tree": [{"path": "src/app.py", "type": "blob", "mode": "100644", "size": 9}]}
+        if "/compare/" in path:
+            return {"merge_base_commit": {"sha": "b" * 40}}
+        if path.endswith("/contents/src/app.py?ref=" + "b" * 40):
+            return {"encoding": "base64", "content": "cmV0dXJuIHgK"}
         if "/branches/" in path:
             return {"protected": self.protected, "commit": {"sha": self.pr["head"]["sha"]}}
         if path == "/repos/acme/app":
@@ -502,6 +565,7 @@ class Host:
             return {"models": [{"id": "claude-latest"}, {"id": "old"}]}
         if path == "events/message_started":
             assert body and body["model"] == "claude-latest"
+            self.inputs.append(json.loads(body["messages"]))
             self.jobs += 1
             return {"job_id": str(self.jobs)}
         if self.jobs == 3 and self.findings:
@@ -541,6 +605,7 @@ class Host:
             patch("subprocess.Popen") as start,
             patch("board.query", side_effect=self.board),
             patch("worker.github", side_effect=self.github),
+            patch("services.github", side_effect=self.github),
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),
         ):

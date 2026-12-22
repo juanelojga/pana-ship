@@ -25,7 +25,7 @@ it('reviews only on request and displays evidence as text', async () => {
   expect(start).not.toHaveBeenCalled();
   expect(history).not.toHaveBeenCalled();
   await fireEvent.click(screen.getByText('Keep invoice totals in sync'));
-  expect(await screen.findByText('src/invoices.py')).toBeTruthy();
+  expect(await screen.findAllByText('src/invoices.py')).toHaveLength(2);
   expect(history).toHaveBeenCalledTimes(1);
   await fireEvent.click(button);
   const row = await screen.findByRole('button', { name: 'Review PR #211' });
@@ -199,4 +199,12 @@ it('allows manual merge of a blocked PR and leaves it open if GitHub declines', 
     screen.getByRole<HTMLButtonElement>('button', { name: 'Squash and merge PR #199' }).disabled,
   ).toBe(true);
   expect(screen.queryByText(/Squash merged PR/)).toBeNull();
+});
+
+it('shows the covered files, missing patches and dependency evidence', async () => {
+  render(App, { api: setup() });
+  await fireEvent.click(await screen.findByText('Keep invoice totals in sync'));
+  expect(await screen.findByText('Reviewed 2 of 3 changed files')).toBeTruthy();
+  expect(screen.getByText('public/logo.png')).toBeTruthy();
+  expect(screen.getByText(/Possible imports.*src\/totals.py/)).toBeTruthy();
 });
