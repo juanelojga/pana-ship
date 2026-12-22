@@ -11,7 +11,6 @@
   const store = new Queue(api);
   onMount(() => {
     void store.refresh();
-    return store.watch();
   });
   let selected = $state('');
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
@@ -23,11 +22,13 @@
   );
   let reviews = $derived(project?.reviews.filter((r) => r.current) ?? []);
   let running = $derived(store.projects.find((p) => p.run));
+  $effect(() => store.watch(running ? 2000 : 10000));
   let busy = $derived(store.busy || !!running);
   let listing = $state<{
     project: string;
     repository: string;
     page: number;
+    lastReviewId: number;
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
@@ -46,10 +47,26 @@
       : undefined,
   );
 
-  // A local dashboard poll must not trigger another GitHub request.
+  // Ordinary dashboard polls do not trigger GitHub requests.
   $effect(() => {
     if (!project?.repository) listing = null;
     else if (!currentList) void listPulls(1);
+  });
+
+  // A follow-up can finish while this list still shows the pre-push head.
+  $effect(() => {
+    const list = currentList;
+    if (!list?.data || list.loading || list.merging || list.mergeError || project.run) return;
+    if (
+      reviews.some(
+        (r) =>
+          r.id > list.lastReviewId &&
+          r.pushes?.length &&
+          list.data?.pulls.some((pr) => pr.number === r.number && pr.head !== r.head),
+      )
+    ) {
+      void listPulls(list.page);
+    }
   });
 
   async function listPulls(page: number) {
@@ -58,6 +75,7 @@
       project: project.id,
       repository: project.repository,
       page: currentList?.page ?? 1,
+      lastReviewId: reviews.reduce((id, r) => Math.max(id, r.id), 0),
       data: currentList?.data,
       loading: true,
       failed: currentList?.failed ?? false,
@@ -97,6 +115,24 @@
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
+  const phases = {
+    reviewing: 'Reviewing changes',
+    requirements: 'Checking ticket requirements',
+    preparing: 'Preparing fix',
+    verifying: 'Verifying fix',
+    pushing: 'Pushing fix',
+    follow_up: 'Reviewing pushed fix',
+    ci: 'Checking CI',
+  };
+  function verdict(r: Review) {
+    const status = r.result.status;
+    const count = r.pushes?.length ?? 0;
+    if (!count || status === 'fixed') return states[status][0];
+    const action = count === 1 ? 'Fix pushed' : count + ' fixes pushed';
+    if (status === 'findings') return action + ' · findings remain';
+    if (status === 'ci') return action + ' · CI ' + (r.result.ci?.state ?? 'unknown');
+    return action + ' · ' + states[status][0].toLowerCase();
+  }
   const ciKinds = [
     { kind: 'security', label: 'Security' },
     { kind: 'coverage', label: 'Coverage' },
@@ -149,7 +185,7 @@
         ? 'No Ship review'
         : outdated(saved, pr)
           ? 'Ship reviewed an earlier revision'
-          : states[saved.result.status][0],
+          : verdict(saved),
     };
     dialog.returnValue = '';
     dialog.showModal();
@@ -221,8 +257,9 @@
   }
 </script>
 
-{#snippet savedReview(r: Review, pr: Pull)}
+{#snippet savedReview(r: Review, pr: Pull, progress: string)}
   {@const earlier = outdated(r, pr)}
+  {@const pushes = r.pushes ?? []}
   {@const historyRequest = histories[r.id]}
   {@const scope = r.result.scope}
   <details
@@ -237,11 +274,18 @@
   >
     <summary>
       <span class="summary">
-        {#if earlier}
+        {#if progress}
+          <span class="pana-badge pana-badge--info">{progress}</span>
+        {:else if earlier}
           <strong>Earlier revision</strong>
         {:else}
-          <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
-            {states[r.result.status][0]}
+          <span
+            class={'pana-badge pana-badge--' +
+              (pushes.length && r.result.status === 'findings'
+                ? 'warning'
+                : states[r.result.status][1])}
+          >
+            {verdict(r)}
           </span>
           {#if scope?.list_incomplete}
             <span>Incomplete GitHub file list</span>
@@ -261,13 +305,16 @@
                 .join(' · ')}
             </strong>
           {/if}
+          {#if pushes.length && r.result.ci && r.result.status !== 'ci' && r.result.ci.state !== 'passed'}
+            <span class="meta">CI {r.result.ci.state}</span>
+          {/if}
         {/if}
         <span class="disclosure">
           Review details for #{r.number}
           <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
         </span>
       </span>
-      {#if !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
+      {#if !progress && !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
         <span class="meta reasons">
           {Object.entries(scope.skip_reasons)
             .map(([reason, count]) => reason + ' (' + count + ')')
@@ -287,8 +334,24 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {#if history[0]?.result.fix === r.head}
-          {#if history[0].result.verification}
+        {@const pushed = history.find((h) => h.result.fix === r.head)}
+        {#if pushes.length}
+          <div class="row">
+            <strong>Ship commits</strong>
+            {#each pushes as sha (sha)}
+              <a
+                class="pana-link"
+                href={'https://github.com/' + project.repository + '/commit/' + sha}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <code>{sha.slice(0, 8)}</code>
+              </a>
+            {/each}
+          </div>
+        {/if}
+        {#if pushed}
+          {#if pushed.result.verification}
             <p>Ship pushed a verified fix in this revision.</p>
           {:else}
             <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
@@ -672,8 +735,9 @@
       {#if project.repository}
         {#if running}
           <p role="status">
-            Review in progress for {running.repository}. Wait for it to finish before starting
-            another.
+            {running.phase ? phases[running.phase] : 'Review in progress'} · {running.repository}{running.active_pr
+              ? ' #' + running.active_pr
+              : ''}
           </p>
         {/if}
         {#if merged && merged.repository === project.repository}
@@ -709,6 +773,10 @@
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
+                    {@const progress =
+                      project.run && project.active_pr === pr.number && project.phase
+                        ? phases[project.phase]
+                        : ''}
                     <article class="pull">
                       <div class="pull-top">
                         <div class="identity">
@@ -750,8 +818,12 @@
                       </div>
                       {#if saved}
                         {#key saved.id}
-                          {@render savedReview(saved, pr)}
+                          {@render savedReview(saved, pr, progress)}
                         {/key}
+                      {:else if progress}
+                        <div class="summary">
+                          <span class="pana-badge pana-badge--info">{progress}</span>
+                        </div>
                       {/if}
                     </article>
                   {/each}

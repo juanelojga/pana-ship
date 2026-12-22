@@ -76,7 +76,7 @@ function seed(): Db {
   };
   const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'fixed');
   prior.current = 0;
-  prior.result.fix = 'dec2b41';
+  prior.result.fix = 'dec2b41'.padEnd(40, '0');
   const blocked = sample(1, 199, 'Export project activity', '', 'f1e303b', 'blocked');
   blocked.result.reason = 'Include one Board ticket key in the PR title or branch.';
   delete blocked.result.requirements;
@@ -138,10 +138,15 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,
+        active_pr: null,
+        phase: null,
         reviews: p.reviews
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
+            pushes: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
+              ? [r.head]
+              : [],
             result: {
               ...r.result,
               standards: undefined,

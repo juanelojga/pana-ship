@@ -4,6 +4,8 @@ Sync Board, pick a project and save its GitHub repository if Board leaves it bla
 
 Ship uses the shared Board command, Pana's GitHub connector, and Claude Connector with background calls. Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends code, Markdown and text diffs, a bounded source path index, selected source excerpts, inferred dependencies and matching ticket data to Claude on that account. Each uncached complete review uses two independent calls. Fix proposals, one retry for invalid edits or tests, and re-reviews use more credits. No scheduled work starts.
 
+During a review, the selected PR shows the current step. Ship checks progress every two seconds while visible. A **Fix pushed** badge on a follow-up review means Ship created the reviewed commit. Consecutive Ship commits show a count, even after another review of the same revision. Expand the row to see the commit links. Remaining findings and CI status refer to the latest review. Ship refreshes the open PR list after a push if it still shows the prior head.
+
 Results live in the trick's private SQLite database. Dashboard reads are local. Expand **Review details** on an open PR to see the saved report. Only open PRs on the current page appear in the list. Ask Pana for a saved review of a closed PR. Ship checks the selected PR’s GitHub metadata and Board requirements. It can reuse completed reports for unchanged head, base, title, branch, draft and ticket. Use **Review again** on one row to retry failed verification or use a newer model. Large, binary and incomplete diffs may require manual review. An interrupted worker can be retried after 30 minutes of inactivity.
 
 ## What Ship reviewed

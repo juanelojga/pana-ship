@@ -13,6 +13,7 @@ export interface Review {
   head: string;
   base: string;
   current: number;
+  pushes?: string[];
   created: number;
   result: {
     title: string;
@@ -59,6 +60,16 @@ export interface Project {
   prefix: string;
   repository: string;
   run: string;
+  active_pr?: number | null;
+  phase?:
+    | 'reviewing'
+    | 'requirements'
+    | 'preparing'
+    | 'verifying'
+    | 'pushing'
+    | 'follow_up'
+    | 'ci'
+    | null;
   scanned: number;
   error: string;
   reviews: Review[];

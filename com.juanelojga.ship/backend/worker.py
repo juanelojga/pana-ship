@@ -240,6 +240,14 @@ class Scan:
         self.tickets = Tickets(project["id"])
         self.model = ""
 
+    def progress(self, phase: str) -> None:
+        with trick.db() as db:
+            if not db.execute(
+                "UPDATE projects SET phase=?,updated=? WHERE run=?",
+                (phase, int(time.time()), self.project["run"]),
+            ).rowcount:
+                raise Fail("Review superseded.")
+
     def read_only(self, pr: Data) -> bool:
         branch = pr["head"]["ref"]
         return bool(
@@ -280,6 +288,7 @@ class Scan:
                 raise Fail("The verifier is missing on release/next. No fix pushed.")
             # No configured verifier. Only the new head's CI can establish readiness.
             return
+        self.progress("verifying")
         dispatch = github(
             self.root + "/actions/workflows/ship-verify.yml/dispatches",
             {"ref": BASE, "inputs": {"head": pr["head"]["sha"], "files": json.dumps(files)}},
@@ -312,6 +321,7 @@ class Scan:
         raise Fail("No fix proposed.")
 
     def fix(self, pr: Data, result: Data, issues: list[Data], card: Data, diff: Data) -> str:
+        self.progress("preparing")
         self.require_writable(pr)
         sha = pr["head"]["sha"]
         paths = sorted({issue["path"] for issue in issues if editable(issue["path"])})
@@ -338,12 +348,14 @@ class Scan:
         if fingerprint(latest) != result["fingerprint"]:
             raise Fail("Board requirements changed. Review this PR again before fixing.")
         self.require_writable(pr)
+        self.progress("pushing")
         reply = github("/graphql", commit_input(self.project["repository"], pr, files))
         if reply.get("errors"):
             raise Fail("GitHub declined the commit. Check the branch and review this PR again.")
         return str(reply["data"]["createCommitOnBranch"]["commit"]["oid"])
 
     def after_push(self, pr: Data, sha: str) -> Data:
+        self.progress("follow_up")
         for delay in (1, 2, 4):
             time.sleep(delay)
             try:
@@ -405,6 +417,8 @@ class Scan:
                 raise Fail("Include one Board ticket key in the PR title or branch.")
             card = self.tickets.get(key)
             result["fingerprint"] = fingerprint(card)
+            if allow_fix:
+                self.progress("requirements")
             requirements = ask(
                 self.model,
                 "Return one report comparing behavior to this Board ticket. Cite missing or "
@@ -475,7 +489,8 @@ def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> No
                 (error, time.time(), run_id, number),
             )
         db.execute(
-            "UPDATE projects SET run='',error=COALESCE(NULLIF(?,''),error) WHERE run=?",
+            """UPDATE projects SET run='',active_pr=NULL,phase=NULL,
+            error=COALESCE(NULLIF(?,''),error) WHERE run=?""",
             (error, run_id),
         )
 

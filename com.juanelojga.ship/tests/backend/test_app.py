@@ -258,6 +258,57 @@ class Ship(unittest.TestCase):
                     "blocked",
                 )
 
+    def test_dashboard_tracks_pushes_to_the_reviewed_head_across_follow_ups(self) -> None:
+        self.setup_project()
+        first = Host(self)
+        first.bug()
+        first.scan()
+        second = Host(self)
+        second.pr = first.pr
+        second.sources["src/app.py"] = "return y"
+        second.next_commit = "e" * 40
+        second.bug()
+        second.workflow = False
+        second.ci = "missing"
+        second.unresolved = True
+        second.scan(refresh=True)
+        latest = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(latest["pushes"], ["e" * 40, "d" * 40])
+        self.assertEqual(latest["result"]["status"], "findings")
+        self.assertEqual(latest["result"]["ci"]["state"], "missing")
+
+        # Reviewing the same head again must neither erase nor double count a push.
+        repeat = Host(self)
+        repeat.pr = second.pr
+        repeat.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["pushes"], ["e" * 40, "d" * 40]
+        )
+        repeat.pr["head"]["sha"] = "f" * 40
+        repeat.scan(refresh=True)
+        self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["pushes"], [])
+
+    def test_progress_tracks_selected_pr_until_follow_up_completes(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        self.assertEqual(
+            host.progress,
+            [
+                (7, "reviewing"),
+                (7, "requirements"),
+                (7, "preparing"),
+                (7, "verifying"),
+                (7, "pushing"),
+                (7, "follow_up"),
+                (7, "follow_up"),
+            ],
+        )
+        project = self.call("dashboard")["projects"][0]
+        self.assertIsNone(project["active_pr"])
+        self.assertIsNone(project["phase"])
+
     def test_verified_commit_and_second_review(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -859,6 +910,8 @@ class Host:
             }
         ]
         self.commit_branch = ""
+        self.next_commit = "d" * 40
+        self.progress: list[tuple[int, str]] = []
         self.pr: dict[str, Any] = {
             "number": 7,
             "title": "Fix wallet",
@@ -895,6 +948,10 @@ class Host:
                 "test": "Empty input",
             }
         ]
+
+    def record_progress(self) -> None:
+        project = self.test.call("dashboard")["projects"][0]
+        self.progress.append((project.get("active_pr", 0), project.get("phase", "")))
 
     def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
@@ -954,6 +1011,7 @@ class Host:
                     "content": base64.b64encode(content.encode()).decode(),
                 }
         if path.endswith("/dispatches"):
+            self.record_progress()
             assert body and body["ref"] == "release/next"
             return {"workflow_run_id": 42}
         if path.endswith("/actions/runs/42"):
@@ -967,19 +1025,20 @@ class Host:
                 "conclusion": "success" if self.verified else "failure",
             }
         if path == "/graphql":
+            self.record_progress()
             assert body
             self.pushed = {
                 file["path"]: base64.b64decode(file["contents"]).decode()
                 for file in body["variables"]["input"]["fileChanges"]["additions"]
             }
             self.commit_branch = body["variables"]["input"]["branch"]["branchName"]
-            assert body["variables"]["input"]["expectedHeadOid"] == "a" * 40
-            self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "d" * 40}}
+            assert body["variables"]["input"]["expectedHeadOid"] == self.pr["head"]["sha"]
+            self.pr = {**self.pr, "head": {**self.pr["head"], "sha": self.next_commit}}
             if self.after_push_changed:
                 self.pr["head"]["sha"] = "e" * 40
             if not self.unresolved:
                 self.findings = []
-            return {"data": {"createCommitOnBranch": {"commit": {"oid": "d" * 40}}}}
+            return {"data": {"createCommitOnBranch": {"commit": {"oid": self.next_commit}}}}
         if "/contents/" in path:
             return None
         raise AssertionError(path)
@@ -988,6 +1047,7 @@ class Host:
         if path == "queries/list_models":
             return {"models": [{"id": "claude-latest"}, {"id": "old"}]}
         if path == "events/message_started":
+            self.record_progress()
             assert body and body["model"] == "claude-latest"
             self.inputs.append(json.loads(body["messages"]))
             self.jobs += 1

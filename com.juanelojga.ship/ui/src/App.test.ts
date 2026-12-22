@@ -274,7 +274,7 @@ it('refreshes only GitHub checks without starting a review', async () => {
   const start = vi.spyOn(api, 'prReviewStarted');
   render(App, { api });
   await screen.findByRole('region', { name: 'Open pull requests' });
-  await fireEvent.click(screen.getByText('Ready for review'));
+  await fireEvent.click(screen.getByText('Fix pushed · ready for review'));
   await fireEvent.click(await screen.findByRole('button', { name: 'Recheck CI' }));
   expect(refresh).toHaveBeenCalledExactlyOnceWith({ review: 3 });
   expect(await screen.findByText(/CI checked ·/)).toBeTruthy();
@@ -299,7 +299,7 @@ it('does not carry Ready across a change of Board ticket on the same commit', as
     dialog.open = true;
   };
   expect(await screen.findByText('Earlier revision')).toBeTruthy();
-  expect(screen.queryByText('Ready for review')).toBeNull();
+  expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
   await fireEvent.click(await screen.findByRole('button', { name: 'Squash and merge PR #205' }));
   expect(dialog.textContent).toContain('Ship reviewed an earlier revision');
 });
@@ -408,4 +408,73 @@ it('links a partial review directly to the changed files for manual inspection',
   await openInvoiceReview();
   const link = await screen.findByRole('link', { name: 'View changed files on GitHub' });
   expect(link.getAttribute('href')).toBe('https://github.com/example/workspace/pull/208/files');
+});
+
+it('shows two pushes alongside remaining findings and missing CI without loading history', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const row = data.projects[0].reviews[0];
+  row.pushes = [row.head, 'b'.repeat(40)];
+  row.result.status = 'findings';
+  row.result.severity = { medium: 2 };
+  row.result.scope = undefined;
+  row.result.ci!.state = 'missing';
+  api.dashboard = async () => data;
+  const history = vi.spyOn(api, 'reviewHistory');
+  render(App, { api });
+  const summary = (await screen.findByText('Review details for #208')).closest('summary')!;
+  expect(summary.textContent).toContain('2 fixes pushed · findings remain');
+  expect(summary.textContent).toContain('2 medium');
+  expect(summary.textContent).toContain('CI missing');
+  expect(history).not.toHaveBeenCalled();
+  await fireEvent.click(summary);
+  expect((await screen.findByRole('link', { name: 'bbbbbbbb' })).getAttribute('href')).toBe(
+    'https://github.com/example/workspace/commit/' + 'b'.repeat(40),
+  );
+});
+
+it('reloads a stale PR list once after a push without another review', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  const row = data.projects[0].reviews[0];
+  api.dashboard = async () => structuredClone(data);
+  const open = vi.spyOn(api, 'openPulls').mockImplementation(async () => structuredClone(list));
+  const start = vi.spyOn(api, 'prReviewStarted');
+  render(App, { api });
+  await screen.findByText('Review details for #208');
+  row.id += 1;
+  row.head = 'e'.repeat(40);
+  row.pushes = [row.head];
+  list.pulls.find((pr) => pr.number === row.number)!.head = row.head;
+  await fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Earlier revision')).toBeNull();
+  expect(screen.getByText('Review details for #208').closest('summary')?.textContent).toContain(
+    'Fix pushed',
+  );
+  expect(start).not.toHaveBeenCalled();
+});
+
+it('replaces the selected PR verdict with the active phase until the worker finishes', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const project = data.projects[0];
+  project.run = 'active';
+  project.active_pr = 205;
+  project.phase = 'preparing';
+  api.dashboard = async () => structuredClone(data);
+  render(App, { api });
+  const summary = (await screen.findByText('Review details for #205')).closest('summary')!;
+  expect(summary.textContent).toContain('Preparing fix');
+  expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
+  expect(screen.getByText('Partial review')).toBeTruthy();
+  project.phase = 'follow_up';
+  await fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(summary.textContent).toContain('Reviewing pushed fix'));
+  project.run = '';
+  project.phase = null;
+  project.active_pr = null;
+  await fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(summary.textContent).toContain('Fix pushed · ready for review'));
 });

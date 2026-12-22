@@ -8,7 +8,7 @@ import time
 import uuid
 from collections import Counter
 from pathlib import Path
-from sqlite3 import Row
+from sqlite3 import Connection, Row
 
 import board
 import services
@@ -37,6 +37,10 @@ ALTER TABLE projects DROP COLUMN trusted;
 ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
 """,
     "ALTER TABLE projects DROP COLUMN push_fixes;",
+    """
+    ALTER TABLE projects ADD COLUMN active_pr INTEGER;
+    ALTER TABLE projects ADD COLUMN phase TEXT;
+    """,
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -117,6 +121,25 @@ def dashboard_review(row: Row) -> board.Data:
     return review
 
 
+def attach_pushes(conn: Connection, project: board.Data) -> None:
+    """Walk Ship commits backwards from each reviewed head, including saved reviews."""
+    reviews = {r["number"]: r for r in project["reviews"]}
+    heads = {}
+    for number, review in reviews.items():
+        review["pushes"] = []
+        heads[number] = review["head"]
+    for row in conn.execute(
+        """SELECT number,head,json_extract(result,'$.fix') AS pushed
+           FROM reviews WHERE project=? AND repository=? AND json_type(result,'$.fix')='text'
+           ORDER BY id DESC""",
+        (project["id"], project["repository"]),
+    ):
+        number = row["number"]
+        if heads.get(number) == row["pushed"]:
+            reviews[number]["pushes"].append(row["pushed"])
+            heads[number] = row["head"]
+
+
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -125,7 +148,12 @@ def dashboard() -> Result:
         for row in conn.execute("SELECT * FROM projects WHERE active=1 ORDER BY prefix"):
             project = dict(row)
             if project["run"] and project["updated"] <= time.time() - LEASE:
-                project.update(run="", error="Review interrupted. Start again to resume.")
+                project.update(
+                    run="",
+                    active_pr=None,
+                    phase=None,
+                    error="Review interrupted. Start again to resume.",
+                )
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
                 json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
@@ -137,6 +165,7 @@ def dashboard() -> Result:
                 (row["id"], row["repository"]),
             )
             project["reviews"] = [dashboard_review(r) for r in rows]
+            attach_pushes(conn, project)
             projects.append(project)
     return {"projects": projects}
 
@@ -208,10 +237,10 @@ def pr_review_started() -> Result:
     now = int(time.time())
     with trick.db() as conn:
         if not conn.execute(
-            """UPDATE projects SET run=?,updated=?,error=''
+            """UPDATE projects SET run=?,updated=?,active_pr=?,phase='reviewing',error=''
           WHERE id=? AND active=1 AND repository=? AND repository!=''
           AND NOT EXISTS (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
-            (run, now, project, repository, now - LEASE),
+            (run, now, number, project, repository, now - LEASE),
         ).rowcount:
             raise Fail("Choose a connected project with no review running.")
         if fix_repository != repository:
@@ -238,7 +267,7 @@ def launch(run: str, number: int, mode: str) -> Result:
         )
     except OSError:
         with trick.db() as conn:
-            conn.execute("UPDATE projects SET run='' WHERE run=?", (run,))
+            conn.execute("UPDATE projects SET run='',active_pr=NULL,phase=NULL WHERE run=?", (run,))
         raise Fail("Could not start the review worker.") from None
     return {"run": run}
 
@@ -303,10 +332,17 @@ def ci_refreshed() -> Result:
         if (
             not selected
             or not conn.execute(
-                """UPDATE projects SET run=?,updated=?,error=''
+                """UPDATE projects SET run=?,updated=?,active_pr=?,phase='ci',error=''
             WHERE id=? AND active=1 AND repository=? AND NOT EXISTS
             (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
-                (run, now, selected["project"], selected["repository"], now - LEASE),
+                (
+                    run,
+                    now,
+                    selected["number"],
+                    selected["project"],
+                    selected["repository"],
+                    now - LEASE,
+                ),
             ).rowcount
         ):
             raise Fail("Select a current completed review and wait for any running review.")
