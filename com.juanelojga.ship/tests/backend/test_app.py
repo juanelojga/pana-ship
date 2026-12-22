@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import quote
 
 import worker
 from app import trick
@@ -223,6 +224,66 @@ class Ship(unittest.TestCase):
         )
         self.assertIn("src/__tests__/ship_panel.test.jsx", host.pushed)
         self.assertFalse(host.dispatched)
+
+    def test_ship_repairs_its_own_jest_setup_without_replacing_assertions(self) -> None:
+        self.setup_project()
+        first = Host(self)
+        first.bug()
+        first.workflow = False
+        first.scan()
+        path = "web/src/__tests__/ship_dialog.test.jsx"
+        original = """import {render} from "@testing-library/react";
+jest.mock("next/navigation");
+test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument());"""
+        retry = Host(self)
+        retry.pr = first.pr
+        retry.next_commit = "e" * 40
+        retry.workflow = False
+        retry.files[0].update(filename=path, status="added")
+        retry.sources = {
+            path: original,
+            "web/package.json": json.dumps(
+                {
+                    "devDependencies": {"jest": "1", "@testing-library/jest-dom": "1"},
+                    "dependencies": {
+                        "@radix-ui/react-alert-dialog": "1",
+                        "@radix-ui/react-dialog": "1",
+                    },
+                }
+            ),
+            "web/__mocks__/@radix-ui/react-dialog.js": "module.exports = {Root: () => null};",
+        }
+        # The test was absent from the parent of Ship's commit.
+        retry.scan(refresh=True)
+        self.assertFalse(retry.pushed, "Existing user tests must stay unchanged")
+        retry.absent.add((path, "a" * 40))
+        retry.scan(refresh=True)
+        self.assertEqual(
+            retry.pushed,
+            {
+                path: 'import "@testing-library/jest-dom";\n'
+                'jest.unmock("@radix-ui/react-dialog");\n' + original
+            },
+        )
+        self.assertEqual(retry.jobs, 6)
+        self.assertEqual(retry.calls.count("/graphql"), 1)
+
+    def test_new_jest_test_gets_matcher_setup_before_push(self) -> None:
+        host = self.large_fix()
+        host.workflow = False
+        host.sources["package.json"] = (
+            '{"devDependencies":{"jest":"1","@testing-library/jest-dom":"1"}}'
+        )
+        host.proposals[0]["test"] = (
+            'import {render} from "@testing-library/react"; jest.mock("x"); '
+            'test("on",()=>expect(button).toBeDisabled());'
+        )
+        host.scan()
+        self.assertTrue(
+            host.pushed["src/__tests__/ship_panel.test.jsx"].startswith(
+                'import "@testing-library/jest-dom";'
+            )
+        )
 
     def test_large_verified_fix_sends_exact_commit_in_compact_form(self) -> None:
         host = self.large_fix()
@@ -1001,6 +1062,7 @@ class Host:
         self.ci = "success"
         self.proposals: list[dict[str, Any]] = []
         self.sources: dict[str, str] = {}
+        self.absent: set[tuple[str, str]] = set()
         self.pushed: dict[str, str] = {}
         self.workflow = True
         self.verifier = ""
@@ -1089,7 +1151,9 @@ class Host:
                 else None
             )
         for name, content in self.sources.items():
-            if "/contents/" + name + "?ref=" in path:
+            if "/contents/" + quote(name) + "?ref=" in path:
+                if (name, path.split("?ref=")[1]) in self.absent:
+                    return None
                 return {
                     "encoding": "base64",
                     "content": base64.b64encode(content.encode()).decode(),

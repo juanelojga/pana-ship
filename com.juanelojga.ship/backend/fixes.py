@@ -140,7 +140,13 @@ def commit_input(repo: str, pr: Data, files: list[dict[str, str]]) -> dict[str, 
             "input": {
                 "branch": {"repositoryNameWithOwner": repo, "branchName": pr["head"]["ref"]},
                 "expectedHeadOid": pr["head"]["sha"],
-                "message": {"headline": f"Fix regression in PR #{pr['number']} and add coverage"},
+                "message": {
+                    "headline": (
+                        f"Repair regression test setup in PR #{pr['number']}"
+                        if len(files) == 1
+                        else f"Fix regression in PR #{pr['number']} and add coverage"
+                    )
+                },
                 "fileChanges": {"additions": files},
             }
         },

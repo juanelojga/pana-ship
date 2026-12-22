@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 import checks
+import jest_setup
 import patches
 import repository_context
 from app import BASE, PAGE, trick
@@ -329,20 +330,43 @@ class Scan:
                 break
         raise Fail("Verification failed, expired or used another base. No fix pushed.")
 
-    def propose(self, request: Data) -> list[dict[str, str]]:
+    def propose(self, request: Data, sha: str) -> list[dict[str, str]]:
         for attempt in range(2):
             proposal = ask(self.model, FIX_TASK, request)
             try:
-                return additions(proposal, request["files"])
+                files = additions(proposal, request["files"])
+                if source(self.root, files[0]["path"], sha) is not None:
+                    raise Fail("The regression test already exists. Choose a new test path.")
+                return files
             except Fail as exc:
                 if attempt:
                     raise Fail("No fix pushed after two proposals. " + exc.message) from None
                 request["validation_error"] = exc.message
         raise Fail("No fix proposed.")
 
-    def fix(self, pr: Data, result: Data, issues: list[Data], card: Data, diff: Data) -> str:
-        self.progress("preparing")
-        self.require_writable(pr)
+    def prior_test(self, pr: Data, diff: Data) -> dict[str, str] | None:
+        candidates = [p for p in diff if jest_setup.SHIP_TEST.fullmatch(p)]
+        if not candidates:
+            return None
+        sha = pr["head"]["sha"]
+        with trick.db() as db:
+            previous = db.execute(
+                """SELECT head FROM reviews WHERE project=? AND repository=? AND number=?
+                   AND json_type(result,'$.fix')='text' AND json_extract(result,'$.fix')=?
+                   AND json_extract(result,'$.verification') IS NULL LIMIT 1""",
+                (self.project["id"], self.project["repository"], pr["number"], sha),
+            ).fetchone()
+        if previous:
+            for path in candidates:
+                if source(self.root, path, previous["head"]) is None:
+                    test = source(self.root, path, sha)
+                    if test:
+                        return jest_setup.repair(path, test, lambda p: source(self.root, p, sha))
+        return None
+
+    def proposed_files(
+        self, pr: Data, result: Data, issues: list[Data], card: Data, diff: Data
+    ) -> list[dict[str, str]]:
         sha = pr["head"]["sha"]
         paths = sorted({issue["path"] for issue in issues if editable(issue["path"])})
         originals = {
@@ -356,13 +380,45 @@ class Scan:
             raise Fail("No editable source files for these findings. No fix pushed.")
         tests = {p: change for p, change in diff.items() if is_test(p)}
         files = self.propose(
-            {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests}
+            {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests},
+            sha,
         )
         skipped = {item["path"] for item in result["scope"]["skipped"]}
         if any(file["path"] in skipped for file in files):
             raise Fail("The proposed fix touches a skipped file. No fix pushed.")
-        if source(self.root, files[0]["path"], sha) is not None:
-            raise Fail("The proposed regression test already exists.")
+        test = base64.b64decode(files[0]["contents"]).decode()
+        files[0] = (
+            jest_setup.repair(files[0]["path"], test, lambda p: source(self.root, p, sha))
+            or files[0]
+        )
+        return files
+
+    def fix(
+        self, pr: Data, result: Data, issues: list[Data], card: Data, diff: Data
+    ) -> Data | None:
+        if self.read_only(pr):
+            if issues:
+                result["reason"] = "Read-only branch. Review these findings manually."
+            return None
+        repair = self.prior_test(pr, diff)
+        if not issues and not repair:
+            return None
+        self.progress("preparing")
+        self.require_writable(pr)
+        files = []
+        if issues:
+            try:
+                files = self.proposed_files(pr, result, issues, card, diff)
+            except Fail:
+                if not repair:
+                    raise
+                result["reason"] = "Only the regression test setup could be repaired."
+        if repair:
+            files.append(repair)
+        result["fix"] = self.push(pr, result, files)
+        return self.after_push(pr, result["fix"])
+
+    def push(self, pr: Data, result: Data, files: list[dict[str, str]]) -> str:
         self.verify(pr, files, result)
         latest = Tickets(self.project["id"]).get(result["ticket"])
         if fingerprint(latest) != result["fingerprint"]:
@@ -392,6 +448,7 @@ class Scan:
 
     def review(self, pr: Data, allow_fix: bool = True) -> None:
         key = ticket_key(self.project["prefix"], pr)
+        fresh = None
         result: Data = {
             "status": "reviewing",
             "ticket": key,
@@ -458,12 +515,10 @@ class Scan:
                     if issues
                     else ("ready" if result["ci"]["state"] == "passed" else "ci")
                 )
-            if issues and allow_fix and self.read_only(pr):
-                result["reason"] = "Read-only branch. Review these findings manually."
-            elif issues and allow_fix:
-                result["fix"] = self.fix(pr, result, issues, card, diff)
-                fresh = self.after_push(pr, result["fix"])
-                result["status"] = "fixed"
+            if allow_fix:
+                fresh = self.fix(pr, result, issues, card, diff)
+                if fresh:
+                    result["status"] = "fixed"
         except Fail as exc:
             result.update(status="blocked", reason=exc.message)
         except Exception:
@@ -472,7 +527,7 @@ class Scan:
                 reason="Unexpected review data. Retry or inspect this PR manually.",
             )
         save(self.project, pr, result)
-        if result["status"] == "fixed":
+        if result["status"] == "fixed" and fresh:
             self.review(fresh, allow_fix=False)
 
     def start(self, number: int, refresh: bool, *, ci_only: bool = False) -> None:
