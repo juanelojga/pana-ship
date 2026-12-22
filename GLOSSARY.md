@@ -66,7 +66,7 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
 **Review**:
-Ship's assessment of one revision of a pull request against repository standards and its **Board ticket**. A new commit needs a fresh assessment.
+Ship's assessment of one revision of a pull request the owner selected against repository standards and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when a **Verified fix** triggers another review of that same pull request.
 
 **Verified fix**:
 A change that reproduces the reported bug with a failing check before the change and passes that check and the project's required tests afterward.

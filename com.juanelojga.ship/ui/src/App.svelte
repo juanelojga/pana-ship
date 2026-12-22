@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Api, Review, Report } from './lib/api';
+  import type { Api, Review, Report, OpenPullsReply } from './lib/api';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -23,7 +23,49 @@
     })),
   );
   let reviews = $derived(project?.reviews.filter((r) => r.current) ?? []);
-  let busy = $derived(store.busy || !!project?.run);
+  let running = $derived(store.projects.find((p) => p.run));
+  let busy = $derived(store.busy || !!running);
+  let listing = $state<{
+    project: string;
+    repository: string;
+    page: number;
+    data?: OpenPullsReply;
+    loading: boolean;
+    failed: boolean;
+  } | null>(null);
+  let currentList = $derived(
+    listing && listing.project === project?.id && listing.repository === project?.repository
+      ? listing
+      : null,
+  );
+
+  async function listPulls(page: number) {
+    if (currentList?.loading) return;
+    listing = {
+      project: project.id,
+      repository: project.repository,
+      page: currentList?.page ?? 1,
+      data: currentList?.data,
+      loading: true,
+      failed: false,
+    };
+    const request = listing;
+    try {
+      const data = await api.openPulls({ project: request.project, page: String(page) });
+      if (data.repository !== request.repository) {
+        request.failed = true;
+        request.data = undefined;
+        void store.refresh();
+        return;
+      }
+      request.page = page;
+      request.data = data;
+    } catch {
+      request.failed = true;
+    } finally {
+      request.loading = false;
+    }
+  }
   let error = $derived(store.error || project?.error);
   const when = (seconds: number) =>
     new Date(seconds * 1000).toLocaleString(undefined, {
@@ -43,20 +85,23 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
+    listing = null;
     selected = value;
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let pending = $state<Parameters<Api['reviewStarted']>[0] | null>(null);
+  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
 
-  function scan(refresh: boolean) {
+  function review(number: number, refresh: boolean) {
     const request = {
       project: project.id,
+      repository: project.repository,
+      number,
       refresh,
       fix_repository: project.push_fixes ? project.repository : '',
     };
     if (!request.fix_repository) {
-      void store.act(() => api.reviewStarted(request));
+      void store.act(() => api.prReviewStarted(request));
       return;
     }
     pending = request;
@@ -64,11 +109,11 @@
     dialog.showModal();
   }
 
-  function confirmScan() {
+  function confirmReview() {
     const request = pending;
     pending = null;
     if (dialog.returnValue === 'confirm' && request)
-      void store.act(() => api.reviewStarted(request));
+      void store.act(() => api.prReviewStarted(request));
   }
 
   function save(e: SubmitEvent) {
@@ -234,10 +279,10 @@
             <button
               class="pana-button pana-button--primary"
               type="button"
-              disabled={busy}
-              onclick={() => scan(false)}
+              disabled={store.busy || currentList?.loading}
+              onclick={() => listPulls(currentList?.page ?? 1)}
             >
-              {project.run ? 'Reviewing…' : 'Review changes'}
+              {currentList ? 'Refresh PRs' : 'List open PRs'}
             </button>
           {/if}
         </div>
@@ -277,41 +322,131 @@
                     <span class="pana-checkbox-input__description" id="fixes-help">
                       {remapping
                         ? 'Save the new repository before enabling fixes.'
-                        : 'After ship-verify.yml passes, Ship can push one fix per scan to each eligible PR’s source branch.'}
+                        : 'After ship-verify.yml passes, Ship can push one fix to the selected PR’s source branch.'}
                     </span>
                   </span>
                 </label>
               </div>
               <div class="row">
-                <button class="pana-button pana-button--secondary" type="submit" disabled={busy}>
+                <button
+                  class="pana-button pana-button--secondary"
+                  type="submit"
+                  disabled={store.busy || !!project.run}
+                >
                   Save settings
                 </button>
-                {#if project.repository}<button
-                    class="pana-button pana-button--ghost"
-                    type="button"
-                    disabled={busy}
-                    onclick={() => scan(true)}
-                  >
-                    Re-review all
-                  </button>{/if}
               </div>
             </form>
           </details>
         {/key}
       </div>
       {#if project.repository}
-        {#if project.run}<p role="status">
-            Review in progress. Results update as each PR finishes.
-          </p>{/if}
-        {#if reviews.length}
-          <div class="row spread">
-            <h2>Review queue · {reviews.length}</h2>
-            <p class="meta">
-              {reviews.filter((r) => r.result.status === 'ready').length} ready · Scanned {when(
-                project.scanned,
-              )}
+        {#if running}
+          <p role="status">
+            Review in progress for {running.repository}. Wait for it to finish before starting
+            another.
+          </p>
+        {/if}
+        {#if currentList}
+          {#if currentList.loading}
+            <div aria-busy="true" aria-label="Loading open PRs" class="stack">
+              <div
+                class="pana-skeleton"
+                aria-hidden="true"
+                style="--pana-skeleton-height: 44px"
+              ></div>
+            </div>
+          {:else if currentList.failed}
+            <p role="alert">
+              Could not load open PRs. {currentList.data ? 'Showing the previous list. ' : ''}Choose
+              Refresh PRs to retry.
             </p>
-          </div>
+          {/if}
+          {#if currentList.data}
+            {@const data = currentList.data}
+            <section class="stack" aria-label="Open pull requests">
+              <div class="row spread">
+                <h2>Open PRs</h2>
+                <p class="meta">Review uses Claude credits for one PR.</p>
+              </div>
+              {#if data.pulls.length}
+                <p class="meta" id="review-info">
+                  Choosing Review sends that PR’s changes, repository guidance and Board ticket to
+                  Claude.
+                </p>
+                <div class="panel queue">
+                  {#each data.pulls as pr (pr.number)}
+                    {@const saved = reviews.find((r) => r.number === pr.number)}
+                    <div class="pull">
+                      <span class="identity">
+                        <strong>{pr.title}</strong>
+                        <span class="meta">
+                          #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
+                        </span>
+                        {#if saved}<span class="meta">
+                            Last review · {states[saved.result.status][0]} · {when(saved.created)}
+                          </span>{/if}
+                      </span>
+                      <button
+                        class="pana-button pana-button--sm {saved
+                          ? 'pana-button--secondary'
+                          : 'pana-button--primary'}"
+                        type="button"
+                        disabled={busy || currentList.loading}
+                        aria-describedby="review-info"
+                        aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
+                        onclick={() => review(pr.number, !!saved)}
+                      >
+                        {saved ? 'Review again' : 'Review'}
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <div class="pana-empty-state" role="status">
+                  <div class="pana-empty-state__text">
+                    <h3 class="pana-empty-state__title">
+                      {currentList.page === 1
+                        ? 'No open PRs targeting release/next'
+                        : 'No more open PRs'}
+                    </h3>
+                    <p class="pana-empty-state__description">
+                      {currentList.page === 1
+                        ? 'Choose Refresh PRs when a new pull request opens.'
+                        : 'Choose Previous to return to the last page.'}
+                    </p>
+                  </div>
+                </div>
+              {/if}
+              {#if currentList.page > 1 || data.more}
+                {@const page = currentList.page}
+                <div class="row spread">
+                  <button
+                    type="button"
+                    class="pana-button pana-button--secondary pana-button--sm"
+                    disabled={page === 1 || currentList.loading}
+                    onclick={() => listPulls(page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <span class="meta">Page {page}</span>
+                  <button
+                    type="button"
+                    class="pana-button pana-button--secondary pana-button--sm"
+                    disabled={!data.more || currentList.loading}
+                    onclick={() => listPulls(page + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              {/if}
+            </section>
+          {/if}
+        {:else}
+          <p class="meta">List open PRs to choose one. Listing uses no Claude credits.</p>
+        {/if}
+        {#if reviews.length}
+          <h2>Saved reviews · {reviews.length}</h2>
           <div class="panel queue">
             {#each reviews as r (r.id)}
               {@const historyRequest = histories[r.id]}
@@ -366,23 +501,7 @@
               </details>
             {/each}
           </div>
-        {:else if !project.run}
-          <div class="pana-empty-state" role="status">
-            <div class="pana-empty-state__text">
-              <h2 class="pana-empty-state__title">
-                {project.scanned ? 'No open pull requests' : 'Ready for a first scan'}
-              </h2>
-              <p class="pana-empty-state__description">
-                {project.scanned
-                  ? 'No PRs targeted release/next at ' + when(project.scanned) + '.'
-                  : 'Ask Pana to review release/next or choose Review changes.'}
-              </p>
-            </div>
-          </div>
         {/if}
-        <p class="meta">
-          Reviews use Claude Connector credits. Unchanged reviews are reused. Merging stays manual.
-        </p>
       {/if}
     {/if}
   {/if}
@@ -390,9 +509,9 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmScan}
+  onclose={confirmReview}
   class="pana-dialog pana-dialog--alert"
-  id="confirm-scan"
+  id="confirm-review"
   role="alertdialog"
   aria-labelledby="confirm-title"
   aria-describedby="confirm-text"
@@ -402,15 +521,15 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="confirm-title">
-          {pending?.refresh ? 'Re-review all' : 'Review changes'} and push verified fixes?
+          Review PR #{pending?.number} and push a verified fix?
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
       <span id="confirm-text">
-        For PRs targeting release/next in <strong>{pending?.fix_repository}</strong>, Ship sends
-        changes and ticket details to Claude and proposed fixes to GitHub Actions. This scan can
-        push one verified commit to each eligible PR’s source branch.
+        For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends changes,
+        repository guidance and ticket details to Claude and proposed fixes to GitHub Actions. Ship
+        can push one verified commit to this PR’s source branch.
       </span>
     </div>
     <div class="pana-dialog__footer">

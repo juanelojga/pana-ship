@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 import board
+import services
 from pana_trick import Fail, Result, Trick
 
 MIGRATIONS = [
@@ -35,6 +36,8 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
+BASE = "release/next"
+PAGE = 100
 
 
 def owner() -> None:
@@ -89,47 +92,6 @@ def project_saved() -> Result:
     return None
 
 
-@trick.handler("review_started")
-def review_started() -> Result:
-    owner()
-    project = trick.payload("project")
-    refresh = trick.payload("refresh", bool)
-    fix_repository = trick.payload("fix_repository")
-    host_python = "/opt/mano/system/.venv/bin/python"
-    run = uuid.uuid4().hex
-    now = int(time.time())
-    with trick.db() as conn:
-        settings = conn.execute(
-            """UPDATE projects SET run=?,updated=?,error=''
-          WHERE id=? AND active=1 AND repository!='' AND (run='' OR updated<=?)
-          RETURNING repository,push_fixes""",
-            (run, now, project, now - LEASE),
-        ).fetchone()
-        if not settings:
-            raise Fail("Choose a connected project with no review running.")
-        if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
-            raise Fail("Repository settings changed. Refresh and confirm the scan again.")
-    try:
-        subprocess.Popen(  # noqa: S603
-            [
-                host_python if Path(host_python).exists() else sys.executable,
-                str(Path(__file__).with_name("worker.py").resolve()),
-                run,
-                str(int(refresh)),
-            ],
-            env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
-            start_new_session=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        with trick.db() as conn:
-            conn.execute("UPDATE projects SET run='' WHERE run=?", (run,))
-        raise Fail("Could not start the review worker.") from None
-    return {"run": run}
-
-
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -169,6 +131,86 @@ def review_history() -> Result:
     if not rows:
         raise Fail("Review changed. Refresh the queue.")
     return {"reviews": [{**dict(r), "result": json.loads(r["result"])} for r in rows]}
+
+
+@trick.handler("open_pulls")
+def open_pulls() -> Result:
+    owner()
+    project = trick.param("project")
+    page = trick.param("page", int)
+    if page < 1:
+        raise Fail("Choose a positive page number.")
+    with trick.db() as conn:
+        row = conn.execute(
+            "SELECT repository,prefix FROM projects WHERE id=? AND active=1 AND repository!=''",
+            (project,),
+        ).fetchone()
+    if not row:
+        raise Fail("Choose a connected project.")
+    repo = row["repository"]
+    items = services.github(
+        f"/repos/{repo}/pulls?state=open&base=release%2Fnext&per_page={PAGE}&page={page}"
+    )
+    if not isinstance(items, list):
+        raise Fail("GitHub did not return a complete list.")
+    pulls = [
+        {
+            "number": pr["number"],
+            "title": pr["title"],
+            "draft": pr["draft"],
+            "ticket": board.ticket_key(row["prefix"], pr),
+        }
+        for pr in items
+        if pr["state"] == "open" and pr["base"]["ref"] == BASE
+    ]
+    return {"repository": repo, "pulls": pulls, "more": len(items) == PAGE}
+
+
+@trick.handler("pr_review_started")
+def pr_review_started() -> Result:
+    owner()
+    project = trick.payload("project")
+    repository = trick.payload("repository")
+    number = trick.payload("number", int)
+    refresh = trick.payload("refresh", bool)
+    fix_repository = trick.payload("fix_repository")
+    if number < 1:
+        raise Fail("Choose a positive PR number.")
+    host_python = "/opt/mano/system/.venv/bin/python"
+    run = uuid.uuid4().hex
+    now = int(time.time())
+    with trick.db() as conn:
+        settings = conn.execute(
+            """UPDATE projects SET run=?,updated=?,error=''
+          WHERE id=? AND active=1 AND repository=? AND repository!=''
+          AND NOT EXISTS (SELECT 1 FROM projects WHERE run!='' AND updated>?)
+          RETURNING repository,push_fixes""",
+            (run, now, project, repository, now - LEASE),
+        ).fetchone()
+        if not settings:
+            raise Fail("Choose a connected project with no review running.")
+        if fix_repository != (settings["repository"] if settings["push_fixes"] else ""):
+            raise Fail("Repository settings changed. Refresh and confirm the review again.")
+    try:
+        subprocess.Popen(  # noqa: S603
+            [
+                host_python if Path(host_python).exists() else sys.executable,
+                str(Path(__file__).with_name("worker.py").resolve()),
+                run,
+                str(number),
+                str(int(refresh)),
+            ],
+            env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        with trick.db() as conn:
+            conn.execute("UPDATE projects SET run='' WHERE run=?", (run,))
+        raise Fail("Could not start the review worker.") from None
+    return {"run": run}
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

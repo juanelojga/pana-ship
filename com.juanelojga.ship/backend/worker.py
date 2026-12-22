@@ -8,14 +8,12 @@ import time
 from typing import Any
 from urllib.parse import quote
 
-from app import trick
+from app import BASE, PAGE, trick
 from board import Data, Tickets, ticket_key
 from fixes import EDIT_LIMIT, FIX_TASK, additions, commit_input, editable
 from pana_trick import Fail
 from services import connector, github
 
-BASE = "release/next"
-PAGE = 100
 PART = 44000
 MAX_PROMPT = 1_400_000
 POLLS = 110
@@ -77,7 +75,7 @@ def ask(model: str, task: str, data: Data) -> Data:
         except ValueError:
             break
         break
-    raise Fail("Claude did not return a complete review. Retry this scan.")
+    raise Fail("Claude did not return a complete review. Retry this review.")
 
 
 def report(model: str, task: str, context: Data) -> Data:
@@ -117,7 +115,7 @@ def revision(pr: Data) -> tuple[Any, ...]:
 def current(root: str, pr: Data) -> Data:
     live: Data = github(root + "/pulls/" + str(pr["number"]))
     if live["state"] != "open" or live["base"]["ref"] != BASE or revision(live) != revision(pr):
-        raise Fail("PR changed during review. Scan again.")
+        raise Fail("PR changed during review. Review this PR again.")
     return live
 
 
@@ -138,16 +136,18 @@ def diff_for(root: str, pr: Data) -> Data:
 
 
 def save(project: Data, pr: Data, result: Data) -> None:
+    now = int(time.time())
     with trick.db() as db:
         if not db.execute(
-            "UPDATE projects SET updated=? WHERE run=?", (int(time.time()), project["run"])
+            "UPDATE projects SET updated=?,scanned=? WHERE run=?",
+            (now, now, project["run"]),
         ).rowcount:
             raise Fail("Review superseded.")
         values = (project["id"], project["repository"], pr["number"])
         row = db.execute(
             """INSERT INTO reviews(project,repository,number,head,base,created,result)
                 VALUES (?,?,?,?,?,?,?)""",
-            (*values, pr["head"]["sha"], pr["base"]["sha"], int(time.time()), json.dumps(result)),
+            (*values, pr["head"]["sha"], pr["base"]["sha"], now, json.dumps(result)),
         )
         db.execute("INSERT OR REPLACE INTO queue VALUES (?,?,?,?)", (*values, row.lastrowid))
 
@@ -267,11 +267,11 @@ class Scan:
         self.verify(pr, files, result)
         latest = Tickets(self.project["id"]).get(result["ticket"])
         if fingerprint(latest) != result["fingerprint"]:
-            raise Fail("Board requirements changed. Scan again before fixing.")
+            raise Fail("Board requirements changed. Review this PR again before fixing.")
         self.require_writable(pr)
         reply = github("/graphql", commit_input(self.project["repository"], pr, files))
         if reply.get("errors"):
-            raise Fail("GitHub declined the commit. Check the branch and scan again.")
+            raise Fail("GitHub declined the commit. Check the branch and review this PR again.")
         return str(reply["data"]["createCommitOnBranch"]["commit"]["oid"])
 
     def after_push(self, pr: Data, sha: str) -> Data:
@@ -287,7 +287,7 @@ class Scan:
                     return fresh
             except (Fail, KeyError, TypeError):
                 continue
-        raise Fail("Fix pushed. Scan again to review the latest revision.")
+        raise Fail("Fix pushed. Review the latest revision of this PR.")
 
     def review(self, pr: Data, allow_fix: bool = True) -> None:
         key = ticket_key(self.project["prefix"], pr)
@@ -341,50 +341,23 @@ class Scan:
         if result["status"] == "fixed":
             self.review(fresh, allow_fix=False)
 
-    def start(self, refresh: bool) -> None:
-        pulls = pages(self.root + "/pulls?state=open&base=release%2Fnext")
-        active = {
-            p["number"]: p for p in pulls if p["state"] == "open" and p["base"]["ref"] == BASE
-        }
-        with trick.db() as db:
-            values = (self.project["id"], self.project["repository"])
-            previous = db.execute(
-                "SELECT number FROM queue WHERE project=? AND repository=?", values
-            ).fetchall()
-            db.executemany(
-                "DELETE FROM queue WHERE project=? AND repository=? AND number=?",
-                [(*values, row[0]) for row in previous if row[0] not in active],
-            )
-            db.execute(
-                "UPDATE projects SET scanned=? WHERE run=?", (int(time.time()), self.project["run"])
-            )
-        for pr in active.values():
-            if not refresh:
-                try:
-                    if cached(self.project, pr, self.tickets):
-                        continue
-                except (Fail, KeyError, TypeError):
-                    # A cached verdict cannot be revalidated while Board is offline.
-                    with trick.db() as db:
-                        db.execute(
-                            "UPDATE projects SET error=? WHERE run=?",
-                            (
-                                "Board unavailable. Saved verdicts may be out of date.",
-                                self.project["run"],
-                            ),
-                        )
-                    continue
-            self.review(pr)
+    def start(self, number: int, refresh: bool) -> None:
+        pr = github(f"{self.root}/pulls/{number}")
+        if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
+            raise Fail("Choose an open PR targeting release/next.")
+        if not refresh and cached(self.project, pr, self.tickets):
+            return
+        self.review(pr)
 
 
-def run(run_id: str, refresh: bool) -> None:
+def run(run_id: str, number: int, refresh: bool) -> None:
     with trick.db() as db:
         row = db.execute("SELECT * FROM projects WHERE run=?", (run_id,)).fetchone()
     if not row:
         return
     error = ""
     try:
-        Scan(dict(row)).start(refresh)
+        Scan(dict(row)).start(number, refresh)
     except Fail as exc:
         error = exc.message
     except Exception:
@@ -397,4 +370,4 @@ def run(run_id: str, refresh: bool) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2] == "1")
+    run(sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1")
