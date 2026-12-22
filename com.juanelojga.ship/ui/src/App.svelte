@@ -2,6 +2,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
+  import { skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -41,6 +42,16 @@
       ? listing
       : null,
   );
+
+  let otherReviews = $derived(
+    reviews.filter((review) => !currentList?.data?.pulls.some((pr) => pr.number === review.number)),
+  );
+
+  // A local dashboard poll must not trigger another GitHub request.
+  $effect(() => {
+    if (!project?.repository) listing = null;
+    else if (!currentList) void listPulls(1);
+  });
 
   async function listPulls(page: number) {
     if (currentList?.loading) return;
@@ -104,7 +115,6 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
-    listing = null;
     merged = null;
     selected = value;
     store.error = '';
@@ -215,16 +225,96 @@
   }
 </script>
 
-{#snippet status(r: Review)}
-  <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
-    {states[r.result.status][0]}
-  </span>
+{#snippet identity(number: number, pr: Pick<Pull, 'title' | 'draft' | 'ticket'>)}
+  <div class="identity">
+    <span class="meta">#{number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}</span>
+    <h3>{pr.title}</h3>
+  </div>
 {/snippet}
+
+{#snippet savedReview(r: Review, pr?: Pull)}
+  {@const earlier = pr && outdated(r, pr)}
+  {@const historyRequest = histories[r.id]}
+  {@const scope = r.result.scope}
+  <details
+    class="review"
+    ontoggle={(event) => {
+      if (event.currentTarget.open && !histories[r.id]) loadReview(r.id);
+    }}
+  >
+    <summary>
+      <span class="summary">
+        {#if earlier}
+          <strong>Earlier revision</strong>
+        {:else}
+          <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
+            {states[r.result.status][0]}
+          </span>
+          {#if scope && r.result.status === 'partial'}
+            {@const gap = scope.total - scope.reviewed}
+            <span>
+              {scope.reviewed} of {scope.total} files reviewed{gap > 0
+                ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
+                : ''}
+            </span>
+          {/if}
+          {#if r.result.severity && Object.keys(r.result.severity).length}
+            <strong>
+              {Object.entries(r.result.severity)
+                .map(([level, count]) => count + ' ' + level)
+                .join(' · ')}
+            </strong>
+          {/if}
+        {/if}
+        <span class="disclosure">
+          Review details for #{r.number}
+          <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
+        </span>
+      </span>
+    </summary>
+    {#if earlier}
+      <p>
+        This review covers an earlier revision of PR #{r.number} · {r.result.title} · {states[
+          r.result.status
+        ][0]}
+      </p>
+    {/if}
+    {#if historyRequest}
+      {#await historyRequest}
+        <p role="status">Loading review…</p>
+      {:then data}
+        {@const history = data.reviews.slice(1)}
+        {@render evidence(data.reviews[0])}
+        {#if history.length}
+          <div class="history">
+            <h3>Previous reviews</h3>
+            {#each history as h (h.id)}<details>
+                <summary>
+                  <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
+                    h.result.status
+                  ][0]}
+                </summary>{@render evidence(h)}
+              </details>{/each}
+          </div>
+        {/if}
+      {:catch}
+        <p role="alert">Could not load this review.</p>
+        <button
+          type="button"
+          class="pana-button pana-button--secondary"
+          onclick={() => loadReview(r.id)}
+        >
+          Try again
+        </button>
+      {/await}
+    {/if}
+  </details>
+{/snippet}
+
 {#snippet report(label: string, pass: Report | undefined)}
   {#if pass}
     <section class="axis">
       <h3>{label}</h3>
-      <p>{pass.summary}</p>
       {#each pass.findings as issue, i (i)}
         <div class="finding">
           <div class="row">
@@ -236,18 +326,59 @@
             <code>{issue.path}</code>
           </div>
           <p>{issue.evidence}</p>
-          <p><strong>Regression check</strong> · {issue.test}</p>
+          <p class="meta"><strong>Regression check</strong> · {issue.test}</p>
         </div>
       {/each}
+      {#if pass.findings.length}
+        <details>
+          <summary class="meta">Assessment summary</summary>
+          <p class="assessment">{pass.summary}</p>
+        </details>
+      {:else}
+        <p class="assessment">{pass.summary}</p>
+      {/if}
     </section>
   {/if}
 {/snippet}
 {#snippet evidence(r: Review)}
+  {@const assessments = [
+    { label: 'Code & standards', pass: r.result.standards },
+    { label: 'Ticket requirements', pass: r.result.requirements },
+    { label: 'Security practices', pass: r.result.security },
+    { label: 'Performance', pass: r.result.performance },
+    { label: 'Test coverage', pass: r.result.coverage },
+    { label: 'Visual design & UX', pass: r.result.ux },
+  ]}
+  {@const remaining = assessments.filter(({ pass }) => pass && !pass.findings.length)}
   <div class="evidence">
     <p class="meta">
-      {r.result.branch} · {when(r.created)}{r.result.model ? ' · ' + r.result.model : ''}
+      <code>{r.head.slice(0, 8)}</code> · {r.result.branch} · {when(r.created)}{r.result.model
+        ? ' · ' + r.result.model
+        : ''}
     </p>
-    {#if r.result.reason}<p>{r.result.reason}</p>{/if}
+    {#if r.result.status === 'partial'}
+      <div class="pana-banner-frame">
+        <div class="pana-banner pana-banner--warning">
+          <div class="pana-banner__content">
+            <div class="pana-banner__title">Manual review needed</div>
+            <div class="pana-banner__description">
+              {r.result.scope?.reviewed === 0
+                ? 'Ship found no readable changes and skipped Claude.'
+                : 'Ship could only assess part of the changes.'}
+              Ship cannot mark this PR ready or push fixes from this review.
+              <a
+                class="pana-link"
+                href={'https://github.com/' + project.repository + '/pull/' + r.number + '/files'}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View changed files on GitHub
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    {:else if r.result.reason}<p>{r.result.reason}</p>{/if}
     {#if r.result.scope}
       {@const scope = r.result.scope}
       <section class="axis">
@@ -255,15 +386,22 @@
         {#if scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
           <p>GitHub returned an incomplete file list.</p>
         {/if}
-        {#each scope.skipped ?? [] as item, i (i)}
-          <p>Skipped <code>{item.path}</code> · {item.reason}</p>
+        {#each skippedGroups(scope.skipped) as group (group.reason)}
+          <details class="skipped">
+            <summary>{group.label} · {group.reason}</summary>
+            <ul>
+              {#each group.paths as path, i (i)}
+                <li><code>{path}</code></li>
+              {/each}
+            </ul>
+          </details>
         {/each}
         {#each scope.recovered ?? [] as path, i (i)}
           <p>Compared full revisions of <code>{path}</code></p>
         {/each}
         {#if scope.indexed !== undefined}
           <details>
-            <summary>
+            <summary class="meta">
               Repository context · {scope.indexed} paths · {scope.sources?.length ?? 0} sources
             </summary>
             {#each scope.sources ?? [] as path, i (i)}
@@ -276,8 +414,8 @@
                 {/if}
               </p>
             {/each}
+            {#each scope.limitations ?? [] as limit, i (i)}<p class="meta">{limit}</p>{/each}
           </details>
-          {#each scope.limitations ?? [] as limit, i (i)}<p class="meta">{limit}</p>{/each}
         {/if}
       </section>
     {/if}
@@ -308,14 +446,17 @@
             <span class="meta">No Claude credits</span>
           </div>
         {/if}
-        {#each ci.checks ?? [] as check, i (i)}
-          <div class="row spread"><span>{check.name}</span><strong>{check.state}</strong></div>
-        {/each}
-        {#each ciKinds as group (group.kind)}
-          {#if !ci.checks?.some((c) => c.kind === group.kind)}
-            <p class="meta">{group.label} · Not reported</p>
-          {/if}
-        {/each}
+        <details>
+          <summary class="meta">Check results · {ci.checks?.length ?? 0} reported</summary>
+          {#each ci.checks ?? [] as check, i (i)}
+            <div class="row spread"><span>{check.name}</span><strong>{check.state}</strong></div>
+          {/each}
+          {#each ciKinds as group (group.kind)}
+            {#if !ci.checks?.some((c) => c.kind === group.kind)}
+              <p class="meta">{group.label} · Not reported</p>
+            {/if}
+          {/each}
+        </details>
         <a
           class="pana-link"
           target="_blank"
@@ -326,12 +467,17 @@
         </a>
       </section>
     {/if}
-    {@render report('Code & standards', r.result.standards)}
-    {@render report('Ticket requirements', r.result.requirements)}
-    {@render report('Security practices', r.result.security)}
-    {@render report('Performance', r.result.performance)}
-    {@render report('Test coverage', r.result.coverage)}
-    {@render report('Visual design & UX', r.result.ux)}
+    {#each assessments as { label, pass } (label)}
+      {#if pass?.findings.length}{@render report(label, pass)}{/if}
+    {/each}
+    {#if remaining.length}
+      <details class="remaining">
+        <summary>Assessments without findings · {remaining.length}</summary>
+        {#each remaining as { label, pass } (label)}
+          {@render report(label, pass)}
+        {/each}
+      </details>
+    {/if}
     <div class="row">
       <a
         class="pana-link"
@@ -458,7 +604,7 @@
               disabled={store.busy || currentList?.loading}
               onclick={() => listPulls(currentList?.page ?? 1)}
             >
-              {currentList ? 'Refresh PRs' : 'List open PRs'}
+              Refresh PRs
             </button>
           {/if}
         </div>
@@ -548,61 +694,55 @@
           {#if currentList.data}
             {@const data = currentList.data}
             <section class="stack" aria-label="Open pull requests">
-              <div class="row spread">
-                <h2>Open PRs</h2>
-                <p class="meta">Review uses Claude credits for one PR.</p>
-              </div>
+              <h2>Open PRs{data.more || currentList.page > 1 ? '' : ' · ' + data.pulls.length}</h2>
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Choosing Review sends changes, repository paths, related source, guidance and the
-                  Board ticket to Claude.
+                  Reviewing a PR uses Claude credits. Ship sends its changes, repository paths,
+                  related source, guidance and Board ticket to Claude.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    <div class="pull">
-                      <span class="identity">
-                        <strong>{pr.title}</strong>
-                        <span class="meta">
-                          #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
-                        </span>
-                        {#if saved}<span class="meta">
-                            Last review · {outdated(saved, pr)
-                              ? 'Earlier revision'
-                              : states[saved.result.status][0]} · {when(saved.created)}
-                          </span>{/if}
-                      </span>
-                      <div class="pull-actions">
-                        <button
-                          class="pana-button pana-button--sm {saved
-                            ? 'pana-button--secondary'
-                            : 'pana-button--primary'}"
-                          type="button"
-                          disabled={busy || currentList.loading}
-                          aria-describedby="review-info"
-                          aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
-                          onclick={() => review(pr.number, !!saved)}
-                        >
-                          {saved ? 'Review again' : 'Review'}
-                        </button>
-                        <button
-                          type="button"
-                          class="pana-button pana-button--secondary pana-button--sm"
-                          aria-label="Squash and merge PR #{pr.number}"
-                          aria-busy={currentList.merging === pr.number}
-                          aria-disabled={currentList.merging === pr.number || undefined}
-                          disabled={store.busy ||
-                            !!project.run ||
-                            currentList.loading ||
-                            currentList.failed ||
-                            !!currentList.mergeError ||
-                            pr.draft}
-                          onclick={() => askMerge(pr, saved)}
-                        >
-                          {currentList.merging === pr.number ? 'Merging…' : 'Squash and merge'}
-                        </button>
+                    <article class="pull">
+                      <div class="pull-top">
+                        {@render identity(pr.number, pr)}
+                        <div class="pull-actions">
+                          <button
+                            class="pana-button pana-button--sm {saved
+                              ? 'pana-button--secondary'
+                              : 'pana-button--primary'}"
+                            type="button"
+                            disabled={busy || currentList.loading}
+                            aria-describedby="review-info"
+                            aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
+                            onclick={() => review(pr.number, !!saved)}
+                          >
+                            {saved ? 'Review again' : 'Review'}
+                          </button>
+                          <button
+                            type="button"
+                            class="pana-button pana-button--secondary pana-button--sm"
+                            aria-label="Squash and merge PR #{pr.number}"
+                            aria-busy={currentList.merging === pr.number}
+                            aria-disabled={currentList.merging === pr.number || undefined}
+                            disabled={store.busy ||
+                              !!project.run ||
+                              currentList.loading ||
+                              currentList.failed ||
+                              !!currentList.mergeError ||
+                              pr.draft}
+                            onclick={() => askMerge(pr, saved)}
+                          >
+                            {currentList.merging === pr.number ? 'Merging…' : 'Squash and merge'}
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                      {#if saved}
+                        {#key saved.id}
+                          {@render savedReview(saved, pr)}
+                        {/key}
+                      {/if}
+                    </article>
                   {/each}
                 </div>
               {:else}
@@ -645,70 +785,18 @@
               {/if}
             </section>
           {/if}
-        {:else}
-          <p class="meta">List open PRs to choose one. Listing uses no Claude credits.</p>
         {/if}
-        {#if reviews.length}
-          <h2>Saved reviews · {reviews.length}</h2>
+        {#if (currentList?.data || currentList?.failed) && otherReviews.length}
+          <h2>Saved reviews · {otherReviews.length}</h2>
+          {#if currentList?.data}<p class="meta">
+              For PRs outside the current list, including closed PRs.
+            </p>{/if}
           <div class="panel queue">
-            {#each reviews as r (r.id)}
-              {@const historyRequest = histories[r.id]}
-              <details
-                class="review"
-                ontoggle={(event) => {
-                  if (event.currentTarget.open && !histories[r.id]) loadReview(r.id);
-                }}
-              >
-                <summary>
-                  <span class="summary">
-                    <span class="identity">
-                      <strong>{r.result.title}</strong><span class="meta">
-                        #{r.number} · {r.result.ticket || 'No ticket'} ·
-                        <code>{r.head.slice(0, 8)}</code>{r.result.draft ? ' · Draft' : ''}
-                      </span>
-                      {#if r.result.severity && Object.keys(r.result.severity).length}
-                        <span class="meta">
-                          {Object.entries(r.result.severity)
-                            .map(([level, count]) => count + ' ' + level)
-                            .join(' · ')}
-                        </span>
-                      {/if}
-                    </span>{@render status(r)}<Icon
-                      name="arrow-down-01"
-                      class="pana-icon pana-icon--sm pana-icon--secondary"
-                    />
-                  </span>
-                </summary>
-                {#if historyRequest}
-                  {#await historyRequest}
-                    <p role="status">Loading review…</p>
-                  {:then data}
-                    {@const history = data.reviews.slice(1)}
-                    {@render evidence(data.reviews[0])}
-                    {#if history.length}
-                      <div class="history">
-                        <h3>Previous reviews</h3>
-                        {#each history as h (h.id)}<details>
-                            <summary>
-                              <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
-                                h.result.status
-                              ][0]}
-                            </summary>{@render evidence(h)}
-                          </details>{/each}
-                      </div>
-                    {/if}
-                  {:catch}
-                    <p role="alert">Could not load this review.</p>
-                    <button
-                      type="button"
-                      class="pana-button pana-button--secondary"
-                      onclick={() => loadReview(r.id)}
-                    >
-                      Try again
-                    </button>
-                  {/await}
-                {/if}
-              </details>
+            {#each otherReviews as r (r.id)}
+              <article class="pull">
+                {@render identity(r.number, r.result)}
+                {@render savedReview(r)}
+              </article>
             {/each}
           </div>
         {/if}

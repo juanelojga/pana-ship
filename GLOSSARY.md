@@ -78,4 +78,4 @@ Ship's default mode for a repository. A **Review** reports findings without push
 The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.
 
 **Partial review**:
-A **Review** that leaves at least one changed file unassessed. Ship names the gaps so the owner can inspect them before deciding whether to merge.
+A **Review** that leaves at least one changed file unassessed. Ship identifies files that need manual inspection and explains why they were skipped. A partial review cannot mark a pull request ready or trigger a **Verified fix**.
