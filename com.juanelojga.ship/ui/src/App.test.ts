@@ -98,6 +98,7 @@ it('confirms the repository before a single review can push fixes', async () => 
   const dialog = screen.getByRole<HTMLDialogElement>('alertdialog');
   expect(dialog.textContent).toContain('example/workspace');
   expect(dialog.textContent).toContain('#208');
+  expect(dialog.textContent).toContain('even if the review is partial');
   dialog.open = false;
   dialog.returnValue = 'cancel';
   await fireEvent(dialog, new Event('close'));
@@ -318,7 +319,9 @@ it('groups skipped files by reason without hiding gaps in the GitHub list', asyn
   api.reviewHistory = async () => history;
   render(App, { api });
   await openInvoiceReview();
-  expect(await screen.findByText(/cannot mark this PR ready or push fixes/i)).toBeTruthy();
+  expect(await screen.findByText(/Ship can fix findings in reviewed files/)).toBeTruthy();
+  expect(screen.getByText(/cannot mark this PR ready/i)).toBeTruthy();
+  expect(screen.queryByText(/Automatic fixes are off/i)).toBeNull();
   expect(screen.getByText('Reviewed 50 of 79 changed files')).toBeTruthy();
   expect(screen.getByText('GitHub returned an incomplete file list.')).toBeTruthy();
   const group = screen.getByText('2 PNG files · Binary or oversized file');
@@ -359,6 +362,37 @@ it('keeps pagination manual and refreshes the selected page', async () => {
   await waitFor(() => expect(previous.disabled).toBe(false));
   await fireEvent.click(previous);
   expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+});
+
+it('shows the verified fix alongside remaining gaps on the follow-up review', async () => {
+  const api = setup();
+  const history = await api.reviewHistory({ review: '4' });
+  const previous = structuredClone(history.reviews[0]);
+  previous.id = 0;
+  previous.current = 0;
+  previous.head = 'b'.repeat(40);
+  previous.result.status = 'fixed';
+  previous.result.fix = history.reviews[0].head;
+  history.reviews.push(previous);
+  api.reviewHistory = async () => history;
+  render(App, { api });
+  await openInvoiceReview();
+  expect(await screen.findByText('Ship pushed a verified fix in this revision.')).toBeTruthy();
+  expect(screen.getAllByText('Manual review needed')).toHaveLength(2);
+});
+
+it('shows a blocked fix and skipped files together', async () => {
+  const api = setup();
+  const history = await api.reviewHistory({ review: '4' });
+  const result = history.reviews[0].result;
+  result.status = 'blocked';
+  result.reason = 'Verification failed. No fix pushed.';
+  api.reviewHistory = async () => history;
+  render(App, { api });
+  await openInvoiceReview();
+  expect(await screen.findByText(result.reason)).toBeTruthy();
+  expect(screen.getByText('Manual review needed')).toBeTruthy();
+  expect(screen.getByText('src/rates.py')).toBeTruthy();
 });
 
 it('links a partial review directly to the changed files for manual inspection', async () => {

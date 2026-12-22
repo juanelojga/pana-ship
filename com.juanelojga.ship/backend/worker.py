@@ -304,6 +304,9 @@ class Scan:
             self.model, FIX_TASK, {"ticket": card, "findings": issues, "files": originals}
         )
         files = additions(proposal, originals)
+        skipped = {item["path"] for item in result["scope"]["skipped"]}
+        if any(file["path"] in skipped for file in files):
+            raise Fail("The proposed fix touches a skipped file. No fix pushed.")
         if source(self.root, files[0]["path"], sha) is not None:
             raise Fail("The proposed regression test already exists.")
         self.verify(pr, files, result)
@@ -389,16 +392,14 @@ class Scan:
             result["ci"] = checks.collect(self.root, pr["head"]["sha"])
             current(self.root, pr)
             if scope["incomplete"]:
-                result.update(
-                    status="partial",
-                    reason="Some files need manual review. Automatic fixes are off.",
+                result["status"] = "partial"
+            else:
+                result["complete"] = True
+                result["status"] = (
+                    "findings"
+                    if issues
+                    else ("ready" if result["ci"]["state"] == "passed" else "ci")
                 )
-                save(self.project, pr, result)
-                return
-            result["complete"] = True
-            result["status"] = (
-                "findings" if issues else ("ready" if result["ci"]["state"] == "passed" else "ci")
-            )
             if issues and allow_fix and self.read_only(pr):
                 result["reason"] = "Read-only branch. Review these findings manually."
             elif issues and allow_fix:
