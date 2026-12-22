@@ -13,11 +13,15 @@ it('shows Board setup before scanning', async () => {
 });
 it('reviews only on request and displays evidence as text', async () => {
   const api = setup();
+  const history = vi.spyOn(api, 'reviewHistory');
   const start = vi.spyOn(api, 'reviewStarted');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Review changes' });
   expect(start).not.toHaveBeenCalled();
-  expect(screen.getByText('src/invoices.py')).toBeTruthy();
+  expect(history).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByText('Keep invoice totals in sync'));
+  expect(await screen.findByText('src/invoices.py')).toBeTruthy();
+  expect(history).toHaveBeenCalledTimes(1);
   await fireEvent.click(button);
   expect(start).toHaveBeenCalledWith({ project: 'demo', refresh: false });
 });

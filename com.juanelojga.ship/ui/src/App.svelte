@@ -35,6 +35,10 @@
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
+  let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
+  function loadReview(id: number) {
+    histories[id] = api.reviewHistory({ review: String(id) });
+  }
   function choose(value: string) {
     selected = value;
     store.error = '';
@@ -251,7 +255,7 @@
               </div>
               <p class="meta" id="trust-help">
                 Separate exact names with spaces. Ship can push one fix per PR after ship-verify.yml
-                passes. Leave blank for read-only reviews.
+                passes. Leave blank for read-only reviews. Changing repositories clears the list.
               </p>
               <div class="row">
                 <button class="pana-button pana-button--secondary" type="submit" disabled={busy}>
@@ -285,8 +289,13 @@
           </div>
           <div class="panel queue">
             {#each reviews as r (r.id)}
-              {@const history = project.reviews.filter((h) => h.number === r.number && !h.current)}
-              <details class="review">
+              {@const historyRequest = histories[r.id]}
+              <details
+                class="review"
+                ontoggle={(event) => {
+                  if (event.currentTarget.open && !histories[r.id]) loadReview(r.id);
+                }}
+              >
                 <summary>
                   <span class="summary">
                     <span class="identity">
@@ -300,18 +309,34 @@
                     />
                   </span>
                 </summary>
-                {@render evidence(r)}
-                {#if history.length}
-                  <div class="history">
-                    <h3>Previous reviews</h3>
-                    {#each history as h (h.id)}<details>
-                        <summary>
-                          <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
-                            h.result.status
-                          ][0]}
-                        </summary>{@render evidence(h)}
-                      </details>{/each}
-                  </div>
+                {#if historyRequest}
+                  {#await historyRequest}
+                    <p role="status">Loading review…</p>
+                  {:then data}
+                    {@const history = data.reviews.slice(1)}
+                    {@render evidence(data.reviews[0])}
+                    {#if history.length}
+                      <div class="history">
+                        <h3>Previous reviews</h3>
+                        {#each history as h (h.id)}<details>
+                            <summary>
+                              <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
+                                h.result.status
+                              ][0]}
+                            </summary>{@render evidence(h)}
+                          </details>{/each}
+                      </div>
+                    {/if}
+                  {:catch}
+                    <p role="alert">Could not load this review.</p>
+                    <button
+                      type="button"
+                      class="pana-button pana-button--secondary"
+                      onclick={() => loadReview(r.id)}
+                    >
+                      Try again
+                    </button>
+                  {/await}
                 {/if}
               </details>
             {/each}

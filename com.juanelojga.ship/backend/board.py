@@ -63,6 +63,7 @@ class Tickets:
         self.ids: dict[str, str] = {}
         self.parents: dict[str, str] = {}
         self.loaded = 0
+        self.cards: dict[str, Data] = {}
 
     def load(self) -> None:
         options = {"archived": "1"} if self.loaded else {}
@@ -75,6 +76,8 @@ class Tickets:
         self.loaded += 1
 
     def get(self, key: str) -> Data:
+        if key in self.cards:
+            return self.cards[key]
         while key not in self.ids and key not in self.parents and self.loaded < BOARD_VIEWS:
             self.load()
         if key in self.parents and key not in self.ids:
@@ -86,4 +89,5 @@ class Tickets:
         card = query("card", id=self.ids[key])
         if card.get("key") != key or not (card.get("description") or card.get("checklist")):
             raise Fail("Board returned no matching requirements.")
-        return {k: card.get(k) for k in ("key", "title", "description", "checklist")}
+        self.cards[key] = {k: card.get(k) for k in ("key", "title", "description", "checklist")}
+        return self.cards[key]

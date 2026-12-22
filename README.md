@@ -1,6 +1,10 @@
 # pana-ship
 
-The skeleton for building **Pana tricks**, the apps that run inside Pana. Every new trick starts here: a template (Svelte GUI + Python backend), the commands that scaffold it and keep its files in sync, the checks CI runs, and the docs for the platform and the **Pana Design System**, its UI kit.
+[Ship](com.juanelojga.ship/README.md) is a Pana trick for on-demand reviews of pull requests targeting `release/next`. Pick a Board project to compare changes against its tickets and repository standards using Claude Connector. Ship keeps review history in SQLite. Automatic fixes require an explicit branch allowlist and a trusted verification workflow in the target repository.
+
+After setup, run `npm run trick:dev -- com.juanelojga.ship` for an interactive demo with sample data. Run `npm run trick:test -- com.juanelojga.ship` for the offline suite.
+
+This repo also contains the Svelte and Python scaffold for building other Pana tricks and the Pana Design System documentation.
 
 ## Setup
 

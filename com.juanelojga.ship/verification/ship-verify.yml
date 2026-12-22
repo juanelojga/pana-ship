@@ -64,6 +64,7 @@ jobs:
                       raise SystemExit("Expected a single failing regression assertion")
               elif result.returncode != 0 or not re.search(rb"^Ran [1-9]\d* tests? in ",log,re.M) or not log.rstrip().endswith(b"OK"):
                   raise SystemExit("Expected a passing test run without skips")
+          check("test*.py")
           write(test, new=True)
           check(pathlib.Path(name).name, True)
           for item in edits:

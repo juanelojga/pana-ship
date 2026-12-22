@@ -84,7 +84,29 @@ type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.projects.reduce((n, p) => n + p.reviews.length, 0) }),
-    dashboard: (db) => ({ ok: true, projects: db.projects }),
+    dashboard: (db) => ({
+      ok: true,
+      projects: db.projects.map((p) => ({
+        ...p,
+        reviews: p.reviews
+          .filter((r) => r.current)
+          .map((r) => ({
+            ...r,
+            result: { ...r.result, standards: undefined, requirements: undefined },
+          })),
+      })),
+    }),
+    review_history: (db, { review }) => {
+      for (const p of db.projects) {
+        const row = p.reviews.find((r) => r.current && String(r.id) === review);
+        if (row)
+          return {
+            ok: true,
+            reviews: p.reviews.filter((r) => r.number === row.number).slice(0, 6),
+          };
+      }
+      return { ok: false, error: 'Review changed. Refresh the queue.' };
+    },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -96,7 +118,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     project_saved: (db, input) => {
       const repository = String(input.repository).trim();
-      const names = String(input.trusted).trim().split(/\s+/).filter(Boolean);
+      let names = String(input.trusted).trim().split(/\s+/).filter(Boolean);
       if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository))
         return { ok: false, error: 'Enter a GitHub repository as owner/name.' };
       if (
@@ -114,6 +136,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           error: 'Select an available project and wait for any review to finish.',
         };
       if (repository !== p.repository) {
+        if (p.repository) names = [];
         p.reviews = [];
         p.scanned = 0;
       }

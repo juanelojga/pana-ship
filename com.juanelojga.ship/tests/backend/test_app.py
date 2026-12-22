@@ -78,7 +78,14 @@ class Ship(unittest.TestCase):
         host = Host(self)
         host.bug()
         host.scan()
-        rows = self.call("dashboard")["projects"][0]["reviews"]
+        current = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertNotIn("standards", current["result"])
+        rows = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": current["id"]},
+        )["reviews"]
         self.assertEqual([r["head"] for r in rows], ["d" * 40, "a" * 40])
         self.assertEqual(rows[1]["result"]["fix"], "d" * 40)
         self.assertEqual(rows[0]["result"]["status"], "ready")
@@ -119,6 +126,102 @@ class Ship(unittest.TestCase):
                 if scenario in {"failed", "moved"}:
                     self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
 
+    def test_remapping_never_transfers_trust(self) -> None:
+        self.setup_project()
+        self.assertTrue(
+            self.call(
+                "project_saved", project="a", repository="other/app", trusted="feature/app-1"
+            )["ok"]
+        )
+        self.assertEqual(self.call("dashboard")["projects"][0]["trusted"], "")
+
+    def test_limits_active_scans(self) -> None:
+        self.setup_project()
+        with patch("subprocess.Popen") as start:
+            self.assertTrue(self.call("review_started", project="a", refresh=False)["ok"])
+            self.assertFalse(self.call("review_started", project="a", refresh=False)["ok"])
+            self.assertEqual(start.call_count, 1)
+
+    def test_ticket_change_refreshes_review(self) -> None:
+        self.setup_project("")
+        host = Host(self)
+        host.scan()
+        host.requirement = "Also handle duplicate input."
+        host.scan()
+        self.assertEqual(host.jobs, 4)
+
+    def test_failed_verification_does_not_rebill_review(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.verified = False
+        host.scan()
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs), (1, 3))
+
+    def test_stale_after_push_does_not_abort_other_prs(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.after_push_changed = True
+        host.scan()
+        rows = self.call("dashboard")["projects"][0]["reviews"]
+        self.assertEqual([r["number"] for r in rows], [9, 7])
+        self.assertEqual(rows[0]["result"]["status"], "ready")
+        self.assertEqual(rows[1]["result"]["status"], "blocked")
+
+    def test_changed_ticket_during_verification_blocks_commit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.change_during_verification = True
+        host.scan()
+        self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
+        self.assertNotIn("/graphql", host.calls)
+
+    def test_no_second_attempt_on_unresolved_findings(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.unresolved = True
+        host.scan()
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "findings"
+        )
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(host.jobs, 5)
+
+    def test_incomplete_patch_and_partial_model_reply(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.jobs, 0)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+        host.pr["changed_files"] = 1
+        host.stop = "max_tokens"
+        host.scan()
+        self.assertEqual(host.jobs, 1)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+
+    def test_paged_listing_and_closed_pr(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.paged = True
+        host.scan()
+        self.assertIn(
+            "/repos/acme/app/pulls?state=open&base=release%2Fnext&per_page=100&page=2", host.calls
+        )
+        self.assertEqual(self.call("overview")["count"], 1)
+        host.pr["state"] = "closed"
+        host.scan()
+        self.assertEqual(self.call("dashboard")["projects"][0]["reviews"], [])
+        self.assertEqual(self.call("overview")["count"], 1)
+
 
 class Host:
     def __init__(self, test: Ship) -> None:
@@ -138,14 +241,26 @@ class Host:
         self.verified = True
         self.moved = False
         self.protected = False
+        self.requirement = "Handle missing data."
+        self.after_push_changed = False
+        self.change_during_verification = False
+        self.unresolved = False
+        self.stop = "end_turn"
+        self.paged = False
 
     def bug(self) -> None:
         self.findings = [{"path": "src/app.py", "evidence": "Missing y", "test": "Empty input"}]
 
-    def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401
+    def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
         if "/pulls?" in path:
+            if self.paged and path.endswith("page=1"):
+                return [{**self.pr, "state": "closed"}] * 100
+            if self.after_push_changed:
+                return [self.pr, {**self.pr, "number": 9}]
             return [self.pr, {**self.pr, "number": 8, "base": {"ref": "main"}}]
+        if path.endswith("/pulls/9"):
+            return {**self.pr, "number": 9, "head": {**self.pr["head"], "sha": "a" * 40}}
         if path.endswith("/pulls/7"):
             return self.pr
         if "/files?" in path:
@@ -179,7 +294,10 @@ class Host:
         if path == "/graphql":
             assert body and body["variables"]["input"]["expectedHeadOid"] == "a" * 40
             self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "d" * 40}}
-            self.findings = []
+            if self.after_push_changed:
+                self.pr["head"]["sha"] = "e" * 40
+            if not self.unresolved:
+                self.findings = []
             return {"data": {"createCommitOnBranch": {"commit": {"oid": "d" * 40}}}}
         if "/contents/" in path:
             return None
@@ -205,27 +323,29 @@ class Host:
                         "test": "assert x() == 1",
                     }
                 ),
-                "stop_reason": "end_turn",
+                "stop_reason": self.stop,
             }
         return {
             "status": "done",
             "model": "claude-latest",
             "text": json.dumps({"summary": "Checked", "findings": self.findings}),
-            "stop_reason": "end_turn",
+            "stop_reason": self.stop,
         }
+
+    def board(self, name: str, **params: str) -> dict[str, Any]:
+        if name == "board":
+            return {"lanes": [{"cards": [{"key": "APP-1", "id": "1"}]}]}
+        assert name == "card" and params["id"] == "1"
+        changed = (
+            self.change_during_verification and "/repos/acme/app/actions/runs/42" in self.calls
+        )
+        return {"key": "APP-1", "description": "New goal" if changed else self.requirement}
 
     def scan(self, refresh: bool = False) -> None:
 
         with (
             patch("subprocess.Popen") as start,
-            patch(
-                "board.query",
-                side_effect=[
-                    {"lanes": [{"cards": [{"key": "APP-1", "id": "1"}]}]},
-                    {"key": "APP-1", "description": "Handle missing data."},
-                    {"key": "APP-1", "description": "Handle missing data."},
-                ],
-            ),
+            patch("board.query", side_effect=self.board),
             patch("worker.github", side_effect=self.github),
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),

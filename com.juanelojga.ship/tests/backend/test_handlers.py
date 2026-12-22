@@ -73,6 +73,10 @@ class Handlers(unittest.TestCase):
     def test_dashboard_replies(self) -> None:
         self.assertEqual(self.run_handler("QUERY", "dashboard"), {"ok": True, "projects": []})
 
+    def test_review_history_replies(self) -> None:
+        reply = self.run_handler("QUERY", "review_history", review="1")
+        self.assertEqual(reply, {"ok": False, "error": "Review changed. Refresh the queue."})
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

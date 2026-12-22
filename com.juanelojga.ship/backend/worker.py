@@ -1,6 +1,7 @@
 """A detached, on-demand review. Never check out or execute the submitted code here."""
 
 import base64
+import hashlib
 import json
 import sys
 import time
@@ -151,7 +152,11 @@ def save(project: Data, pr: Data, result: Data) -> None:
         db.execute("INSERT OR REPLACE INTO queue VALUES (?,?,?,?)", (*values, row.lastrowid))
 
 
-def cached(project: Data, pr: Data) -> bool:
+def fingerprint(card: Data) -> str:
+    return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
+
+
+def cached(project: Data, pr: Data, tickets: Tickets) -> bool:
     with trick.db() as db:
         row = db.execute(
             """SELECT head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
@@ -161,11 +166,17 @@ def cached(project: Data, pr: Data) -> bool:
     if not row:
         return False
     old = json.loads(row["result"])
-    return (
-        old["status"] in {"ready", "findings"}
+    key = ticket_key(project["prefix"], pr)
+    if not (
+        key
+        and old.get("ticket") == key
+        and old.get("complete")
+        and not old.get("fix")
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
         and old.get("trusted") == project["trusted"]
-    )
+    ):
+        return False
+    return bool(old.get("fingerprint") == fingerprint(tickets.get(key)))
 
 
 class Scan:
@@ -185,14 +196,17 @@ class Scan:
             }
         return self.rules[sha]
 
+    def read_only(self, pr: Data) -> bool:
+        return bool(
+            pr["draft"]
+            or pr["head"]["ref"] not in self.project["trusted"].split()
+            or (pr["head"].get("repo") or {}).get("full_name", "").lower()
+            != self.project["repository"].lower()
+        )
+
     def trusted(self, pr: Data) -> None:
         branch = pr["head"]["ref"]
-        repo = self.project["repository"]
-        if (
-            pr["draft"]
-            or (pr["head"].get("repo") or {}).get("full_name", "").lower() != repo.lower()
-            or branch not in self.project["trusted"].split()
-        ):
+        if self.read_only(pr):
             raise Fail("Read-only branch. Review these findings manually.")
         if github(self.root)["default_branch"] == branch:
             raise Fail("The default branch is read-only.")
@@ -202,7 +216,12 @@ class Scan:
         with trick.db() as db:
             if not db.execute(
                 "UPDATE projects SET updated=? WHERE run=? AND trusted=? AND repository=?",
-                (int(time.time()), self.project["run"], self.project["trusted"], repo),
+                (
+                    int(time.time()),
+                    self.project["run"],
+                    self.project["trusted"],
+                    self.project["repository"],
+                ),
             ).rowcount:
                 raise Fail("Project settings changed. No fix pushed.")
 
@@ -242,11 +261,29 @@ class Scan:
         if source(self.root, files[0]["path"], sha) is not None:
             raise Fail("The proposed regression test already exists.")
         self.verify(pr, files, result)
+        latest = Tickets(self.project["id"]).get(result["ticket"])
+        if fingerprint(latest) != result["fingerprint"]:
+            raise Fail("Board requirements changed. Scan again before fixing.")
         self.trusted(current(self.root, pr))
         reply = github("/graphql", commit_input(self.project["repository"], pr, files))
         if reply.get("errors"):
             raise Fail("GitHub declined the commit. Check the branch and scan again.")
         return str(reply["data"]["createCommitOnBranch"]["commit"]["oid"])
+
+    def after_push(self, pr: Data, sha: str) -> Data:
+        for delay in (1, 2, 4):
+            time.sleep(delay)
+            try:
+                fresh: Data = github(self.root + "/pulls/" + str(pr["number"]))
+                if (
+                    fresh["head"]["sha"] == sha
+                    and fresh["base"]["ref"] == BASE
+                    and fresh["state"] == "open"
+                ):
+                    return fresh
+            except (Fail, KeyError, TypeError):
+                continue
+        raise Fail("Fix pushed. Scan again to review the latest revision.")
 
     def review(self, pr: Data, allow_fix: bool = True) -> None:
         key = ticket_key(self.project["prefix"], pr)
@@ -272,6 +309,7 @@ class Scan:
             if not key:
                 raise Fail("Include one Board ticket key in the PR title or branch.")
             card = self.tickets.get(key)
+            result["fingerprint"] = fingerprint(card)
             result["requirements"] = report(
                 self.model,
                 "Compare behavior to this Board ticket. Cite missing or incorrect "
@@ -280,20 +318,13 @@ class Scan:
             )
             current(self.root, pr)
             issues = result["standards"]["findings"] + result["requirements"]["findings"]
+            result["complete"] = True
             result["status"] = "findings" if issues else "ready"
-            if (
-                issues
-                and allow_fix
-                and (
-                    pr["draft"]
-                    or pr["head"]["ref"] not in self.project["trusted"].split()
-                    or (pr["head"].get("repo") or {}).get("full_name", "").lower()
-                    != self.project["repository"].lower()
-                )
-            ):
+            if issues and allow_fix and self.read_only(pr):
                 result["reason"] = "Read-only branch. Review these findings manually."
             elif issues and allow_fix:
                 result["fix"] = self.fix(pr, result, issues, card)
+                fresh = self.after_push(pr, result["fix"])
                 result["status"] = "fixed"
         except Fail as exc:
             result.update(status="blocked", reason=exc.message)
@@ -303,14 +334,7 @@ class Scan:
                 reason="Unexpected review data. Retry or inspect this PR manually.",
             )
         save(self.project, pr, result)
-        if result.get("fix"):
-            fresh = github(self.root + "/pulls/" + str(pr["number"]))
-            if (
-                fresh["head"]["sha"] != result["fix"]
-                or fresh["base"]["ref"] != BASE
-                or fresh["state"] != "open"
-            ):
-                raise Fail("Fix pushed. Scan again to review the latest revision.")
+        if result["status"] == "fixed":
             self.review(fresh, allow_fix=False)
 
     def start(self, refresh: bool) -> None:
@@ -331,8 +355,22 @@ class Scan:
                 "UPDATE projects SET scanned=? WHERE run=?", (int(time.time()), self.project["run"])
             )
         for pr in active.values():
-            if refresh or not cached(self.project, pr):
-                self.review(pr)
+            if not refresh:
+                try:
+                    if cached(self.project, pr, self.tickets):
+                        continue
+                except (Fail, KeyError, TypeError):
+                    # A cached verdict cannot be revalidated while Board is offline.
+                    with trick.db() as db:
+                        db.execute(
+                            "UPDATE projects SET error=? WHERE run=?",
+                            (
+                                "Board unavailable. Saved verdicts may be out of date.",
+                                self.project["run"],
+                            ),
+                        )
+                    continue
+            self.review(pr)
 
 
 def run(run_id: str, refresh: bool) -> None:
@@ -348,7 +386,10 @@ def run(run_id: str, refresh: bool) -> None:
     except Exception:
         error = "Review interrupted. Check GitHub and retry."
     with trick.db() as db:
-        db.execute("UPDATE projects SET run='',error=? WHERE run=?", (error, run_id))
+        db.execute(
+            "UPDATE projects SET run='',error=COALESCE(NULLIF(?,''),error) WHERE run=?",
+            (error, run_id),
+        )
 
 
 if __name__ == "__main__":

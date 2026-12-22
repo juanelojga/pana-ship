@@ -38,6 +38,8 @@ export interface Project {
 }
 export type DashboardReply = Result & { projects: Project[] };
 
+export type ReviewHistoryReply = Result & { reviews: Review[] };
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
@@ -56,6 +58,8 @@ export function createApi(trick: TrickSdk) {
     reviewStarted: (input: { project: string; refresh: boolean }) =>
       call(trick.sendEvent<Result & { run: string }>('review_started', input)),
     dashboard: () => call(trick.query<DashboardReply>('dashboard')),
+    reviewHistory: (input: { review: string }) =>
+      call(trick.query<ReviewHistoryReply>('review_history', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

@@ -85,10 +85,11 @@ def project_saved() -> Result:
             raise Fail("Use exact feature branch names separated by spaces.")
     with trick.db() as conn:
         if not conn.execute(
-            """UPDATE projects SET repository=?, trusted=?,
+            """UPDATE projects SET repository=?,
+          trusted=CASE WHEN repository='' OR repository=? THEN ? ELSE '' END,
           scanned=CASE WHEN repository=? THEN scanned ELSE 0 END,error='',run=''
           WHERE id=? AND active=1 AND (run='' OR updated<=?)""",
-            (repo, " ".join(dict.fromkeys(names)), repo, project, time.time() - LEASE),
+            (repo, repo, " ".join(dict.fromkeys(names)), repo, project, time.time() - LEASE),
         ).rowcount:
             raise Fail("Select an available project and wait for any review to finish.")
     return None
@@ -140,17 +141,34 @@ def dashboard() -> Result:
             if project["run"] and project["updated"] <= time.time() - LEASE:
                 project.update(run="", error="Review interrupted. Start again to resume.")
             rows = conn.execute(
-                """SELECT r.*, q.review=r.id AS current FROM reviews r JOIN queue q
-                USING(project,repository,number) WHERE project=? AND repository=?
-                AND (q.review=r.id OR r.id IN (SELECT id FROM reviews h
-                    WHERE h.project=r.project AND h.repository=r.repository AND h.number=r.number
-                    ORDER BY id DESC LIMIT 6))
-                ORDER BY r.number DESC, r.id DESC""",
+                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
+                json_remove(r.result,'$.standards','$.requirements',
+                '$.trusted','$.fingerprint') AS result
+                FROM reviews r JOIN queue q ON q.review=r.id
+                WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
             project["reviews"] = [{**dict(r), "result": json.loads(r["result"])} for r in rows]
             projects.append(project)
     return {"projects": projects}
+
+
+@trick.handler("review_history")
+def review_history() -> Result:
+    owner()
+    review = trick.param("review", int)
+    with trick.db() as conn:
+        rows = conn.execute(
+            """SELECT r.id,r.number,r.head,r.base,r.created,r.id=q.review AS current,
+        json_remove(r.result,'$.trusted','$.fingerprint') AS result
+        FROM queue q JOIN reviews r USING(project,repository,number)
+        JOIN projects p ON p.id=q.project AND p.repository=q.repository
+        WHERE p.active=1 AND q.review=? ORDER BY r.id DESC LIMIT 6""",
+            (review,),
+        ).fetchall()
+    if not rows:
+        raise Fail("Review changed. Refresh the queue.")
+    return {"reviews": [{**dict(r), "result": json.loads(r["result"])} for r in rows]}
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

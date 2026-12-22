@@ -18,6 +18,11 @@
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
-    "dashboard": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+    "dashboard": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "review_history": {
+      "params": { "review": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    }
   }
 }
