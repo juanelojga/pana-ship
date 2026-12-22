@@ -7,7 +7,7 @@ from urllib.parse import quote
 import services
 from board import Data
 from pana_trick import Fail
-from repository_context import SECRET, sensitive
+from repository_context import SECRET, is_code, sensitive
 
 MAX_RECOVERIES = 12
 DIFF_BUDGET = 280_000
@@ -48,24 +48,44 @@ def recover(root: str, pr: Data, item: Data, refs: Data) -> Data:
     return {"before": before, "after": after, "from": previous, "status": status}
 
 
+def code_change(item: Data) -> Data | None:
+    """For a rename across the code boundary, recover only the code side."""
+    previous = item.get("previous_filename")
+    if is_code(item["filename"]):
+        if previous and not is_code(previous):
+            return {"filename": item["filename"], "status": "added"}
+        return item
+    if item.get("status") == "renamed" and previous and is_code(previous):
+        return {"filename": previous, "status": "removed"}
+    return None
+
+
 def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, Data]:
     diff: Data = {}
     scope: Data = {
-        "total": total,
+        "total": 0,
+        "excluded": 0,
         "skipped": [],
         "recovered": [],
-        "incomplete": len(changes) != total,
+        "list_incomplete": len(changes) != total,
     }
     refs: Data = {}
     remaining = DIFF_BUDGET
     attempts = 0
-    for item in changes:
+    for change in changes:
+        item = code_change(change)
+        if item is None:
+            scope["excluded"] += 1
+            continue
+        scope["total"] += 1
         name = item["filename"]
         previous = item.get("previous_filename")
         patch = item.get("patch") or ""
         lines = sum(line.startswith(("+", "-")) for line in patch.split("\n"))
         try:
-            if sensitive(name) or (previous and sensitive(previous)):
+            if sensitive(name) or (
+                change.get("previous_filename") and sensitive(change["previous_filename"])
+            ):
                 raise Fail("Sensitive path excluded")
             if SECRET.search(patch):
                 raise Fail("Potentially sensitive content excluded")
@@ -92,5 +112,7 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
             reason = exc.message if isinstance(exc, Fail) else "Binary or unreadable source"
             scope["skipped"].append({"path": name, "reason": reason})
     scope["reviewed"] = len(diff)
-    scope["incomplete"] = scope["incomplete"] or len(diff) != total or bool(scope["skipped"])
+    scope["incomplete"] = (
+        scope["list_incomplete"] or len(diff) != scope["total"] or bool(scope["skipped"])
+    )
     return diff, scope

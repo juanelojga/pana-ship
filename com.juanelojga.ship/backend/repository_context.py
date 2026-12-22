@@ -31,6 +31,32 @@ SECRET = re.compile(
 )
 
 
+JS = (".js", ".jsx", ".ts", ".tsx", ".svelte", ".vue", ".mjs", ".cjs", ".mts", ".cts")
+SOURCE_EXTENSIONS = """
+py pyi pyx go rs java rb php cs kt kts swift c cc cpp cxx h hh hpp hxx m mm
+dart scala groovy clj cljs ex exs erl hrl hs lua pl pm r jl zig sol
+sh bash zsh fish ps1 bat cmd sql graphql gql proto
+css scss sass less html htm astro erb ejs hbs jinja jinja2 j2 twig pug mustache
+"""
+CODE = frozenset(JS) | {"." + ext for ext in SOURCE_EXTENSIONS.split()}
+BUILD_SCRIPTS = {"makefile", "rakefile", "jenkinsfile"}
+MANIFESTS = {"package.swift", "setup.py", "mix.exs", "build.gradle.kts", "settings.gradle.kts"}
+
+
+def is_code(path: str) -> bool:
+    name = PurePosixPath(path.lower())
+    if name.name in BUILD_SCRIPTS:
+        return True
+    if name.suffix not in CODE or name.name in MANIFESTS:
+        return False
+    # Match tool configuration names without dropping test_config.py or manifest-parser.ts.
+    return not (
+        name.stem in {"config", "manifest"}
+        or name.stem.endswith((".config", ".conf"))
+        or (name.stem.startswith(".") and name.stem.endswith("rc"))
+    )
+
+
 def sensitive(path: str) -> bool:
     return bool(PRIVATE.search(path)) or any(part in {"", ".", ".."} for part in path.split("/"))
 
@@ -43,7 +69,7 @@ def tree(root: str, sha: str, limits: set[str]) -> set[str]:
         paths = set()
         for entry in reply["tree"]:
             name = entry["path"]
-            if entry["type"] != "blob":
+            if entry["type"] != "blob" or not is_code(name):
                 continue
             if entry.get("mode") not in {"100644", "100755"}:
                 limits.add("Links and other non-regular files were skipped.")
@@ -75,7 +101,6 @@ def read(root: str, sha: str, path: str, limits: set[str]) -> str | None:
 
 PY_IMPORT = re.compile(r"^[ \t]*(?:from +([.\w]+) +)?import +([.\w]+)", re.M)
 JS_IMPORT = re.compile(r"""\b(?:from|import|require)\s*(?:\(\s*)?['"]([.][^'"\n]+)['"]""")
-JS = (".js", ".jsx", ".ts", ".tsx", ".svelte", ".vue", ".mjs", ".cjs")
 
 
 def imports(name: str, text: str, paths: set[str]) -> list[str]:
@@ -111,28 +136,20 @@ def imports(name: str, text: str, paths: set[str]) -> list[str]:
     return sorted(found - {name})
 
 
-CODE = (".py", *JS, ".go", ".rs", ".java", ".rb", ".php", ".cs", ".kt", ".swift", ".c", ".cpp")
-MANIFESTS = {"package.json", "pyproject.toml", "go.mod", "Cargo.toml", "requirements.txt"}
-
-
 def related(paths: set[str], diff: Data, direct: set[str]) -> list[str]:
     stems = {PurePosixPath(name).stem for name in diff}
     folders = {posixpath.dirname(name) for name in diff}
 
-    def rank(name: str) -> tuple[bool, bool, bool, bool, str]:
+    def rank(name: str) -> tuple[bool, bool, bool, str]:
         match = any(word in stems for word in re.split(r"[._-]", PurePosixPath(name).name))
         return (
             name not in direct,
             not match,
-            name not in MANIFESTS,
             posixpath.dirname(name) not in folders,
             name,
         )
 
-    return sorted(
-        (name for name in paths - diff.keys() if name in MANIFESTS or name.endswith(CODE)),
-        key=rank,
-    )
+    return sorted(paths - diff.keys(), key=rank)
 
 
 def excerpt(text: str, patch: str, revision: str, limits: set[str]) -> str:
@@ -174,12 +191,7 @@ def collect(root: str, pr: Data, diff: Data, *, excluded: set[str] | None = None
         if text is None:
             continue
         targets = imports(name, text, paths)
-        if (
-            name in direct
-            or diff.keys() & targets
-            or name in MANIFESTS
-            or re.search(r"test|spec", name)
-        ):
+        if name in direct or diff.keys() & targets or re.search(r"test|spec", name):
             files[name] = {"head": text}
             edges[name] = targets
 

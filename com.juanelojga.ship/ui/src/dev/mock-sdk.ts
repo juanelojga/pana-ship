@@ -55,11 +55,12 @@ function seed(): Db {
   invoice.result.scope = {
     total: 3,
     reviewed: 2,
+    excluded: 2,
     incomplete: true,
     indexed: 84,
     sources: ['src/invoices.py', 'src/totals.py', 'tests/test_invoice.py'],
     dependencies: { 'src/invoices.py': ['src/totals.py'] },
-    skipped: [{ path: 'public/logo.png', reason: 'Binary or oversized file' }],
+    skipped: [{ path: 'src/rates.py', reason: 'Binary or oversized file' }],
     recovered: ['tests/test_invoice.py'],
     limitations: ['Only a sample of potential callers and tests was searched.'],
   };

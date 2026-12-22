@@ -93,6 +93,7 @@
     ci: ['CI unverified', 'warning'],
     blocked: ['Blocked', 'warning'],
     partial: ['Partial review', 'warning'],
+    no_code: ['No code changes', 'info'],
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
@@ -242,10 +243,13 @@
           <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
             {states[r.result.status][0]}
           </span>
-          {#if scope && r.result.status === 'partial'}
+          {#if scope?.list_incomplete}
+            <span>Incomplete GitHub file list</span>
+          {:else if scope && r.result.status === 'partial'}
             {@const gap = scope.total - scope.reviewed}
             <span>
-              {scope.reviewed} of {scope.total} files reviewed{gap > 0
+              {scope.reviewed} of {scope.total}
+              {scope.excluded === undefined ? 'files' : 'code files'} reviewed{gap > 0
                 ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
                 : ''}
             </span>
@@ -280,7 +284,7 @@
     {/if}
     {#if historyRequest}
       {#await historyRequest}
-        <p role="status">Loading review…</p>
+        <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
         {@render evidence(data.reviews[0])}
@@ -384,8 +388,19 @@
     {#if r.result.scope}
       {@const scope = r.result.scope}
       <section class="axis">
-        <h3>Reviewed {scope.reviewed} of {scope.total} changed files</h3>
-        {#if scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
+        {#if scope.total}
+          <h3>
+            Reviewed {scope.reviewed} of {scope.total}
+            {scope.excluded === undefined ? 'changed' : 'code'}
+            {scope.total === 1 ? 'file' : 'files'}
+          </h3>
+        {/if}
+        {#if scope.excluded}
+          <p class="meta">
+            {scope.excluded} non-code {scope.excluded === 1 ? 'file' : 'files'} excluded
+          </p>
+        {/if}
+        {#if scope.list_incomplete || scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
           <p>GitHub returned an incomplete file list.</p>
         {/if}
         {#each skippedGroups(scope.skipped) as group (group.reason)}
@@ -679,8 +694,8 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Reviews use Claude credits. If Ship finds and verifies a fix, it pushes one commit
-                  to the eligible PR branch and reviews it again.
+                  Ship reviews only code changes using Claude credits. If Ship finds and verifies a
+                  fix, it pushes one commit to the eligible PR branch and reviews it again.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
@@ -811,10 +826,10 @@
             <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
           </span>
         {:else}
-          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends
-          changes, repository paths, related source, guidance and ticket details to Claude and
-          proposed fixes to GitHub Actions. If the branch is eligible and verification passes, Ship
-          pushes one fix to this PR’s source branch and reviews it again.
+          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code
+          changes, source paths, related code and ticket details to Claude and proposed fixes to
+          GitHub Actions. If the branch is eligible and verification passes, Ship pushes one fix to
+          this PR’s source branch and reviews it again.
         {/if}
       </span>
     </div>

@@ -222,7 +222,8 @@ class Ship(unittest.TestCase):
         # Recreate the saved report for an open, non-draft PR under the old opt-out.
         with sqlite3.connect(Path(self.folder) / "data.db") as db:
             db.execute(
-                """UPDATE reviews SET result=json_set(result,
+                """UPDATE reviews SET result=json_set(
+                   json_remove(result,'$.scope.excluded','$.scope.list_incomplete'),
                    '$.draft',json('false'),'$.push_fixes',json('false')) WHERE id=?""",
                 (review,),
             )
@@ -383,11 +384,39 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_mixed_patch_reviews_text_without_auto_fix_or_ready(self) -> None:
+    def test_non_code_changes_do_not_consume_recoveries(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        code = host.files[0]
+        host.files = [
+            {"filename": f"evidence/{i}.PNG", "status": "added", "changes": 0} for i in range(29)
+        ] + [{**code, "filename": path} for path in ("README.MD", "notes.txt", "logo.svg")]
+        del code["patch"]
+        host.files.append(code)
+        host.pr["changed_files"] = len(host.files)
+        host.scan()
+        self.assertEqual(list(host.inputs[0]["diff"]), ["src/app.py"])
+        self.assertFalse(any("evidence/" in path for path in host.calls))
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["scope"]["excluded"], 32)
+        self.assertEqual(result["scope"]["total"], 1)
+        self.assertEqual(result["status"], "ready")
+
+    def test_excluded_changes_do_not_prevent_a_verified_fix(self) -> None:
         self.setup_project()
         host = Host(self)
         host.bug()
-        host.files.append({"filename": "public/logo.png", "changes": 0, "status": "added"})
+        host.files.append({"filename": "logo.png", "status": "added", "changes": 0})
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(host.jobs, 5)
+
+    def test_unreadable_code_prevents_auto_fix_or_ready(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.files.append({"filename": "src/unreadable.py", "changes": 0, "status": "added"})
         host.pr["changed_files"] = 2
         host.scan()
         self.assertEqual(host.jobs, 2)
@@ -402,7 +431,7 @@ class Ship(unittest.TestCase):
             env={"TRICK_CALLER_ROLE": "owner"},
             params={"review": str(row["id"])},
         )["reviews"][0]
-        self.assertEqual(row["result"]["scope"]["skipped"][0]["path"], "public/logo.png")
+        self.assertEqual(row["result"]["scope"]["skipped"][0]["path"], "src/unreadable.py")
         self.assertNotIn("/graphql", host.calls)
         self.assertFalse(any("/dispatches" in path for path in host.calls))
 
@@ -423,12 +452,89 @@ class Ship(unittest.TestCase):
         )["reviews"][0]
         self.assertEqual(row["result"]["scope"]["recovered"], ["src/app.py"])
 
+    def test_non_code_only_skips_claude_and_does_not_claim_ready(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [
+            {**host.files[0], "filename": path}
+            for path in (
+                "AGENTS.md",
+                "intro.mdx",
+                "requirements.txt",
+                "hero.webp",
+                "chart.svg",
+                "package.json",
+                "go.mod",
+                "Cargo.toml",
+                "build.yaml",
+                "vite.config.ts",
+                "Package.swift",
+                ".eslintrc.js",
+                "build.gradle.kts",
+                "package-lock.json",
+                "assets/logo.jpg",
+                ".env",
+                "archive.bin",
+            )
+        ]
+        host.pr["changed_files"] = len(host.files)
+        host.scan()
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "no_code")
+        self.assertEqual(result["scope"]["total"], 0)
+        self.assertEqual(result["scope"]["excluded"], len(host.files))
+        self.assertFalse(result["scope"]["incomplete"])
+        self.assertFalse(any("/contents/" in path for path in host.calls))
+        host.pr["changed_files"] += 1
+        host.scan()
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["scope"]["incomplete"])
+        self.assertEqual(host.jobs, 0)
+        self.assertNotIn("/graphql", host.calls)
+
+    def test_source_only_in_both_passes_and_no_markdown_reads(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        paths = [
+            "app.tsx",
+            "test.py",
+            "tests/test_config.py",
+            "src/manifest.test.ts",
+            "manifest-parser.ts",
+            "card.mustache",
+            "settings.j2",
+            "run.sh",
+            "schema.sql",
+            "app.scss",
+            "page.svelte",
+            "index.html",
+        ]
+        host.files = [{**host.files[0], "filename": path} for path in paths]
+        host.pr["changed_files"] = len(paths)
+        host.scan()
+        self.assertEqual([list(data["diff"]) for data in host.inputs], [paths, paths])
+        self.assertFalse(any(".md?" in path for path in host.calls))
+
+    def test_rename_across_code_boundary_only_reads_the_source_side(self) -> None:
+        self.setup_project()
+        for old, new, status in (
+            ("src/app.py", "old.txt", "removed"),
+            ("notes.md", "src/app.py", "added"),
+        ):
+            host = Host(self)
+            host.files[0].update(filename=new, previous_filename=old, status="renamed")
+            host.scan(refresh=True)
+            change = host.inputs[0]["diff"]["src/app.py"]
+            self.assertEqual(change["status"], status)
+            self.assertFalse(any("old.txt" in path or "notes.md" in path for path in host.calls))
+
     def test_no_readable_files_skips_claude(self) -> None:
         self.setup_project()
         host = Host(self)
         host.files = [
-            {"filename": "x.bin", "changes": 0, "patch": "Binary files differ"},
-            {"filename": ".env", "changes": 1, "patch": "+PRIVATE"},
+            {"filename": "x.py", "changes": 0, "patch": "Binary files differ"},
+            {"filename": "secrets.py", "changes": 1, "patch": "+PRIVATE"},
         ]
         host.pr["changed_files"] = 2
         host.scan()
@@ -744,7 +850,7 @@ class Host:
                 "stop_reason": self.stop,
             }
         report: dict[str, Any] = {"summary": "Checked", "findings": self.findings}
-        if "standards" in self.inputs[-1]:
+        if "ticket" not in self.inputs[-1]:
             report = {
                 name: {"summary": "Checked", "findings": []}
                 for name in ("standards", "security", "performance", "coverage", "ux")

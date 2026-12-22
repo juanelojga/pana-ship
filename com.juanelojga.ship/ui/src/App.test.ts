@@ -215,13 +215,38 @@ it('allows manual merge of a blocked PR and leaves it open if GitHub declines', 
 it('shows the covered files, missing patches and dependency evidence', async () => {
   render(App, { api: setup() });
   await screen.findByRole('region', { name: 'Open pull requests' });
-  expect(screen.getByText('2 of 3 files reviewed · 1 needs manual review')).toBeTruthy();
+  expect(screen.getByText('2 of 3 code files reviewed · 1 needs manual review')).toBeTruthy();
   expect(screen.getByText('1 high')).toBeTruthy();
   expect(screen.getByText('Binary or oversized file (1)')).toBeTruthy();
   await fireEvent.click(screen.getByText('Partial review'));
-  expect(await screen.findByText('Reviewed 2 of 3 changed files')).toBeTruthy();
-  expect(screen.getByText('public/logo.png')).toBeTruthy();
+  expect(await screen.findByText('Reviewed 2 of 3 code files')).toBeTruthy();
+  expect(screen.getByText('src/rates.py')).toBeTruthy();
+  expect(screen.getByText('2 non-code files excluded')).toBeTruthy();
   expect(screen.getByText(/Possible imports.*src\/totals.py/)).toBeTruthy();
+});
+
+it('shows a no-code result without implying a review ran', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const review = data.projects[0].reviews[0];
+  const { title, branch, ticket, draft } = review.result;
+  review.result = {
+    title,
+    branch,
+    ticket,
+    draft,
+    model: '',
+    status: 'no_code',
+    scope: { total: 0, reviewed: 0, excluded: 1, incomplete: false },
+    reason: 'No source files changed. Ship skipped Claude and made no fixes.',
+  };
+  api.dashboard = async () => data;
+  api.reviewHistory = async () => ({ ok: true, reviews: [review] });
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('No code changes'));
+  expect(await screen.findByText(/Ship skipped Claude/)).toBeTruthy();
+  expect(screen.getByText('1 non-code file excluded')).toBeTruthy();
+  expect(screen.queryByText(/Reviewed 0 of 0|Manual review needed/)).toBeNull();
 });
 
 it('distinguishes reviewed risks, severity and observed CI from missing checks', async () => {
@@ -294,6 +319,7 @@ it('groups skipped files by reason without hiding gaps in the GitHub list', asyn
   render(App, { api });
   await openInvoiceReview();
   expect(await screen.findByText(/cannot mark this PR ready or push fixes/i)).toBeTruthy();
+  expect(screen.getByText('Reviewed 50 of 79 changed files')).toBeTruthy();
   expect(screen.getByText('GitHub returned an incomplete file list.')).toBeTruthy();
   const group = screen.getByText('2 PNG files · Binary or oversized file');
   expect(group.closest('details')?.open).toBe(false);

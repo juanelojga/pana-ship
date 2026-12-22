@@ -20,11 +20,13 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'ci';
+    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'no_code' | 'ci';
     scope?: {
       reviewed: number;
       total: number;
       incomplete: boolean;
+      list_incomplete?: boolean;
+      excluded?: number;
       indexed?: number;
       skip_reasons?: Record<string, number>;
       skipped?: { path: string; reason: string }[];
