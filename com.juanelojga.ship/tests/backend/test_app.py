@@ -233,8 +233,9 @@ class Ship(unittest.TestCase):
         first.scan()
         path = "web/src/__tests__/ship_dialog.test.jsx"
         original = """import {render} from "@testing-library/react";
+import Form from "../Form";
 jest.mock("next/navigation");
-test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument());"""
+test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         retry = Host(self)
         retry.pr = first.pr
         retry.next_commit = "e" * 40
@@ -242,6 +243,7 @@ test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument()
         retry.files[0].update(filename=path, status="added")
         retry.sources = {
             path: original,
+            "web/src/Form.jsx": 'import ConfirmDialog from "./ConfirmDialog";',
             "web/package.json": json.dumps(
                 {
                     "devDependencies": {"jest": "1", "@testing-library/jest-dom": "1"},
@@ -261,6 +263,8 @@ test("dialog", () => expect(screen.getByRole("alertdialog")).toBeInTheDocument()
         retry.scan(refresh=True)
         self.assertFalse(retry.pushed, "Leave passing tests alone")
         retry.ci = "failure"
+        retry.bug()
+        retry.findings[0]["path"] = path
         retry.scan()
         self.assertEqual(
             retry.pushed,

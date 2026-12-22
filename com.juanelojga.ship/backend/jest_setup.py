@@ -15,6 +15,26 @@ MATCHER = re.compile(
 )
 
 
+def uses_dialog(path: str, test: str, read: Read) -> bool:
+    if "alertdialog" in test.lower():
+        return True
+    # A component can load Dialog before the test renders or queries any dialog.
+    if PurePosixPath(path).parent.name != "__tests__":
+        return False
+    imports = re.findall(r"""from\s+['"]\.\./([A-Z][\w-]*)(?:\.[jt]sx?)?['"]""", test)
+    for name in imports[:3]:
+        for extension in (".jsx", ".tsx", ".js", ".ts"):
+            component = str(PurePosixPath(path).parent.parent / (name + extension))
+            if sensitive(component):
+                continue
+            content = read(component)
+            if content is not None:
+                if re.search(r"^import .*Dialog", content, re.M):
+                    return True
+                break
+    return False
+
+
 def setup_lines(path: str, test: str, read: Read) -> list[str]:
     if not SHIP_TEST.fullmatch(path) or "vitest" in test or "@testing-library/react" not in test:
         return []
@@ -37,12 +57,16 @@ def setup_lines(path: str, test: str, read: Read) -> list[str]:
         if (
             "@radix-ui/react-alert-dialog" in deps
             and "@radix-ui/react-dialog" in deps
-            and "alertdialog" in test.lower()
             and "@radix-ui/react-dialog" not in test
             and "ui/alert-dialog" not in test
         ):
             mock = read(str(parent / "__mocks__/@radix-ui/react-dialog.js"))
-            if mock and "createDialogScope" not in mock and "requireActual" not in mock:
+            if (
+                mock
+                and "createDialogScope" not in mock
+                and "requireActual" not in mock
+                and uses_dialog(path, test, read)
+            ):
                 lines.append('jest.unmock("@radix-ui/react-dialog");')
         return lines
     return []

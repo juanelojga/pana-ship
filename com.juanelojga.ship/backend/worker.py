@@ -415,16 +415,12 @@ class Scan:
             return None
         self.progress("preparing")
         self.require_writable(pr)
-        files = []
-        if issues:
-            try:
-                files = self.proposed_files(pr, result, issues, card, diff)
-            except Fail:
-                if not repair:
-                    raise
-                result["reason"] = "Only the regression test setup could be repaired."
+        # Restore executable coverage before proposing another change on top of it.
         if repair:
-            files.append(repair)
+            files = [repair]
+            result["reason"] = "Repaired regression test setup. Rechecking the same PR."
+        else:
+            files = self.proposed_files(pr, result, issues, card, diff)
         result["fix"] = self.push(pr, result, files)
         return self.after_push(pr, result["fix"])
 
