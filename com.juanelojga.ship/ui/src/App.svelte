@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Api, Review, Report, OpenPullsReply } from './lib/api';
+  import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -32,6 +32,8 @@
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
+    merging?: number;
+    mergeError?: string;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
@@ -86,11 +88,64 @@
   }
   function choose(value: string) {
     listing = null;
+    merged = null;
     selected = value;
     store.error = '';
   }
   let dialog: HTMLDialogElement;
   let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
+
+  let merge = $state<{
+    request: Parameters<Api['prSquashMerged']>[0];
+    title: string;
+    status: string;
+  } | null>(null);
+  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
+
+  function askMerge(pr: Pull, saved?: Review) {
+    const { number, head, base, title } = pr;
+    merge = {
+      request: { project: project.id, repository: project.repository, number, head, base },
+      title,
+      status: !saved
+        ? 'No Ship review'
+        : saved.head !== head || saved.base !== base
+          ? 'Ship reviewed an earlier revision'
+          : states[saved.result.status][0],
+    };
+    dialog.returnValue = '';
+    dialog.showModal();
+  }
+
+  async function squash(request: Parameters<Api['prSquashMerged']>[0]) {
+    const list = currentList;
+    if (
+      !list?.data ||
+      list.project !== request.project ||
+      list.repository !== request.repository ||
+      list.failed ||
+      list.loading ||
+      project.run
+    )
+      throw new Error('Refresh open PRs and confirm the merge again.');
+    merged = null;
+    list.merging = request.number;
+    let sha: string;
+    try {
+      ({ sha } = await api.prSquashMerged(request));
+    } catch {
+      list.mergeError =
+        'Could not confirm the merge of PR #' +
+        request.number +
+        '. Check GitHub, then refresh open PRs before trying again.';
+      return;
+    } finally {
+      list.merging = undefined;
+    }
+    list.data.pulls = list.data.pulls.filter((pr) => pr.number !== request.number);
+    merged = { repository: request.repository, number: request.number, sha };
+    if (currentList === list) await listPulls(list.page);
+  }
 
   function review(number: number, refresh: boolean) {
     const request = {
@@ -109,7 +164,13 @@
     dialog.showModal();
   }
 
-  function confirmReview() {
+  function confirmAction() {
+    const selectedMerge = merge;
+    merge = null;
+    if (selectedMerge) {
+      if (dialog.returnValue === 'confirm') void store.act(() => squash(selectedMerge.request));
+      return;
+    }
     const request = pending;
     pending = null;
     if (dialog.returnValue === 'confirm' && request)
@@ -347,7 +408,14 @@
             another.
           </p>
         {/if}
+        {#if merged && merged.repository === project.repository}
+          <p role="status">
+            Squash merged PR #{merged.number} into <code>release/next</code> ·
+            <code>{merged.sha.slice(0, 8)}</code>
+          </p>
+        {/if}
         {#if currentList}
+          {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
           {#if currentList.loading}
             <div aria-busy="true" aria-label="Loading open PRs" class="stack">
               <div
@@ -387,18 +455,36 @@
                             Last review · {states[saved.result.status][0]} · {when(saved.created)}
                           </span>{/if}
                       </span>
-                      <button
-                        class="pana-button pana-button--sm {saved
-                          ? 'pana-button--secondary'
-                          : 'pana-button--primary'}"
-                        type="button"
-                        disabled={busy || currentList.loading}
-                        aria-describedby="review-info"
-                        aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
-                        onclick={() => review(pr.number, !!saved)}
-                      >
-                        {saved ? 'Review again' : 'Review'}
-                      </button>
+                      <div class="pull-actions">
+                        <button
+                          class="pana-button pana-button--sm {saved
+                            ? 'pana-button--secondary'
+                            : 'pana-button--primary'}"
+                          type="button"
+                          disabled={busy || currentList.loading}
+                          aria-describedby="review-info"
+                          aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
+                          onclick={() => review(pr.number, !!saved)}
+                        >
+                          {saved ? 'Review again' : 'Review'}
+                        </button>
+                        <button
+                          type="button"
+                          class="pana-button pana-button--secondary pana-button--sm"
+                          aria-label="Squash and merge PR #{pr.number}"
+                          aria-busy={currentList.merging === pr.number}
+                          aria-disabled={currentList.merging === pr.number || undefined}
+                          disabled={store.busy ||
+                            !!project.run ||
+                            currentList.loading ||
+                            currentList.failed ||
+                            !!currentList.mergeError ||
+                            pr.draft}
+                          onclick={() => askMerge(pr, saved)}
+                        >
+                          {currentList.merging === pr.number ? 'Merging…' : 'Squash and merge'}
+                        </button>
+                      </div>
                     </div>
                   {/each}
                 </div>
@@ -509,9 +595,9 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmReview}
+  onclose={confirmAction}
   class="pana-dialog pana-dialog--alert"
-  id="confirm-review"
+  id="confirm-action"
   role="alertdialog"
   aria-labelledby="confirm-title"
   aria-describedby="confirm-text"
@@ -521,22 +607,40 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="confirm-title">
-          Review PR #{pending?.number} and push a verified fix?
+          {#if merge}Squash and merge PR #{merge.request.number}?{:else}Review PR #{pending?.number} and
+            push a verified fix?{/if}
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
       <span id="confirm-text">
-        For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends changes,
-        repository guidance and ticket details to Claude and proposed fixes to GitHub Actions. Ship
-        can push one verified commit to this PR’s source branch.
+        {#if merge}
+          <span class="stack merge-summary">
+            <strong>{merge.title}</strong>
+            <span>
+              This will combine all changes through <code>{merge.request.head.slice(0, 8)}</code>
+              into one commit on <strong>{merge.request.repository}</strong> ·
+              <code>release/next</code>
+              and close PR #{merge.request.number}.
+            </span>
+            <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
+          </span>
+        {:else}
+          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends
+          changes, repository guidance and ticket details to Claude and proposed fixes to GitHub
+          Actions. Ship can push one verified commit to this PR’s source branch.
+        {/if}
       </span>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button class="pana-button pana-button--primary" value="confirm" disabled={busy}>
-        Review and fix
+      <button
+        class="pana-button pana-button--primary"
+        value="confirm"
+        disabled={merge ? store.busy || !!project?.run : busy}
+      >
+        {merge ? 'Squash and merge' : 'Review and fix'}
       </button>
     </div>
   </form>

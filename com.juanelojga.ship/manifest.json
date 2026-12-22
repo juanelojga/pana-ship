@@ -20,6 +20,16 @@
         "fix_repository": "string"
       },
       "handler": "scripts/run.sh"
+    },
+    "pr_squash_merged": {
+      "schema": {
+        "project": "string",
+        "repository": "string",
+        "number": "integer",
+        "head": "string",
+        "base": "string"
+      },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

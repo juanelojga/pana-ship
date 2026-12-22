@@ -136,3 +136,67 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
   expect(start).not.toHaveBeenCalled();
 });
+
+it('confirms a single squash merge, supports cancel, and preserves saved reviews', async () => {
+  const api = setup();
+  const merge = vi.spyOn(api, 'prSquashMerged');
+  const review = vi.spyOn(api, 'prReviewStarted');
+  render(App, { api });
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  await fireEvent.click(await screen.findByText('List open PRs'));
+  const button = await screen.findByRole('button', { name: 'Squash and merge PR #205' });
+  await fireEvent.click(button);
+  expect(dialog.textContent).toContain('example/workspace');
+  expect(dialog.textContent).toContain('release/next');
+  expect(dialog.textContent).toContain('dec2b41');
+  expect(dialog.textContent).toContain('Restore saved filters');
+  expect(merge).not.toHaveBeenCalled();
+  dialog.open = false;
+  dialog.returnValue = 'cancel';
+  await fireEvent(dialog, new Event('close'));
+  expect(merge).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  dialog.open = false;
+  dialog.returnValue = 'confirm';
+  await fireEvent(dialog, new Event('close'));
+  expect(merge).toHaveBeenCalledTimes(1);
+  expect(merge).toHaveBeenCalledWith({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 205,
+    head: 'dec2b41'.padEnd(40, '0'),
+    base: '0d2e1ab'.padEnd(40, '0'),
+  });
+  expect(await screen.findByText(/Squash merged PR #205/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Squash and merge PR #205' })).toBeNull();
+  expect(screen.getByText('Saved reviews · 3')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(review).not.toHaveBeenCalled();
+});
+
+it('allows manual merge of a blocked PR and leaves it open if GitHub declines', async () => {
+  const api = setup();
+  const merge = vi.spyOn(api, 'prSquashMerged').mockRejectedValue(new Error('Request failed: 504'));
+  render(App, { api });
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  await fireEvent.click(await screen.findByText('List open PRs'));
+  const button = await screen.findByRole('button', { name: 'Squash and merge PR #199' });
+  await fireEvent.click(button);
+  expect(dialog.textContent).toContain('Blocked');
+  expect(merge).not.toHaveBeenCalled();
+  dialog.open = false;
+  dialog.returnValue = 'confirm';
+  await fireEvent(dialog, new Event('close'));
+  expect((await screen.findByRole('alert')).textContent).toContain('Check GitHub');
+  expect(merge).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Squash and merge PR #199' }).disabled,
+  ).toBe(true);
+  expect(screen.queryByText(/Squash merged PR/)).toBeNull();
+});

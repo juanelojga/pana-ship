@@ -73,3 +73,6 @@ A change that reproduces the reported bug with a failing check before the change
 
 **Review only**:
 Ship's default mode for a repository. A **Review** reports findings without pushing a **Verified fix** to the pull request's source branch.
+
+**Squash and merge**:
+The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.

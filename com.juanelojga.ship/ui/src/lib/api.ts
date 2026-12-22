@@ -40,7 +40,14 @@ export type DashboardReply = Result & { projects: Project[] };
 
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
-export type Pull = { number: number; title: string; ticket: string; draft: boolean };
+export type Pull = {
+  number: number;
+  head: string;
+  base: string;
+  title: string;
+  ticket: string;
+  draft: boolean;
+};
 export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more: boolean };
 
 // pana:types (npm run trick:add inserts reply types above this line)
@@ -70,6 +77,13 @@ export function createApi(trick: TrickSdk) {
       refresh: boolean;
       fix_repository: string;
     }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
+    prSquashMerged: (input: {
+      project: string;
+      repository: string;
+      number: number;
+      head: string;
+      base: string;
+    }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

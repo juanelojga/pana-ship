@@ -1,6 +1,7 @@
 """Owner-only Ship handlers. Network work runs outside SQLite transactions."""
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -156,6 +157,8 @@ def open_pulls() -> Result:
     pulls = [
         {
             "number": pr["number"],
+            "head": pr["head"]["sha"],
+            "base": pr["base"]["sha"],
             "title": pr["title"],
             "draft": pr["draft"],
             "ticket": board.ticket_key(row["prefix"], pr),
@@ -211,6 +214,48 @@ def pr_review_started() -> Result:
             conn.execute("UPDATE projects SET run='' WHERE run=?", (run,))
         raise Fail("Could not start the review worker.") from None
     return {"run": run}
+
+
+@trick.handler("pr_squash_merged")
+def pr_squash_merged() -> Result:
+    owner()
+    project = trick.payload("project")
+    repository = trick.payload("repository")
+    number = trick.payload("number", int)
+    head = trick.payload("head")
+    base = trick.payload("base")
+    if number < 1 or not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (head, base)):
+        raise Fail("Refresh open PRs and select a valid revision.")
+    with trick.db() as conn:
+        available = conn.execute(
+            """SELECT 1 FROM projects WHERE id=? AND active=1 AND repository=? AND repository!=''
+            AND (run='' OR updated<=?)""",
+            (project, repository, time.time() - LEASE),
+        ).fetchone()
+    if not available:
+        raise Fail("Check the repository and wait for any review to finish.")
+    path = f"/repos/{repository}/pulls/{number}"
+    pr = services.github(path, timeout=10)
+    if (
+        pr["number"] != number
+        or pr["state"] != "open"
+        or pr["draft"] is not False
+        or pr["base"]["ref"] != BASE
+        or pr["base"]["sha"] != base
+        or pr["head"]["sha"] != head
+    ):
+        raise Fail("PR or target changed. Refresh open PRs and check the revision.")
+    try:
+        reply = services.github(
+            path + "/merge", {"merge_method": "squash", "sha": head}, method="PUT", timeout=12
+        )
+    except Fail as exc:
+        raise Fail(
+            "Merge unconfirmed. Check the PR and required checks on GitHub before retrying."
+        ) from exc
+    if not isinstance(reply, dict) or reply.get("merged") is not True or not reply.get("sha"):
+        raise Fail("GitHub did not confirm the merge. Check the PR on GitHub.")
+    return {"sha": reply["sha"]}
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

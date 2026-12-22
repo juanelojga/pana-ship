@@ -4,6 +4,7 @@ import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
+  merged?: string[];
 }
 const KEY = 'mock-com.juanelojga.ship-v2';
 const now = () => Math.floor(Date.now() / 1000);
@@ -19,8 +20,8 @@ const sample = (
   number,
   current: 1,
   created: now() - 300,
-  head,
-  base: '0d2e1ab',
+  head: head.padEnd(40, '0'),
+  base: '0d2e1ab'.padEnd(40, '0'),
   result: {
     title,
     ticket,
@@ -81,11 +82,27 @@ function seed(): Db {
   };
 }
 const openPulls = [
-  { number: 211, title: 'Add a payment reminder', ticket: 'APP-86', draft: false },
+  {
+    number: 211,
+    title: 'Add a payment reminder',
+    ticket: 'APP-86',
+    draft: false,
+    head: 'd8f3b24'.padEnd(40, '0'),
+    base: '0d2e1ab'.padEnd(40, '0'),
+  },
   ...seed()
     .projects[0].reviews.filter((r) => r.current)
-    .map(({ number, result: { title, ticket, draft } }) => ({ number, title, ticket, draft })),
+    .map(({ number, head, base, result: { title, ticket, draft } }) => ({
+      number,
+      head,
+      base,
+      title,
+      ticket,
+      draft,
+    })),
 ];
+const availablePulls = (db: Db, repository: string) =>
+  openPulls.filter((pr) => !db.merged?.includes(repository + '#' + pr.number));
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
@@ -124,7 +141,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       return {
         ok: true,
         repository: p.repository,
-        pulls: Number(page) === 1 ? openPulls : [],
+        pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
         more: false,
       };
     },
@@ -181,7 +198,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           ok: false,
           error: 'Repository settings changed. Refresh and confirm the review again.',
         };
-      const pr = openPulls.find((r) => r.number === number);
+      const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
       if (pr && (refresh || !old || old.result.status === 'blocked')) {
@@ -194,6 +211,29 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         p.reviews.unshift({ ...row, id, created: p.scanned });
       }
       return { ok: true, run: 'demo' };
+    },
+    pr_squash_merged: (db, { project, repository, number, head, base }) => {
+      for (const [key, value] of Object.entries({ project, repository, number, head, base })) {
+        if (value === undefined) return { ok: false, error: 'Missing ' + key + '.' };
+        if (key === 'number' ? !Number.isInteger(value) : typeof value !== 'string')
+          return {
+            ok: false,
+            error: key + ' must be ' + (key === 'number' ? 'a whole number.' : 'text.'),
+          };
+      }
+      if (Number(number) < 1 || ![head, base].every((sha) => /^[0-9a-f]{40}$/.test(String(sha))))
+        return { ok: false, error: 'Refresh open PRs and select a valid revision.' };
+      const p = db.projects.find((p) => p.id === project);
+      if (!p?.repository || p.repository !== repository || p.run)
+        return { ok: false, error: 'Check the repository and wait for any review to finish.' };
+      const pr = availablePulls(db, p.repository).find((pr) => pr.number === number);
+      if (!pr || pr.draft || pr.head !== head || pr.base !== base)
+        return {
+          ok: false,
+          error: 'PR or target changed. Refresh open PRs and check the revision.',
+        };
+      (db.merged ??= []).push(p.repository + '#' + pr.number);
+      return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },

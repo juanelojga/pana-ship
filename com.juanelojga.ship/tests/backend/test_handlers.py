@@ -89,6 +89,19 @@ class Handlers(unittest.TestCase):
             reply, {"ok": False, "error": "Choose a connected project with no review running."}
         )
 
+    def test_pr_squash_merged_replies(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        reply = self.run_handler(
+            "EVENT",
+            "pr_squash_merged",
+            project="a",
+            repository="acme/app",
+            number=7,
+            head="a" * 40,
+            base="c" * 40,
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 
