@@ -93,7 +93,7 @@
     ci: ['CI unverified', 'warning'],
     blocked: ['Blocked', 'warning'],
     partial: ['Partial review', 'warning'],
-    no_code: ['No code changes', 'info'],
+    no_code: ['No reviewable changes', 'info'],
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
@@ -249,7 +249,7 @@
             {@const gap = scope.total - scope.reviewed}
             <span>
               {scope.reviewed} of {scope.total}
-              {scope.excluded === undefined ? 'files' : 'code files'} reviewed{gap > 0
+              files reviewed{gap > 0
                 ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
                 : ''}
             </span>
@@ -288,7 +288,11 @@
       {:then data}
         {@const history = data.reviews.slice(1)}
         {#if history[0]?.result.fix === r.head}
-          <p>Ship pushed a verified fix in this revision.</p>
+          {#if history[0].result.verification}
+            <p>Ship pushed a verified fix in this revision.</p>
+          {:else}
+            <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
+          {/if}
         {/if}
         {@render evidence(data.reviews[0])}
         {#if history.length}
@@ -376,7 +380,7 @@
               {:else if r.result.status === 'partial' && !r.result.reason}
                 Ship can fix findings in reviewed files.
               {/if}
-              Ship cannot mark this PR ready until all code changes are reviewed.
+              Ship cannot mark this PR ready until all included changes are reviewed.
               <a
                 class="pana-link"
                 href={'https://github.com/' + project.repository + '/pull/' + r.number + '/files'}
@@ -397,13 +401,12 @@
         {#if scope.total}
           <h3>
             Reviewed {scope.reviewed} of {scope.total}
-            {scope.excluded === undefined ? 'changed' : 'code'}
             {scope.total === 1 ? 'file' : 'files'}
           </h3>
         {/if}
         {#if scope.excluded}
           <p class="meta">
-            {scope.excluded} non-code {scope.excluded === 1 ? 'file' : 'files'} excluded
+            {scope.excluded} other {scope.excluded === 1 ? 'file' : 'files'} excluded
           </p>
         {/if}
         {#if scope.list_incomplete || scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
@@ -700,8 +703,8 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Ship reviews only code changes using Claude credits. If Ship finds and verifies a
-                  fix, it pushes one commit to the eligible PR branch and reviews it again.
+                  Ship uses Claude credits to review code, Markdown and TXT changes. It can push one
+                  fix with tests to the PR branch and review the new commit.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
@@ -814,7 +817,7 @@
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="confirm-title">
           {#if merge}Squash and merge PR #{merge.request.number}?{:else}Review PR #{pending?.number} and
-            push a verified fix?{/if}
+            push a fix?{/if}
         </h2>
       </div>
     </div>
@@ -832,10 +835,11 @@
             <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
           </span>
         {:else}
-          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code
-          changes, source paths, related code and ticket details to Claude and proposed fixes to
-          GitHub Actions. Ship can fix reviewed files even if the review is partial. If verification
-          passes, Ship pushes one fix to the eligible PR branch and reviews it once more.
+          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code,
+          Markdown, TXT, related source and ticket details to Claude. Ship can push one fix with a
+          regression test to the eligible PR branch, even after a partial review. If configured, the
+          GitHub Actions verifier must pass. Otherwise Ship pushes without running tests. Ship
+          reviews the new commit and checks CI before marking it ready.
         {/if}
       </span>
     </div>

@@ -215,7 +215,7 @@ def pr_review_started() -> Result:
         ).rowcount:
             raise Fail("Choose a connected project with no review running.")
         if fix_repository != repository:
-            raise Fail("Confirm the review and verified fix for this repository.")
+            raise Fail("Confirm the review and automatic fix for this repository.")
     return launch(run, number, str(int(refresh)))
 
 

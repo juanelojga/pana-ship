@@ -48,14 +48,18 @@ def recover(root: str, pr: Data, item: Data, refs: Data) -> Data:
     return {"before": before, "after": after, "from": previous, "status": status}
 
 
-def code_change(item: Data) -> Data | None:
-    """For a rename across the code boundary, recover only the code side."""
+def reviewable(path: str) -> bool:
+    return is_code(path) or path.lower().endswith((".md", ".markdown", ".mdx", ".txt"))
+
+
+def reviewable_change(item: Data) -> Data | None:
+    """For a rename across the review boundary, recover only the included side."""
     previous = item.get("previous_filename")
-    if is_code(item["filename"]):
-        if previous and not is_code(previous):
+    if reviewable(item["filename"]):
+        if previous and not reviewable(previous):
             return {"filename": item["filename"], "status": "added"}
         return item
-    if item.get("status") == "renamed" and previous and is_code(previous):
+    if item.get("status") == "renamed" and previous and reviewable(previous):
         return {"filename": previous, "status": "removed"}
     return None
 
@@ -63,6 +67,7 @@ def code_change(item: Data) -> Data | None:
 def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, Data]:
     diff: Data = {}
     scope: Data = {
+        "includes_text": True,
         "total": 0,
         "excluded": 0,
         "skipped": [],
@@ -73,7 +78,7 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     remaining = DIFF_BUDGET
     attempts = 0
     for change in changes:
-        item = code_change(change)
+        item = reviewable_change(change)
         if item is None:
             scope["excluded"] += 1
             continue

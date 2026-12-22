@@ -1,3 +1,4 @@
+import base64
 import json
 import sqlite3
 import tempfile
@@ -178,6 +179,80 @@ class Ship(unittest.TestCase):
             params={"review": str(row["id"])},
         )
         self.assertEqual(history["reviews"][1]["result"]["severity"], {"medium": 1})
+
+    def test_no_workflow_pushes_one_fix_and_rechecks_head_without_claiming_ci(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.workflow = False
+        host.ci = "missing"
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertFalse(any(p.endswith("/dispatches") for p in host.calls))
+        latest = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(latest["head"], "d" * 40)
+        self.assertEqual(latest["result"]["ci"]["state"], "missing")
+        self.assertEqual(latest["result"]["status"], "ci")
+        self.assertEqual(host.jobs, 5)
+
+    def test_repairs_rejected_proposal_and_pushes_multiple_jsx_edits_with_test(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.workflow = False
+        host.bug()
+        path = "frontend/src/context/Portal.jsx"
+        test = "frontend/src/context/__tests__/ship_unread.test.jsx"
+        host.files[0]["filename"] = path
+        host.findings[0]["path"] = path
+        host.sources[path] = "let count = -1;\nreturn <Badge>{count}</Badge>;"
+        host.proposals = [
+            {},
+            {
+                "edits": [
+                    {"path": path, "before": "let count = -1", "after": "const count = 0"},
+                    {"path": path, "before": "{count}", "after": "{count || null}"},
+                ],
+                "test_path": test,
+                "test": "it('hides zero', () => expect(renderBadge(0)).toBeEmptyDOMElement());",
+            },
+        ]
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(
+            host.pushed[path], "const count = 0;\nreturn <Badge>{count || null}</Badge>;"
+        )
+        self.assertIn(test, host.pushed)
+        self.assertEqual(host.jobs, 6)
+        self.assertIn("test", host.inputs[3]["validation_error"])
+
+    def test_invalid_proposals_never_push_without_a_verifier(self) -> None:
+        self.setup_project()
+        for invalid in ("overlap", "traversal", "existing", "outside"):
+            with self.subTest(invalid=invalid):
+                host = Host(self)
+                host.bug()
+                host.workflow = False
+                edit = {"path": "src/app.py", "before": "return y", "after": "return x"}
+                proposal: dict[str, Any] = {
+                    "edits": [edit],
+                    "test_path": "tests/test_ship_x.py",
+                    "test": "assert x()",
+                }
+                if invalid == "overlap":
+                    proposal["edits"].append({**edit, "before": "y", "after": "x"})
+                elif invalid == "traversal":
+                    proposal["test_path"] = "../tests/test_ship_x.py"
+                elif invalid == "existing":
+                    host.sources[proposal["test_path"]] = "real test"
+                else:
+                    edit["path"] = "src/other.py"
+                host.proposals = [proposal, proposal]
+                host.scan(refresh=True)
+                self.assertNotIn("/graphql", host.calls)
+                self.assertEqual(
+                    self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"],
+                    "blocked",
+                )
 
     def test_verified_commit_and_second_review(self) -> None:
         self.setup_project()
@@ -390,7 +465,7 @@ class Ship(unittest.TestCase):
         code = host.files[0]
         host.files = [
             {"filename": f"evidence/{i}.PNG", "status": "added", "changes": 0} for i in range(29)
-        ] + [{**code, "filename": path} for path in ("README.MD", "notes.txt", "logo.svg")]
+        ] + [{**code, "filename": path} for path in ("pic.jpg", "notes.pdf", "logo.svg")]
         del code["patch"]
         host.files.append(code)
         host.pr["changed_files"] = len(host.files)
@@ -517,9 +592,6 @@ class Ship(unittest.TestCase):
         host.files = [
             {**host.files[0], "filename": path}
             for path in (
-                "AGENTS.md",
-                "intro.mdx",
-                "requirements.txt",
                 "hero.webp",
                 "chart.svg",
                 "package.json",
@@ -552,11 +624,15 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
 
-    def test_source_only_in_both_passes_and_no_markdown_reads(self) -> None:
+    def test_source_and_documentation_in_both_passes(self) -> None:
         self.setup_project()
         host = Host(self)
         paths = [
             "app.tsx",
+            "AGENTS.md",
+            "notes.TXT",
+            "guide.markdown",
+            "intro.mdx",
             "test.py",
             "tests/test_config.py",
             "src/manifest.test.ts",
@@ -573,20 +649,23 @@ class Ship(unittest.TestCase):
         host.pr["changed_files"] = len(paths)
         host.scan()
         self.assertEqual([list(data["diff"]) for data in host.inputs], [paths, paths])
-        self.assertFalse(any(".md?" in path for path in host.calls))
+        host.files = [dict(host.files[0], filename="README.md")]
+        host.pr["changed_files"] = 1
+        host.scan(refresh=True)
+        self.assertEqual(list(host.inputs[-1]["diff"]), ["README.md"])
 
     def test_rename_across_code_boundary_only_reads_the_source_side(self) -> None:
         self.setup_project()
         for old, new, status in (
-            ("src/app.py", "old.txt", "removed"),
-            ("notes.md", "src/app.py", "added"),
+            ("src/app.py", "old.png", "removed"),
+            ("notes.svg", "src/app.py", "added"),
         ):
             host = Host(self)
             host.files[0].update(filename=new, previous_filename=old, status="renamed")
             host.scan(refresh=True)
             change = host.inputs[0]["diff"]["src/app.py"]
             self.assertEqual(change["status"], status)
-            self.assertFalse(any("old.txt" in path or "notes.md" in path for path in host.calls))
+            self.assertFalse(any("old.png" in path or "notes.svg" in path for path in host.calls))
 
     def test_no_readable_files_skips_claude(self) -> None:
         self.setup_project()
@@ -789,6 +868,10 @@ class Host:
         self.findings: list[dict[str, str]] = []
         self.performance: list[dict[str, str]] = []
         self.ci = "success"
+        self.proposals: list[dict[str, Any]] = []
+        self.sources: dict[str, str] = {}
+        self.pushed: dict[str, str] = {}
+        self.workflow = True
         self.verified = True
         self.moved = False
         self.protected = False
@@ -858,6 +941,14 @@ class Host:
             return {"default_branch": "trunk"}
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHkK"}
+        if "/contents/.github/workflows/ship-verify.yml" in path:
+            return {"type": "file"} if self.workflow else None
+        for name, content in self.sources.items():
+            if "/contents/" + name + "?ref=" in path:
+                return {
+                    "encoding": "base64",
+                    "content": base64.b64encode(content.encode()).decode(),
+                }
         if path.endswith("/dispatches"):
             assert body and body["ref"] == "release/next"
             return {"workflow_run_id": 42}
@@ -873,6 +964,10 @@ class Host:
             }
         if path == "/graphql":
             assert body
+            self.pushed = {
+                file["path"]: base64.b64decode(file["contents"]).decode()
+                for file in body["variables"]["input"]["fileChanges"]["additions"]
+            }
             self.commit_branch = body["variables"]["input"]["branch"]["branchName"]
             assert body["variables"]["input"]["expectedHeadOid"] == "a" * 40
             self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "d" * 40}}
@@ -893,6 +988,12 @@ class Host:
             self.inputs.append(json.loads(body["messages"]))
             self.jobs += 1
             return {"job_id": str(self.jobs)}
+        if "files" in self.inputs[-1] and self.proposals:
+            return {
+                "status": "done",
+                "stop_reason": self.stop,
+                "text": json.dumps(self.proposals.pop(0)),
+            }
         if self.jobs == 3 and self.findings:
             return {
                 "status": "done",

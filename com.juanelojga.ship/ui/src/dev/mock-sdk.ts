@@ -242,7 +242,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (fix_repository !== p.repository)
         return {
           ok: false,
-          error: 'Confirm the review and verified fix for this repository.',
+          error: 'Confirm the review and automatic fix for this repository.',
         };
       const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);

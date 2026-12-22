@@ -48,6 +48,6 @@ it('requires the current repository confirmation for every review', async () => 
   for (const fix_repository of ['', 'other/app']) {
     await expect(
       api.prReviewStarted({ ...mapping, number: 211, refresh: false, fix_repository }),
-    ).rejects.toThrow('Confirm the review and verified fix for this repository.');
+    ).rejects.toThrow('Confirm the review and automatic fix for this repository.');
   }
 });

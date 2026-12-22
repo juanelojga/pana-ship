@@ -1,21 +1,31 @@
-"""Validate a bounded edit against originals before submitting it to trusted CI."""
+"""Validate source edits and a new regression test before submitting a fix."""
 
 import base64
 import json
 import re
+from pathlib import PurePosixPath
 from typing import Any
 
 from board import Data
 from pana_trick import Fail
+from repository_context import SECRET, sensitive
 
 BUDGET = 60000
 EDIT_LIMIT = 4
-FIX_TASK = """Propose one minimal fix for the documented defect. Reason from the failing
-input, isolate the cause, and provide a focused regression test exercising the real problem.
-Use only listed source files. No tool commands. Return JSON with edits (a list of objects
-with path, before, after, where before occurs verbatim exactly once), test_path (a new file
-under tests/ named test_ship_<name>.py or equivalent in the project's language), and test
-(the complete new regression test file). If unsafe or unclear return {}."""
+MAX_EDITS = 20
+FIX_TASK = """Prepare one commit fixing all supported defects in the supplied files.
+Group duplicate reports. Check each against the source. If a finding is speculative or
+needs unavailable files, still fix the concrete ones. Only edit files in files.
+Return JSON {"edits":[{"path":"exact file path","before":"unique original substring",
+"after":"replacement"}],"test_path":"new test file path","test":"full regression test source"}.
+Use up to 20 short, non-overlapping edits across up to 4 files. Multiple edits per file
+are allowed. Copy before verbatim from the original including indentation.
+Exercise the real behavior using the project's runner and imports in the example test
+diffs, which are read-only. For JS/TS use __tests__/ship_<name>.test.jsx next to an
+edited file (or js, ts, tsx). Otherwise use tests/test_ship_<name>.py or equivalent
+extension. Use letters, digits and underscores in <name>. No commands or placeholders.
+Return {} only if no safe tested change can be proposed. If validation_error is given,
+produce a fresh, corrected proposal from the original files."""
 MUTATION = """mutation ShipFix($input:CreateCommitOnBranchInput!) {
   createCommitOnBranch(input:$input){commit{oid}}
 }"""
@@ -29,46 +39,85 @@ def editable(path: str) -> bool:
                 path,
             )
         )
-        and not path.startswith(("test/", "tests/", "scripts/", "vendor/", "gui/"))
+        and not re.search(r"(^|/)(test|tests|__tests__|scripts|vendor|gui|node_modules)/", path)
+        and not sensitive(path)
         and not re.search(r"(^|/)(test_|conftest\.|setup\.|pana_trick\.)|\.(test|spec)\.", path)
     )
 
 
+def test_location(path: str, sources: set[str]) -> bool:
+    if re.fullmatch(
+        r"tests/test_ship_[a-zA-Z0-9_]+\.(py|jsx?|tsx?|go|rs|java|rb|php|cs|kt|swift)", path
+    ):
+        return True
+    return any(
+        re.fullmatch(
+            re.escape(str(PurePosixPath(source).parent / "__tests__"))
+            + r"/ship_[a-zA-Z0-9_]+\.test\.(jsx?|tsx?)",
+            path,
+        )
+        for source in sources
+    )
+
+
+def apply_edits(edits: list[Data], originals: dict[str, str]) -> dict[str, str]:
+    spans: dict[str, list[tuple[int, int, str]]] = {}
+    for edit in edits:
+        if not isinstance(edit, dict) or not all(
+            isinstance(edit.get(k), str) for k in ("path", "before", "after")
+        ):
+            raise Fail("Each edit needs a path, before and after string.")
+        path, before, after = edit["path"], edit["before"], edit["after"]
+        if path not in originals or not editable(path):
+            raise Fail("Only edit the listed source files.")
+        start = originals[path].find(before)
+        if (
+            not before.strip()
+            or start < 0
+            or originals[path].find(before, start + 1) >= 0
+            or before == after
+        ):
+            raise Fail("Each before must occur exactly once in the original and differ from after.")
+        spans.setdefault(path, []).append((start, start + len(before), after))
+    if len(spans) > EDIT_LIMIT:
+        raise Fail("Edit at most four source files.")
+    files = {}
+    for path, changes in spans.items():
+        text = originals[path]
+        boundary = len(text)
+        for start, end, after in sorted(changes, reverse=True):
+            if end > boundary:
+                raise Fail("Edits must not overlap.")
+            text = text[:start] + after + text[end:]
+            boundary = start
+        if not text.strip() or text == originals[path]:
+            raise Fail("Provide a nonempty change to each edited file.")
+        files[path] = text
+    return files
+
+
 def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]:
     edits = proposal.get("edits")
-    test_path = proposal.get("test_path", "")
+    test_path = proposal.get("test_path")
     test = proposal.get("test")
-    if (
-        not isinstance(edits, list)
-        or not 1 <= len(edits) <= EDIT_LIMIT
-        or not re.fullmatch(
-            r"tests/test_ship_[a-zA-Z0-9_]+\.(py|js|ts|go|rs|java|rb|php|cs|kt|swift)", test_path
+    if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDITS:
+        raise Fail("Provide 1 to 20 edits and a regression test for a concrete finding.")
+    sources = apply_edits(edits, originals)
+    if not isinstance(test_path, str) or not test_location(test_path, set(sources)):
+        raise Fail(
+            "Use tests/test_ship_<name>.<ext> or an adjacent __tests__/ship_<name>.test.jsx."
         )
-        or not isinstance(test, str)
-        or not test.strip()
-    ):
-        raise Fail("No safe fix and regression test proposed.")
-    files: dict[str, str] = {test_path: test}
-    for edit in edits:
-        path = edit["path"]
-        before, after = edit["before"], edit["after"]
-        if (
-            path not in originals
-            or not editable(path)
-            or path in files
-            or not before
-            or originals[path].count(before) != 1
-            or before == after
-            or not isinstance(after, str)
-        ):
-            raise Fail("The proposed edit cannot be applied unambiguously.")
-        files[path] = originals[path].replace(before, after)
+    if not isinstance(test, str) or not test.strip():
+        raise Fail("Include a complete regression test.")
+    files = {test_path: test, **sources}
+    if any("\0" in content or SECRET.search(content) for content in files.values()):
+        raise Fail("Binary or potentially sensitive content is excluded.")
     result = [
         {"path": p, "contents": base64.b64encode(text.encode()).decode()}
         for p, text in files.items()
     ]
     if len(json.dumps(result)) > BUDGET:
-        raise Fail("The proposed fix is too large to verify automatically.")
+        raise Fail("The proposed fix is too large. Narrow the fix and test.")
     return result
 
 
