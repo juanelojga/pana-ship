@@ -1,4 +1,5 @@
 import base64
+import gzip
 import json
 import sqlite3
 import tempfile
@@ -195,6 +196,59 @@ class Ship(unittest.TestCase):
         self.assertEqual(latest["result"]["status"], "ci")
         self.assertEqual(host.jobs, 5)
 
+    def large_fix(self) -> "Host":
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        path = "src/Panel.jsx"
+        host.files[0]["filename"] = path
+        host.findings[0]["path"] = path
+        host.sources[path] = "// selección\r\n" * 5500 + "export const enabled = false;\n"
+        proposal = {
+            "edits": [{"path": path, "before": "= false", "after": "= true"}],
+            "test_path": "src/__tests__/ship_panel.test.jsx",
+            "test": "import {enabled} from '../Panel'; test('on',()=>expect(enabled).toBe(true));",
+        }
+        host.proposals = [proposal, proposal]
+        return host
+
+    def test_small_edit_in_large_file_pushes_first_proposal_and_rechecks(self) -> None:
+        host = self.large_fix()
+        host.workflow = False
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(host.jobs, 5)
+        self.assertEqual(
+            host.pushed["src/Panel.jsx"], host.sources["src/Panel.jsx"].replace("false", "true")
+        )
+        self.assertIn("src/__tests__/ship_panel.test.jsx", host.pushed)
+        self.assertFalse(host.dispatched)
+
+    def test_large_verified_fix_sends_exact_commit_in_compact_form(self) -> None:
+        host = self.large_fix()
+        host.verifier = (
+            Path(__file__).resolve().parents[2].joinpath("verification/ship-verify.yml").read_text()
+        )
+        host.scan()
+        self.assertTrue(host.dispatched.startswith("gzip:"))
+        self.assertLess(len(host.dispatched), 65535)
+        files = json.loads(gzip.decompress(base64.b64decode(host.dispatched.removeprefix("gzip:"))))
+        self.assertEqual(len(files), 2)
+        self.assertEqual(
+            {f["path"]: base64.b64decode(f["contents"]).decode() for f in files}, host.pushed
+        )
+
+    def test_large_fix_cannot_bypass_legacy_verifier(self) -> None:
+        host = self.large_fix()
+        host.scan()
+        self.assertFalse(host.dispatched)
+        self.assertFalse(host.pushed)
+        self.assertEqual(host.jobs, 3)
+        self.assertIn(
+            "ship-verify.yml",
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["reason"],
+        )
+
     def test_repairs_rejected_proposal_and_pushes_multiple_jsx_edits_with_test(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -332,7 +386,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.calls.count("/graphql"), 1)
         self.assertEqual(host.jobs, 5)
 
-    def test_board_mapping_needs_no_settings_save_before_a_confirmed_fix(self) -> None:
+    def test_board_mapping_needs_no_settings_save_before_an_automatic_fix(self) -> None:
         with patch("subprocess.run") as tool:
             tool.return_value.stdout = json.dumps(
                 {"boards": [{"id": "a", "prefix": "APP", "github_sync": {"repo": "acme/app"}}]}
@@ -344,7 +398,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.commit_branch, "feature/app-1")
         self.assertEqual(host.calls.count("/graphql"), 1)
 
-    def test_legacy_review_only_findings_do_not_suppress_a_confirmed_fix(self) -> None:
+    def test_legacy_review_only_findings_do_not_suppress_an_automatic_fix(self) -> None:
         self.setup_project()
         previous = Host(self)
         previous.pr["draft"] = True
@@ -419,7 +473,7 @@ class Ship(unittest.TestCase):
                 if scenario in {"failed", "moved"}:
                     self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
 
-    def test_remapping_requires_confirmation_for_the_new_repository(self) -> None:
+    def test_remapping_requires_the_new_repository(self) -> None:
         self.setup_project()
         self.assertTrue(self.call("project_saved", project="a", repository="other/app")["ok"])
         with patch("subprocess.Popen") as start:
@@ -433,7 +487,7 @@ class Ship(unittest.TestCase):
             )
             start.assert_called_once()
 
-    def test_write_scan_requires_confirmation_for_current_repository(self) -> None:
+    def test_write_scan_requires_current_repository(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
             for repo in ("", "other/app"):
@@ -584,7 +638,7 @@ class Ship(unittest.TestCase):
                 ("Some files need manual review. Automatic fixes are off.",),
             )
         result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertIn("Review again", result["reason"])
+        self.assertIn("Review and fix again", result["reason"])
         self.assertNotIn("Automatic fixes are off", result["reason"])
 
     def test_incomplete_file_list_allows_only_one_verified_fix(self) -> None:
@@ -931,6 +985,8 @@ class Host:
         self.sources: dict[str, str] = {}
         self.pushed: dict[str, str] = {}
         self.workflow = True
+        self.verifier = ""
+        self.dispatched = ""
         self.verified = True
         self.moved = False
         self.protected = False
@@ -1005,7 +1061,15 @@ class Host:
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHkK"}
         if "/contents/.github/workflows/ship-verify.yml" in path:
-            return {"type": "file"} if self.workflow else None
+            return (
+                {
+                    "type": "file",
+                    "encoding": "base64",
+                    "content": base64.b64encode(self.verifier.encode()).decode(),
+                }
+                if self.workflow
+                else None
+            )
         for name, content in self.sources.items():
             if "/contents/" + name + "?ref=" in path:
                 return {
@@ -1015,6 +1079,7 @@ class Host:
         if path.endswith("/dispatches"):
             self.record_progress()
             assert body and body["ref"] == "release/next"
+            self.dispatched = body["inputs"]["files"]
             return {"workflow_run_id": 42}
         if path.endswith("/actions/runs/42"):
             if self.moved:
@@ -1051,7 +1116,12 @@ class Host:
         if path == "events/message_started":
             self.record_progress()
             assert body and body["model"] == "claude-latest"
-            self.inputs.append(json.loads(body["messages"]))
+            message = body["messages"]
+            part = 2
+            while f"messages_{part}" in body:
+                message += body[f"messages_{part}"]
+                part += 1
+            self.inputs.append(json.loads(message))
             self.jobs += 1
             return {"job_id": str(self.jobs)}
         if "files" in self.inputs[-1] and self.proposals:

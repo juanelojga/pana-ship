@@ -1,7 +1,6 @@
 """Validate source edits and a new regression test before submitting a fix."""
 
 import base64
-import json
 import re
 from pathlib import PurePosixPath
 from typing import Any
@@ -10,7 +9,6 @@ from board import Data
 from pana_trick import Fail
 from repository_context import SECRET, sensitive
 
-BUDGET = 60000
 EDIT_LIMIT = 4
 MAX_EDITS = 20
 FIX_TASK = """Prepare one commit fixing all supported defects in the supplied files.
@@ -129,13 +127,10 @@ def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]
     files = {test_path: test, **sources}
     if any("\0" in content or SECRET.search(content) for content in files.values()):
         raise Fail("Binary or potentially sensitive content is excluded.")
-    result = [
+    return [
         {"path": p, "contents": base64.b64encode(text.encode()).decode()}
         for p, text in files.items()
     ]
-    if len(json.dumps(result)) > BUDGET:
-        raise Fail("The proposed fix is too large. Narrow the fix and test.")
-    return result
 
 
 def commit_input(repo: str, pr: Data, files: list[dict[str, str]]) -> dict[str, Any]:

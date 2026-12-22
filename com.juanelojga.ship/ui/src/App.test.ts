@@ -27,7 +27,7 @@ it('reviews only on request and displays evidence as text', async () => {
   const history = vi.spyOn(api, 'reviewHistory');
   const start = vi.spyOn(api, 'prReviewStarted');
   render(App, { api });
-  const row = await screen.findByRole('button', { name: 'Review PR #211' });
+  const row = await screen.findByRole('button', { name: 'Review and fix PR #211' });
   expect(start).not.toHaveBeenCalled();
   expect(history).not.toHaveBeenCalled();
   expect(screen.getAllByText('Keep invoice totals in sync')).toHaveLength(1);
@@ -37,19 +37,9 @@ it('reviews only on request and displays evidence as text', async () => {
 
   expect(start).not.toHaveBeenCalled();
   expect(screen.queryByText('Re-review all')).toBeNull();
-  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
-  dialog.showModal = () => {
-    dialog.open = true;
-  };
+  expect(screen.getByText(/without running tests/)).toBeTruthy();
   await fireEvent.click(row);
-  expect(start).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Review and fix' })).toBeTruthy();
-  expect(dialog.textContent).toContain('without running tests');
-  expect(dialog.textContent).toContain('#211');
-  expect(dialog.textContent).toContain('example/workspace');
-  dialog.open = false;
-  dialog.returnValue = 'confirm';
-  await fireEvent(dialog, new Event('close'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
     project: 'demo',
@@ -58,7 +48,7 @@ it('reviews only on request and displays evidence as text', async () => {
     refresh: false,
     fix_repository: 'example/workspace',
   });
-  expect(await screen.findByRole('button', { name: 'Review again PR #211' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Review and fix again PR #211' })).toBeTruthy();
 });
 it('offers a retry for failed reads', async () => {
   const api = setup();
@@ -84,31 +74,14 @@ it('saves just the repository mapping and reloads the PR list', async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
-it('confirms the repository before a single review can push fixes', async () => {
+it('starts a fresh review and fix on the selected PR in one click', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
   render(App, { api });
-  // jsdom omits the native dialog methods.
-  const modal = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
-  modal.showModal = () => {
-    modal.open = true;
-  };
-  const review = await screen.findByRole('button', { name: 'Review again PR #208' });
+  const review = await screen.findByRole('button', { name: 'Review and fix again PR #208' });
   await fireEvent.click(review);
-  expect(start).not.toHaveBeenCalled();
-  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog');
-  expect(dialog.textContent).toContain('example/workspace');
-  expect(dialog.textContent).toContain('#208');
-  expect(dialog.textContent).toContain('even after a partial review');
-  dialog.open = false;
-  dialog.returnValue = 'cancel';
-  await fireEvent(dialog, new Event('close'));
-  expect(start).not.toHaveBeenCalled();
-  await fireEvent.click(review);
-  dialog.open = false;
-  dialog.returnValue = 'confirm';
-  await fireEvent(dialog, new Event('close'));
-  expect(start).toHaveBeenCalledWith({
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(start).toHaveBeenCalledExactlyOnceWith({
     project: 'demo',
     number: 208,
     repository: 'example/workspace',
@@ -125,7 +98,8 @@ it('can list PRs during another project’s review without allowing a second rev
   api.dashboard = async () => data;
   render(App, { api });
   expect(
-    (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
+    (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review and fix PR #211' }))
+      .disabled,
   ).toBe(true);
   await fireEvent.click(screen.getByText('Repository settings'));
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
@@ -138,13 +112,13 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   const start = vi.spyOn(api, 'prReviewStarted');
   const list = vi.spyOn(api, 'openPulls');
   render(App, { api });
-  await screen.findByRole('button', { name: 'Review PR #211' });
+  await screen.findByRole('button', { name: 'Review and fix PR #211' });
   await openInvoiceReview();
   await screen.findByText('Manual review needed');
   list.mockRejectedValueOnce(new Error('Request failed: 500'));
   await fireEvent.click(screen.getByText('Refresh PRs'));
   expect((await screen.findByRole('alert')).textContent).toContain('Could not load open PRs');
-  expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Review and fix PR #211' })).toBeTruthy();
   expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
   expect(start).not.toHaveBeenCalled();
 });
@@ -187,7 +161,7 @@ it('confirms a single squash merge, supports cancel, and preserves saved reviews
   expect(screen.queryByText('Restore saved filters')).toBeNull();
   expect(screen.getByRole('heading', { level: 1, name: 'Open PRs · 3' })).toBeTruthy();
   expect((await api.reviewHistory({ review: '3' })).reviews[0].number).toBe(205);
-  expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Review and fix PR #211' })).toBeTruthy();
   expect(review).not.toHaveBeenCalled();
 });
 
@@ -364,7 +338,7 @@ it('keeps pagination manual and refreshes the selected page', async () => {
   const previous = screen.getByRole<HTMLButtonElement>('button', { name: 'Previous' });
   await waitFor(() => expect(previous.disabled).toBe(false));
   await fireEvent.click(previous);
-  expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Review and fix PR #211' })).toBeTruthy();
 });
 
 it.each([true, false])('reports a fix with pre-push verification %s', async (verified) => {

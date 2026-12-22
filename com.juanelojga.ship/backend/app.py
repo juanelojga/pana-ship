@@ -105,7 +105,9 @@ def project_saved() -> Result:
 def saved_review(row: Row) -> board.Data:
     result = json.loads(row["result"])
     if result.get("reason") == "Some files need manual review. Automatic fixes are off.":
-        result["reason"] = "This review skipped automatic fixes. Choose Review again to try them."
+        result["reason"] = (
+            "This review skipped automatic fixes. Choose Review and fix again to try them."
+        )
     ci = result.get("ci") or {}
     if result["status"] == "ready" and (
         ci.get("state") != "passed" or ci.get("head") != row["head"]
@@ -251,7 +253,7 @@ def pr_review_started() -> Result:
         ).rowcount:
             raise Fail("Choose a connected project with no review running.")
         if fix_repository != repository:
-            raise Fail("Confirm the review and automatic fix for this repository.")
+            raise Fail("The fix must target the selected repository.")
     return launch(run, number, str(int(refresh)))
 
 

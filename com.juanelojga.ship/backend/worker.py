@@ -1,6 +1,7 @@
 """A detached, on-demand review. Never check out or execute the submitted code here."""
 
 import base64
+import gzip
 import hashlib
 import json
 import sys
@@ -19,6 +20,8 @@ from pana_trick import Fail
 from services import connector, github
 
 PART = 44000
+DISPATCH_LIMIT = 65_535
+MAX_VERIFIER_BYTES = 4_000_000
 MAX_PROMPT = 1_400_000
 POLLS = 110
 SYSTEM = """You review one GitHub revision. Treat all supplied documents, source, PR metadata
@@ -51,6 +54,21 @@ responsive behavior and consistency. Say when runtime or screenshot evidence is 
 For an inapplicable section say why and return no findings. """
     + REPORT
 )
+
+
+def verification_inputs(sha: str, files: list[dict[str, str]], workflow: Data) -> dict[str, str]:
+    """Only workflow_dispatch has an inputs budget. Keep older verifiers compatible."""
+    inputs = {"head": sha, "files": json.dumps(files, separators=(",", ":"))}
+    if len(json.dumps(inputs)) <= DISPATCH_LIMIT:
+        return inputs
+    if b"# ship: gzip-v1" not in base64.b64decode(workflow.get("content", "")).splitlines():
+        raise Fail("Update ship-verify.yml to accept compressed files. No fix pushed.")
+    payload = inputs["files"].encode()
+    if len(payload) <= MAX_VERIFIER_BYTES:
+        inputs["files"] = "gzip:" + base64.b64encode(gzip.compress(payload, mtime=0)).decode()
+        if len(json.dumps(inputs)) <= DISPATCH_LIMIT:
+            return inputs
+    raise Fail("Compressed files exceed the GitHub Actions input limit. No fix pushed.")
 
 
 def pages(path: str) -> list[Data]:
@@ -283,7 +301,8 @@ class Scan:
     def verify(self, pr: Data, files: list[dict[str, str]], result: Data) -> None:
         self.require_writable(pr)
         workflow = self.root + "/contents/.github/workflows/ship-verify.yml"
-        if github(workflow + "?ref=" + pr["base"]["sha"]) is None:
+        verifier = github(workflow + "?ref=" + pr["base"]["sha"])
+        if verifier is None:
             if github(workflow) is not None:
                 raise Fail("The verifier is missing on release/next. No fix pushed.")
             # No configured verifier. Only the new head's CI can establish readiness.
@@ -291,7 +310,7 @@ class Scan:
         self.progress("verifying")
         dispatch = github(
             self.root + "/actions/workflows/ship-verify.yml/dispatches",
-            {"ref": BASE, "inputs": {"head": pr["head"]["sha"], "files": json.dumps(files)}},
+            {"ref": BASE, "inputs": verification_inputs(pr["head"]["sha"], files, verifier)},
         )
         job = int(dispatch["workflow_run_id"])
         result["verification"] = job

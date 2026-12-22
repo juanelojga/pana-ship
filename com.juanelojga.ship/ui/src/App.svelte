@@ -161,8 +161,6 @@
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
-
   let merge = $state<{
     request: Parameters<Api['prSquashMerged']>[0];
     title: string;
@@ -225,28 +223,21 @@
   }
 
   function review(number: number, refresh: boolean) {
-    pending = {
+    const request = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
       fix_repository: project.repository,
     };
-    dialog.returnValue = '';
-    dialog.showModal();
+    void store.act(() => api.prReviewStarted(request));
   }
 
-  function confirmAction() {
+  function confirmMerge() {
     const selectedMerge = merge;
     merge = null;
-    if (selectedMerge) {
-      if (dialog.returnValue === 'confirm') void store.act(() => squash(selectedMerge.request));
-      return;
-    }
-    const request = pending;
-    pending = null;
-    if (dialog.returnValue === 'confirm' && request)
-      void store.act(() => api.prReviewStarted(request));
+    if (dialog.returnValue === 'confirm' && selectedMerge)
+      void store.act(() => squash(selectedMerge.request));
   }
 
   function save(e: SubmitEvent) {
@@ -773,12 +764,15 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Ship uses Claude credits to review code, Markdown and TXT changes. It can push one
-                  fix with tests to the PR branch and review the new commit.
+                  Ship sends code, Markdown, TXT, paths and ticket details to Claude using your
+                  credits. It can push one fix with a regression test to the selected PR and review
+                  it again. Without a verifier, Ship pushes without running tests.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
+                    {@const action = pr.draft ? 'Review' : 'Review and fix'}
+                    {@const reviewLabel = saved ? action + ' again' : action}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
@@ -799,10 +793,10 @@
                             type="button"
                             disabled={busy || currentList.loading}
                             aria-describedby="review-info"
-                            aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
+                            aria-label="{reviewLabel} PR #{pr.number}"
                             onclick={() => review(pr.number, !!saved)}
                           >
-                            {saved ? 'Review again' : 'Review'}
+                            {reviewLabel}
                           </button>
                           <button
                             type="button"
@@ -882,7 +876,7 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmAction}
+  onclose={confirmMerge}
   class="pana-dialog pana-dialog--alert"
   id="confirm-action"
   role="alertdialog"
@@ -894,8 +888,7 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="confirm-title">
-          {#if merge}Squash and merge PR #{merge.request.number}?{:else}Review PR #{pending?.number} and
-            push a fix?{/if}
+          {#if merge}Squash and merge PR #{merge.request.number}?{/if}
         </h2>
       </div>
     </div>
@@ -912,13 +905,6 @@
             </span>
             <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
           </span>
-        {:else}
-          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code,
-          Markdown, TXT, source paths, related code and ticket details to Claude. Ship can push one
-          fix with a regression test to the eligible PR branch, even after a partial review. A
-          configured GitHub Actions verifier receives the proposed files and must pass. Otherwise
-          Ship pushes without running tests. Ship reviews the new commit and checks CI before
-          marking it ready.
         {/if}
       </span>
     </div>
@@ -928,9 +914,9 @@
       <button
         class="pana-button pana-button--primary"
         value="confirm"
-        disabled={merge ? store.busy || !!project?.run : busy}
+        disabled={!merge || store.busy || !!project?.run}
       >
-        {merge ? 'Squash and merge' : 'Review and fix'}
+        Squash and merge
       </button>
     </div>
   </form>
