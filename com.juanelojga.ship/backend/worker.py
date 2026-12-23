@@ -209,15 +209,11 @@ def matching_review(
                ORDER BY r.id DESC""",
             (project["id"], project["repository"], pr["number"], *revision(pr), ci_only),
         ).fetchall()
-    blocked = False
     for row in rows:
         old = json.loads(row["result"])
         if old["status"] == "blocked":
-            # A blocked retry must not resurrect the partial review it tried to replace.
-            blocked = True
-            continue
-        if blocked and old["status"] == "partial":
-            continue
+            # A blocked retry supersedes older assessments of this revision.
+            return None
         scope = old.get("scope") or {}
         if (
             old.get("ticket") != key

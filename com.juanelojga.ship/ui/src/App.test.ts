@@ -254,12 +254,37 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
   expect(history.reviews[0].result.comment_id).toBe(104);
 });
 
-it('retries only a confirmed partial review and keeps its previous report', async () => {
+it('retries a posted complete review with unverified CI only after confirmation', async () => {
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const result = projects[0].reviews.find((r) => r.number === 205)!.result;
+  result.status = 'ci';
+  result.ci!.state = 'missing';
+  delete projects[0].reviews.find((r) => r.number === 208)!.result.comment_id;
+  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  const retry = vi.spyOn(api, 'partialReviewRetried');
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Retry review for PR #205' });
+  expect(screen.queryByRole('button', { name: 'Retry review for PR #208' })).toBeNull();
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  expect(dialog.textContent).toContain('dec2b41');
+  expect(retry).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'confirm');
+  expect(retry).toHaveBeenCalledExactlyOnceWith({ review: 3 });
+  expect(
+    await screen.findByText('Reviewing changes · Chunk 1/2', { selector: '.pana-badge' }),
+  ).toBeTruthy();
+});
+
+it('retries a confirmed partial review and keeps its previous report', async () => {
   const api = setup();
   const retry = vi.spyOn(api, 'partialReviewRetried');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Retry review for PR #208' });
-  expect(screen.getAllByRole('button', { name: /Retry review for/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Retry review for PR #205' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry review for PR #199' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry review for PR #211' })).toBeNull();
   const dialog = reviewDialog();
   await fireEvent.click(button);
   expect(dialog.textContent).toContain('Claude credits');
@@ -278,7 +303,10 @@ it('retries only a confirmed partial review and keeps its previous report', asyn
   try {
     await fireEvent(document, new Event('visibilitychange'));
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Retry review for PR #208' })).toBeNull(),
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Retry review for PR #208' })
+          .disabled,
+      ).toBe(false),
     );
   } finally {
     clock.mockRestore();
@@ -299,6 +327,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review PR #208' });
   expect(screen.getByText('Earlier revision')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry review for PR #208' })).toBeNull();
   expectPacoDisabled(208, /changed/i);
   const dialog = reviewDialog();
   await fireEvent.click(review);

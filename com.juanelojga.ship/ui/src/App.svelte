@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
-  import { hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
+  import { canRetry, hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -749,8 +749,8 @@
                 <div class="meta review-info" id="review-info">
                   <Icon name="information-circle" />
                   <span>
-                    New reviews post a verdict on GitHub and use Claude credits. Unchanged reviews
-                    reuse the saved comment.
+                    Review reuses the saved comment when inputs are unchanged. Retry review runs a
+                    fresh assessment. New reviews post a verdict on GitHub and use Claude credits.
                   </span>
                 </div>
                 <div class="meta review-info" id="slack-info">
@@ -862,7 +862,7 @@
                           >
                             Review
                           </button>
-                          {#if current?.result.status === 'partial' && current.result.comment_id}
+                          {#if current && canRetry(current)}
                             <button
                               class="pana-button pana-button--secondary pana-button--sm"
                               type="button"

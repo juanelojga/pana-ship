@@ -372,6 +372,7 @@ class Ship(unittest.TestCase):
         result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
         self.assertEqual(result["status"], "ready")
         self.assertNotIn("comment_id", result)
+        self.assertFalse(self.call("partial_review_retried", review=1)["ok"])
         host.reject_comment = False
         host.scan()
         self.assertEqual(host.jobs, 2)
@@ -829,7 +830,22 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 2, 2))
         self.assertEqual(self.call("overview")["count"], 2)
 
-    def test_retry_only_reassesses_current_partial_review_on_confirmed_revision(self) -> None:
+    def test_retry_reassesses_posted_review_even_with_unverified_ci(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.ci = "missing"
+        host.scan()
+        host.scan(refresh=True)
+        self.assertEqual(len(host.writes), 1)
+        self.assertIn("CI unverified", host.writes[0][1]["body"])
+        host.scan(retry=1)
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
+        self.assertIn("CI unverified", host.writes[1][1]["body"])
+        self.assertEqual(self.call("overview")["count"], 2)
+        self.assertFalse(self.call("partial_review_retried", review=1)["ok"])
+
+    def test_retry_reassesses_current_partial_review_on_confirmed_revision(self) -> None:
         self.setup_project()
         host = Host(self)
         host.pr["changed_files"] = 2
@@ -847,8 +863,20 @@ class Ship(unittest.TestCase):
         self.assertIn("2 of 2 reviewable files", host.writes[-1][1]["body"])
         self.assertIn("**Verdict: PASS**", host.writes[-1][1]["body"])
         self.assertEqual(self.call("overview")["count"], 2)
-        for review in (1, 2):
-            self.assertFalse(self.call("partial_review_retried", review=review)["ok"])
+        self.assertFalse(self.call("partial_review_retried", review=1)["ok"])
+        host.scan(retry=2)
+        self.assertEqual((host.jobs, len(host.writes)), (6, 3))
+
+    def test_blocked_retry_of_complete_review_cannot_restore_outdated_pass(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.fail_job = 3
+        host.scan(retry=1)
+        self.assertIn("Blocked", host.writes[-1][1]["body"])
+        host.bug()
+        host.scan(refresh=True)
+        self.assertIn("Needs fixes", host.writes[-1][1]["body"])
 
     def test_review_after_blocked_retry_does_not_restore_the_old_partial_result(self) -> None:
         self.setup_project()

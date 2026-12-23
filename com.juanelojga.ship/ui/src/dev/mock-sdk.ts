@@ -1,5 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
-import { hasFixes, outdated, skippedGroups } from '../lib/review';
+import { canRetry, hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
@@ -314,7 +314,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           (r) =>
             r.number === number &&
             !outdated(r, pr) &&
-            !(old?.result.status === 'blocked' && r.result.status === 'partial') &&
+            !(old?.result.status === 'blocked' && !outdated(old, pr)) &&
             !['blocked', 'historical'].includes(r.result.status),
         );
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
@@ -401,15 +401,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (review === undefined) return { ok: false, error: 'Missing review.' };
       if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
       const { project, row } = currentReview(db, review);
-      if (
-        !project ||
-        row?.result.status !== 'partial' ||
-        !row.result.comment_id ||
-        db.projects.some((p) => p.run)
-      )
+      if (!project || !row || !canRetry(row) || db.projects.some((p) => p.run))
         return {
           ok: false,
-          error: 'Select a current posted partial review and wait for any running review.',
+          error: 'Select a current posted review and wait for any running review.',
         };
       const pr = availablePulls(db, project.repository).find((p) => p.number === row.number);
       if (!pr || outdated(row, pr)) {
@@ -422,21 +417,24 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       updated.id = Math.max(...db.projects.flatMap((p) => p.reviews.map((r) => r.id))) + 1;
       updated.created = now();
       updated.result.comment_id = 100 + updated.id;
-      updated.result.status = hasFixes(row)
-        ? 'findings'
-        : row.result.severity?.low
-          ? 'suggestions'
-          : 'ready';
-      const scope = updated.result.scope;
-      if (scope)
-        Object.assign(scope, {
-          reviewed: scope.total,
-          incomplete: false,
-          list_incomplete: false,
-          skipped: [],
-          chunks: 2,
-          completed_chunks: 2,
-        });
+      if (row.result.status === 'partial') {
+        updated.result.status = hasFixes(row)
+          ? 'findings'
+          : row.result.ci?.state !== 'passed'
+            ? 'ci'
+            : row.result.severity?.low
+              ? 'suggestions'
+              : 'ready';
+        if (updated.result.scope)
+          Object.assign(updated.result.scope, {
+            reviewed: updated.result.scope.total,
+            incomplete: false,
+            list_incomplete: false,
+            skipped: [],
+            chunks: 2,
+            completed_chunks: 2,
+          });
+      }
       project.error = '';
       project.run = 'demo';
       project.active_pr = row.number;
