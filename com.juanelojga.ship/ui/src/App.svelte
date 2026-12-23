@@ -169,11 +169,11 @@
   let dialog: HTMLDialogElement;
   type MergeRequest = Parameters<Api['prSquashMerged']>[0];
   type Pending =
-    | { kind: 'review'; title: string; request: Parameters<Api['prReviewStarted']>[0] }
     | {
-        kind: 'retry';
+        kind: 'review';
         title: string;
-        request: { repository: string; number: number; head: string; review: number };
+        request: Parameters<Api['prReviewStarted']>[0];
+        retry?: Pick<Review, 'id' | 'head'>;
       }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
   const dialogLabels = {
@@ -182,10 +182,19 @@
     retry: { title: 'Retry review for', confirm: 'Retry and post' },
   };
   let pending = $state<Pending | null>(null);
-  const labels = $derived(dialogLabels[pending?.kind ?? 'review']);
+  let retrySelected = $state(false);
+  const labels = $derived(dialogLabels[retrySelected ? 'retry' : (pending?.kind ?? 'review')]);
+  const retryUnavailable = $derived(
+    store.stale ||
+      !currentList ||
+      currentList.loading ||
+      currentList.failed ||
+      !reviews.some((r) => pending?.kind === 'review' && r.id === pending.retry?.id && canRetry(r)),
+  );
   let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
 
   function ask(action: Pending) {
+    retrySelected = false;
     pending = action;
     dialog.returnValue = '';
     dialog.showModal();
@@ -242,12 +251,16 @@
 
   function confirmAction() {
     const action = pending;
+    const retry = retrySelected;
+    const unavailable = retryUnavailable;
     pending = null;
     if (dialog.returnValue !== 'confirm' || !action || busy) return;
     if (action.kind === 'merge') void store.act(() => squash(action.request));
-    else if (action.kind === 'retry')
-      void store.act(() => api.partialReviewRetried({ review: action.request.review }));
-    else void store.act(() => api.prReviewStarted(action.request));
+    else if (retry) {
+      if (!action.retry || unavailable) return;
+      const review = action.retry.id;
+      void store.act(() => api.partialReviewRetried({ review }));
+    } else void store.act(() => api.prReviewStarted(action.request));
   }
 
   function save(e: SubmitEvent) {
@@ -766,8 +779,8 @@
                 <details class="help meta">
                   <summary>How reviews and Ask Paco work</summary>
                   <p id="review-info">
-                    Review checks for changes and reuses a matching review. Retry review starts
-                    over. New reviews post a verdict on GitHub and use Claude credits.
+                    Review reuses a matching review. To start over, select Retry review in the
+                    Review dialog. New reviews post a verdict on GitHub and use Claude credits.
                   </p>
                   <p>
                     Ask Paco requires a posted review with Medium or higher findings. Pana asks you
@@ -866,6 +879,10 @@
                             ask({
                               kind: 'review',
                               title: pr.title,
+                              retry:
+                                current && canRetry(current) && !store.stale && !currentList.failed
+                                  ? { id: current.id, head: current.head }
+                                  : undefined,
                               request: {
                                 project: project.id,
                                 repository: project.repository,
@@ -896,31 +913,6 @@
                             <Icon name="message-01" />Ask Paco
                           </button>
                         {/key}
-                        {#if current && canRetry(current)}
-                          <button
-                            aria-describedby="review-info"
-                            class="pana-button pana-button--secondary pana-button--sm"
-                            type="button"
-                            disabled={busy ||
-                              store.stale ||
-                              currentList.loading ||
-                              currentList.failed}
-                            aria-label="Retry review for PR #{pr.number}"
-                            onclick={() =>
-                              ask({
-                                kind: 'retry',
-                                title: pr.title,
-                                request: {
-                                  repository: data.repository,
-                                  number: pr.number,
-                                  head: current.head,
-                                  review: current.id,
-                                },
-                              })}
-                          >
-                            Retry review
-                          </button>
-                        {/if}
                         <button
                           type="button"
                           class="pana-button pana-button--ghost merge pana-button--sm"
@@ -1005,7 +997,7 @@
       </div>
     </div>
     <div class="pana-dialog__content">
-      <span id="review-description">
+      <div id="review-description">
         {#if pending}
           <strong>{pending.request.repository} #{pending.request.number}</strong> · {pending.title}
           <br /><br />
@@ -1016,22 +1008,46 @@
           <br /><br />
           Review status · {pending.verdict}
         {:else}
-          {#if pending?.kind === 'retry'}
-            Ship will review this PR again at <code>{pending.request.head.slice(0, 12)}</code> and post
-            a new comment on GitHub. Sensitive or unavailable files may still need manual review.
+          {#if pending?.kind === 'review' && pending.retry}
+            <div class="pana-checkbox-input">
+              <label class="pana-checkbox-input__row">
+                <input
+                  type="checkbox"
+                  class="pana-checkbox"
+                  aria-labelledby="retry-label"
+                  aria-describedby="retry-description"
+                  bind:checked={retrySelected}
+                />
+                <span class="pana-checkbox-input__labels">
+                  <span class="pana-checkbox-input__label" id="retry-label">Retry review</span>
+                  <span class="pana-checkbox-input__description" id="retry-description">
+                    Review <code>{pending.retry.head.slice(0, 12)}</code> from scratch and post a new
+                    comment even if nothing changed.
+                  </span>
+                </span>
+              </label>
+            </div>
+            {#if retrySelected && retryUnavailable}
+              <p role="alert">Ship can no longer verify this review. Cancel and refresh PRs.</p>
+            {:else if retrySelected}
+              <p>Ship keeps the previous review. Some files may still need manual review.</p>
+            {:else}
+              <p>
+                By default, Ship reuses the saved review and comment if the inputs are unchanged.
+              </p>
+            {/if}
           {:else}
             Ship checks the latest changes. Each new review adds a new comment on GitHub.
             {#if pending?.request.refresh}
-              If the code and review inputs are unchanged, Ship reuses the saved review and any
-              confirmed comment.
+              If the inputs are unchanged, Ship reuses the saved review and any confirmed comment.
             {/if}
           {/if}
-          <br /><br />
+          <br />
           For a new review, Ship sends code and ticket details to Claude. Each chunk uses two calls billed
           to your Claude credits. Anyone who can read the PR can see the verdict, findings, ticket assessment
           and CI results.
         {/if}
-      </span>
+      </div>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
@@ -1041,7 +1057,7 @@
           ? 'pana-button--destructive'
           : 'pana-button--primary'}"
         value="confirm"
-        disabled={!pending || busy}
+        disabled={!pending || busy || (retrySelected && retryUnavailable)}
       >
         {labels.confirm}
       </button>

@@ -252,13 +252,6 @@ summary {
   .page {
     padding-inline: var(--pana-space-4);
   }
-  .pull-actions:has(> :nth-child(4)) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .pull-actions:has(> :nth-child(4)) .merge {
-    margin-inline-start: 0;
-  }
   .summary {
     column-gap: var(--pana-space-3);
   }
@@ -328,4 +321,8 @@ summary {
 
 #review-description {
   overflow-wrap: anywhere;
+}
+
+#review-description > p {
+  margin-top: var(--pana-space-3);
 }
