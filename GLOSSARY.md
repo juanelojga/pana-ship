@@ -66,13 +66,13 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
 **Review**:
-Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review.
+Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review unless the owner explicitly retries a **Partial review**.
 
 **Verdict**:
 Ship’s conclusion for a reviewed revision. A complete **Review** with no findings above Low and no reported CI failure earns **PASS** even when CI is unverified. All other outcomes are **NOT PASS**.
 
 **Partial review**:
-A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It requires manual inspection and cannot receive a Ready verdict.
+A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It cannot receive a PASS. The owner can retry the review or inspect the remaining changes manually.
 
 **Paco fix request**:
 A Slack message asking Paco to address Medium, High and Critical findings from a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.

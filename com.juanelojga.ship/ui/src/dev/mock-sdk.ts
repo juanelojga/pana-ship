@@ -4,6 +4,7 @@ import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
 interface Db {
+  retry?: { review: number; started: number; updated: Review };
   merged?: string[];
   projects: Project[];
   requests?: Record<
@@ -152,11 +153,16 @@ function requestState(db: Db, project: Project, row: Review) {
   return request?.state ?? null;
 }
 
+function currentReview(db: Db, review: unknown) {
+  const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+  const row = project?.reviews.find((r) => r.id === review);
+  return { project, row };
+}
+
 function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare') {
   if (review === undefined) return { ok: false, error: 'Missing review.' };
   if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
-  const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
-  const row = project?.reviews.find((r) => r.id === review);
+  const { project, row } = currentReview(db, review);
   if (!project || project.run || !row || !hasFixes(row))
     return {
       ok: false,
@@ -195,8 +201,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,
-        active_pr: null,
-        phase: null,
+        active_pr: p.active_pr ?? null,
+        phase: p.phase ?? null,
         reviews: p.reviews
           .filter((r) => r.current)
           .map((r) => ({
@@ -308,6 +314,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           (r) =>
             r.number === number &&
             !outdated(r, pr) &&
+            !(old?.result.status === 'blocked' && r.result.status === 'partial') &&
             !['blocked', 'historical'].includes(r.result.status),
         );
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
@@ -341,8 +348,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     ci_refreshed: (db, { review }) => {
       if (review === undefined) return { ok: false, error: 'Missing review.' };
       if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
-      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
-      const row = project?.reviews.find((r) => r.id === review);
+      const { project, row } = currentReview(db, review);
       if (
         !project ||
         !row?.result.ci ||
@@ -391,11 +397,79 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       (db.merged ??= []).push(p.repository.toLowerCase() + '#' + pr.number);
       return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
+    partial_review_retried: (db, { review }) => {
+      if (review === undefined) return { ok: false, error: 'Missing review.' };
+      if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
+      const { project, row } = currentReview(db, review);
+      if (
+        !project ||
+        row?.result.status !== 'partial' ||
+        !row.result.comment_id ||
+        db.projects.some((p) => p.run)
+      )
+        return {
+          ok: false,
+          error: 'Select a current posted partial review and wait for any running review.',
+        };
+      const pr = availablePulls(db, project.repository).find((p) => p.number === row.number);
+      if (!pr || outdated(row, pr)) {
+        project.error = pr
+          ? 'PR changed. Refresh PRs and review the changes.'
+          : 'Choose an open PR targeting release/next.';
+        return { ok: true, run: 'demo' };
+      }
+      const updated = structuredClone(row);
+      updated.id = Math.max(...db.projects.flatMap((p) => p.reviews.map((r) => r.id))) + 1;
+      updated.created = now();
+      updated.result.comment_id = 100 + updated.id;
+      updated.result.status = hasFixes(row)
+        ? 'findings'
+        : row.result.severity?.low
+          ? 'suggestions'
+          : 'ready';
+      const scope = updated.result.scope;
+      if (scope)
+        Object.assign(scope, {
+          reviewed: scope.total,
+          incomplete: false,
+          list_incomplete: false,
+          skipped: [],
+          chunks: 2,
+          completed_chunks: 2,
+        });
+      project.error = '';
+      project.run = 'demo';
+      project.active_pr = row.number;
+      db.retry = { review: row.id, started: Date.now(), updated };
+      return { ok: true, run: 'demo' };
+    },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };
 const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
 const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
+// Simulate two passes per chunk without keeping a timer alive across reloads.
+function advanceRetry(db: Db) {
+  if (!db.retry) return;
+  const { review, started, updated } = db.retry;
+  const { project, row } = currentReview(db, review);
+  if (!project || !row) return;
+  const step = Math.floor((Date.now() - started) / 2500);
+  if (step < 4) {
+    project.phase = step % 2 === 0 ? 'reviewing' : 'requirements';
+    project.chunk = step < 2 ? '1/2' : '2/2';
+    return;
+  }
+  row.current = 0;
+  project.reviews.unshift(updated);
+  project.scanned = now();
+  project.run = '';
+  project.phase = null;
+  project.active_pr = null;
+  delete project.chunk;
+  delete db.retry;
+  write(db);
+}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function Trick({ id }: { id: string }): TrickSdk {
@@ -406,6 +480,7 @@ export function Trick({ id }: { id: string }): TrickSdk {
     const fn = handlers[kind][name];
     if (!fn) throw new Error('Request failed: 404');
     const db = mode === 'empty' ? { projects: [] } : read();
+    advanceRetry(db);
     const out = fn(db, input);
     if (kind === 'event' && mode !== 'empty') write(db);
     return structuredClone(out);

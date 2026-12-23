@@ -58,6 +58,13 @@ def verdict_line(result: Data) -> str:
     return f"**Verdict: {verdict}** · {STATUS_LABELS[status]}"
 
 
+def chunk_summary(scope: Data) -> str:
+    done, total = scope["completed_chunks"], scope["chunks"]
+    if done < total:
+        return f"Review stopped at chunk {done + 1} of {total}."
+    return f"Both review passes completed for all {total} chunks."
+
+
 def render(head: str, result: Data) -> str:
     lines = [
         "## Ship review",
@@ -69,6 +76,8 @@ def render(head: str, result: Data) -> str:
             f"**Scope** · {scope['reviewed']} of {scope['total']} reviewable files"
             f" · {scope.get('excluded', 0)} excluded"
         )
+        if scope.get("chunks", 0) > 1:
+            lines.append(chunk_summary(scope))
         if scope.get("list_incomplete"):
             lines.append(
                 "GitHub returned an incomplete file list. Check the remaining changes manually."

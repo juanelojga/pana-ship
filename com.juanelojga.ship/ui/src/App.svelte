@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
-  import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
+  import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
   import { hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
@@ -121,6 +121,10 @@
     commenting: 'Posting comment',
     ci: 'Checking CI',
   };
+  function phaseLabel(p: Project) {
+    const phase = p.phase ? phases[p.phase] : 'Review in progress';
+    return p.chunk ? phase + ' · Chunk ' + p.chunk : phase;
+  }
   const ciKinds = [
     { kind: 'security', label: 'Security' },
     { kind: 'coverage', label: 'Coverage' },
@@ -150,8 +154,18 @@
   type MergeRequest = Parameters<Api['prSquashMerged']>[0];
   type Pending =
     | { kind: 'review'; request: Parameters<Api['prReviewStarted']>[0] }
+    | {
+        kind: 'retry';
+        request: { repository: string; number: number; head: string; review: number };
+      }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
+  const dialogLabels = {
+    merge: { title: 'Squash and merge', confirm: 'Squash and merge' },
+    review: { title: 'Review and post to', confirm: 'Review and post' },
+    retry: { title: 'Retry review for', confirm: 'Retry and post' },
+  };
   let pending = $state<Pending | null>(null);
+  const labels = $derived(dialogLabels[pending?.kind ?? 'review']);
   let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
 
   function ask(action: Pending) {
@@ -214,6 +228,8 @@
     pending = null;
     if (dialog.returnValue !== 'confirm' || !action || busy) return;
     if (action.kind === 'merge') void store.act(() => squash(action.request));
+    else if (action.kind === 'retry')
+      void store.act(() => api.partialReviewRetried({ review: action.request.review }));
     else void store.act(() => api.prReviewStarted(action.request));
   }
 
@@ -394,7 +410,7 @@
           <div class="pana-banner__content">
             <div class="pana-banner__title">Manual review needed</div>
             <div class="pana-banner__description">
-              {#if r.result.scope?.reviewed === 0}
+              {#if r.result.scope?.reviewed === 0 && r.result.status === 'partial'}
                 Ship skipped Claude.
               {/if}
               Ship cannot mark this PR ready until all included changes are reviewed.
@@ -434,6 +450,9 @@
                 Reviewed {scope.reviewed} of {scope.total}
                 {scope.total === 1 ? 'file' : 'files'}
               </p>
+            {/if}
+            {#if scope.chunks && scope.chunks > 1}
+              <p class="meta">{scope.completed_chunks} of {scope.chunks} chunks completed</p>
             {/if}
             {#if scope.excluded}
               <p class="meta">
@@ -696,7 +715,7 @@
       {#if project.repository}
         {#if running}
           <p role="status">
-            {running.phase ? phases[running.phase] : 'Review in progress'} · {running.repository}{running.active_pr
+            {phaseLabel(running)} · {running.repository}{running.active_pr
               ? ' #' + running.active_pr
               : ''}
           </p>
@@ -746,7 +765,7 @@
                     {@const saved = reviews.find((r) => r.number === pr.number)}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
-                        ? phases[project.phase]
+                        ? phaseLabel(project)
                         : ''}
                     {@const current = saved && !outdated(saved, pr) ? saved : undefined}
                     {@const fixes = current && hasFixes(current)}
@@ -843,6 +862,29 @@
                           >
                             Review
                           </button>
+                          {#if current?.result.status === 'partial' && current.result.comment_id}
+                            <button
+                              class="pana-button pana-button--secondary pana-button--sm"
+                              type="button"
+                              disabled={busy ||
+                                store.stale ||
+                                currentList.loading ||
+                                currentList.failed}
+                              aria-label="Retry review for PR #{pr.number}"
+                              onclick={() =>
+                                ask({
+                                  kind: 'retry',
+                                  request: {
+                                    repository: data.repository,
+                                    number: pr.number,
+                                    head: current.head,
+                                    review: current.id,
+                                  },
+                                })}
+                            >
+                              Retry review
+                            </button>
+                          {/if}
                         </div>
                       </div>
                       {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
@@ -933,8 +975,7 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="review-title">
-          {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post to'} PR #{pending
-            ?.request.number}?
+          {labels.title} PR #{pending?.request.number}?
         </h2>
       </div>
     </div>
@@ -948,12 +989,20 @@
           <br /><br />
           Review status · {pending.verdict}
         {:else}
-          Ship sends changes, source context and ticket details to Claude using your credits. Ship
-          posts a new comment for each new review on <strong>
-            {pending?.request.repository} #{pending?.request.number}
-          </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
-          CI results.
-          {#if pending?.request.refresh}
+          {#if pending?.kind === 'retry'}
+            Ship will review <strong>{pending.request.repository} #{pending.request.number}</strong>
+            again at <code>{pending.request.head.slice(0, 12)}</code> and post a new comment on GitHub.
+            Sensitive or unavailable files may still need manual review.
+          {:else}
+            Ship posts a new comment for each new review on <strong>
+              {pending?.request.repository} #{pending?.request.number}
+            </strong>.
+          {/if}
+          <br /><br />
+          Ship sends changes, source context and ticket details to Claude using your Claude credits for
+          two calls per chunk. Anyone who can read the PR can see the verdict, findings, ticket assessment
+          and CI results.
+          {#if pending?.kind === 'review' && pending.request.refresh}
             If the inputs are unchanged, Ship reuses the report and any confirmed comment.
           {/if}
         {/if}
@@ -969,7 +1018,7 @@
         value="confirm"
         disabled={!pending || busy}
       >
-        {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post'}
+        {labels.confirm}
       </button>
     </div>
   </form>
