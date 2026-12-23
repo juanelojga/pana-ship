@@ -445,7 +445,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
   },
 };
 const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
-const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
+export const writeMockDb = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
 // Simulate two passes per chunk without keeping a timer alive across reloads.
 function advanceRetry(db: Db) {
   if (!db.retry) return;
@@ -466,7 +466,7 @@ function advanceRetry(db: Db) {
   project.active_pr = null;
   delete project.chunk;
   delete db.retry;
-  write(db);
+  writeMockDb(db);
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -480,7 +480,7 @@ export function Trick({ id }: { id: string }): TrickSdk {
     const db = mode === 'empty' ? { projects: [] } : read();
     advanceRetry(db);
     const out = fn(db, input);
-    if (kind === 'event' && mode !== 'empty') write(db);
+    if (kind === 'event' && mode !== 'empty') writeMockDb(db);
     return structuredClone(out);
   }
 

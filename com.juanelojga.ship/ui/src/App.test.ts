@@ -2,7 +2,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/sv
 import { afterEach, it, expect, vi } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
-import { Trick } from './dev/mock-sdk';
+import { Trick, writeMockDb } from './dev/mock-sdk';
 
 afterEach(() => {
   cleanup();
@@ -261,7 +261,7 @@ it('retries a posted complete review with unverified CI only after confirmation'
   result.status = 'ci';
   result.ci!.state = 'missing';
   delete projects[0].reviews.find((r) => r.number === 208)!.result.comment_id;
-  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  writeMockDb({ projects });
   const retry = vi.spyOn(api, 'partialReviewRetried');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Retry review for PR #205' });
@@ -633,7 +633,7 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   r.result.severity = { low: 4 };
   r.result.status = 'suggestions';
   r.result.scope = undefined;
-  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  writeMockDb({ projects });
   render(App, { api });
   expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
   expect(screen.getByText('4 low')).toBeTruthy();
@@ -643,7 +643,7 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   expectPacoDisabled(208, /Medium/);
   cleanup();
   r.result.status = 'partial';
-  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  writeMockDb({ projects });
   render(App, { api });
   expect(await screen.findByText('Partial review')).toBeTruthy();
   expectPacoDisabled(208, /Medium/);
@@ -670,10 +670,7 @@ it('requires a Slack draft before confirming an older request', async () => {
   const api = createApi(sdk);
   const { projects } = await api.dashboard();
   const key = 'example/workspace:208:' + 'a2d28c3'.padEnd(40, '0');
-  localStorage.setItem(
-    'mock-com.juanelojga.ship-v5',
-    JSON.stringify({ projects, requests: { [key]: { state: 'pending', review: 4 } } }),
-  );
+  writeMockDb({ projects, requests: { [key]: { state: 'pending', review: 4 } } });
   expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toMatchObject({ ok: false });
   expect(await sdk.sendEvent('paco_request_prepared', { review: 4 })).toMatchObject({ ok: true });
   expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toEqual({ ok: true });
@@ -753,7 +750,7 @@ it('keeps one confirmed Paco request across reviews of the same repository, PR a
   // Two Board mappings can point to the same revision with different review IDs.
   projects[1].repository = 'Example/Workspace';
   projects[1].reviews = [{ ...first, id: 5 }];
-  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  writeMockDb({ projects });
   await sdk.sendEvent('paco_request_prepared', { review: 4 });
   expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toEqual({ ok: true });
   expect((await api.dashboard()).projects[1].reviews[0].paco).toBe('confirmed');
