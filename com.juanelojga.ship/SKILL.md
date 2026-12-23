@@ -23,6 +23,8 @@ A complete assessment with Medium, High or Critical findings is Needs fixes. Low
 
 ## Draft a Slack request for Paco
 
+When the owner asks why **Ask Paco** is unavailable, explain the reason and the next action for that PR. Compare the saved review with the latest open PR. If the commits differ, name both short SHAs and attribute the verdict and any previous confirmation to the reviewed commit. Suggest **Review** on the latest commit. Never assume who pushed, that findings are fixed, or that Slack received a message from a confirmation alone. If another review blocks a request, identify the active PR and tell the owner to resume the draft in Pana after it finishes. Require fresh confirmation before sending.
+
 - Event `paco_request_prepared` takes `{review:integer}` and returns `{ok,repository,number,head,comment_id}`. For “Ask Paco on Slack to fix APP PR #12” select the current posted review with at least one Medium, High or Critical finding. This checks the live PR and records a draft. The button already did this. For pending, resume the draft. For earlier_draft prepare a fresh draft. For confirmed, board_pending or board_done, stop and report the previous request, including any ticket key. Never start parallel work.
 - Event `paco_request_confirmed` takes `{review:integer}` and returns `{ok}`. Call only after a fresh yes for this exact Slack message and destination. It checks the live PR again and claims the pending request once. Neither event sends a message.
 

@@ -309,6 +309,28 @@ class Ship(unittest.TestCase):
                     self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
             self.assertTrue(self.call("paco_request_prepared", review=2)["ok"])
 
+    def test_paco_explains_which_review_is_blocking_a_pending_request(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github), patch("subprocess.Popen"):
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            started = self.call(
+                "pr_review_started", project="a", repository="acme/app", number=8, refresh=False
+            )
+            self.assertTrue(started["ok"])
+            for event in ("paco_request_prepared", "paco_request_confirmed"):
+                self.assertEqual(
+                    self.call(event, review=1),
+                    {
+                        "ok": False,
+                        "error": "Ship is reviewing PR #8. Wait for it to finish, "
+                        "then ask Pana for the Paco draft for PR #7.",
+                    },
+                )
+            self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "pending")
+
     def test_paco_confirms_pending_request_once_only_on_the_reviewed_commit(self) -> None:
         self.setup_project()
         host = Host(self)

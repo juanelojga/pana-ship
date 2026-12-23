@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
-  import { canRetry, hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
+  import { canRetry, outdated, previousReview, pacoRestriction, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -41,11 +41,14 @@
   );
 
   const pacoWait = $derived.by(() => {
-    if (running) return 'Wait for the current review to finish.';
+    if (running) {
+      const target = running.repository + (running.active_pr ? ' #' + running.active_pr : '');
+      return `Wait for Ship to finish reviewing ${target} before asking Paco.`;
+    }
     if (store.busy) return 'Wait for the current action to finish.';
     if (currentList?.loading) return 'Wait for the PR list to finish loading.';
     if (currentList?.failed) return 'Refresh PRs to check the latest revision.';
-    if (store.stale) return 'Reload the review queue to check the latest request status.';
+    if (store.stale) return 'Choose Try again to reload the latest request status.';
     return '';
   });
 
@@ -107,6 +110,11 @@
     findings: ['Needs fixes', 'error', 'alert-02'],
     historical: ['Earlier review', 'info', 'clock-01'],
   };
+  function verdict(review: Review) {
+    return review.result.status === 'ci' && review.result.ci?.state === 'failed'
+      ? ['CI failed', 'error', 'cancel-circle']
+      : states[review.result.status];
+  }
   const waiting = { icon: 'clock-01', status: 'warning' };
   const checkStates = {
     passed: { icon: 'checkmark-circle-02', status: 'success' },
@@ -153,9 +161,10 @@
   let dialog: HTMLDialogElement;
   type MergeRequest = Parameters<Api['prSquashMerged']>[0];
   type Pending =
-    | { kind: 'review'; request: Parameters<Api['prReviewStarted']>[0] }
+    | { kind: 'review'; title: string; request: Parameters<Api['prReviewStarted']>[0] }
     | {
         kind: 'retry';
+        title: string;
         request: { repository: string; number: number; head: string; review: number };
       }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
@@ -184,7 +193,7 @@
         ? 'No Ship review'
         : outdated(saved, pr)
           ? 'Ship reviewed an earlier revision'
-          : states[saved.result.status][0],
+          : verdict(saved)[0],
     });
   }
 
@@ -263,9 +272,11 @@
         {#if progress}
           <span class="pana-badge pana-badge--info">{progress}</span>
         {:else if earlier}
-          <strong>Earlier revision</strong>
+          <span class="pana-badge pana-badge--warning">
+            <Icon name="clock-01" />PR changed
+          </span>
         {:else}
-          {@const [label, status, icon] = states[r.result.status]}
+          {@const [label, status, icon] = verdict(r)}
           <span class={'pana-badge pana-badge--' + status}><Icon name={icon} />{label}</span>
           {#each severities as level (level)}
             {@const count = r.result.severity?.[level]}
@@ -279,7 +290,7 @@
               {scope.reviewed === 1 ? 'file' : 'files'}
             </span>
           {/if}
-          {#if r.result.ci}
+          {#if r.result.ci && (r.result.status !== 'ci' || r.result.ci.state !== 'failed')}
             {@const state = r.result.ci.state}
             {@const check = checkStates[state]}
             <span class="stat meta">
@@ -320,9 +331,9 @@
     </summary>
     {#if earlier}
       <p>
-        This review covers an earlier revision of PR #{r.number} · {r.result.title} · {states[
-          r.result.status
-        ][0]}
+        This review covers an earlier revision of PR #{r.number} · {r.result.title} · {verdict(
+          r,
+        )[0]}
       </p>
     {/if}
     {#if historyRequest}
@@ -330,15 +341,13 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {@render evidence(data.reviews[0], r.result.comment_id)}
+        {@render evidence(data.reviews[0], r.result.comment_id, !earlier)}
         {#if history.length}
           <div class="history">
             <h3>Previous reviews</h3>
             {#each history as h (h.id)}<details>
                 <summary>
-                  <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
-                    h.result.status
-                  ][0]}
+                  <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {verdict(h)[0]}
                 </summary>{@render evidence(h, h.result.comment_id)}
               </details>{/each}
           </div>
@@ -390,7 +399,7 @@
     </section>
   {/if}
 {/snippet}
-{#snippet evidence(r: Review, commentId: number | undefined)}
+{#snippet evidence(r: Review, commentId: number | undefined, current = false)}
   {@const assessments = [
     { label: 'Code & standards', pass: r.result.standards },
     { label: 'Ticket requirements', pass: r.result.requirements },
@@ -519,7 +528,7 @@
                 {/if}
               {/each}
             </details>
-            {#if r.current && ['ci', 'ready', 'findings', 'suggestions'].includes(r.result.status)}
+            {#if current && r.current && ['ci', 'ready', 'findings', 'suggestions'].includes(r.result.status)}
               <div class="row">
                 <button
                   class="pana-button pana-button--secondary pana-button--sm"
@@ -746,20 +755,17 @@
             {@const data = currentList.data}
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
-                <div class="meta review-info" id="review-info">
-                  <Icon name="information-circle" />
-                  <span>
-                    Review reuses the saved comment when inputs are unchanged. Retry review runs a
-                    fresh assessment. New reviews post a verdict on GitHub and use Claude credits.
-                  </span>
-                </div>
-                <div class="meta review-info" id="slack-info">
-                  <Icon name="message-01" />
-                  <span>
-                    Ask Paco requires a posted review with Medium or higher findings. Confirm the
-                    Slack draft in Pana.
-                  </span>
-                </div>
+                <details class="help meta">
+                  <summary>How reviews and Ask Paco work</summary>
+                  <p id="review-info">
+                    Review checks for changes and reuses a matching review. Retry review starts
+                    over. New reviews post a verdict on GitHub and use Claude credits.
+                  </p>
+                  <p>
+                    Ask Paco requires a posted review with Medium or higher findings. Pana asks you
+                    to confirm before sending anything to Slack.
+                  </p>
+                </details>
                 <div class="queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
@@ -768,141 +774,43 @@
                         ? phaseLabel(project)
                         : ''}
                     {@const current = saved && !outdated(saved, pr) ? saved : undefined}
-                    {@const fixes = current && hasFixes(current)}
                     {@const restriction =
                       saved && !current
                         ? 'This PR changed. Review the latest revision first.'
                         : pacoRestriction(current)}
-                    {@const disabledReason = restriction || pacoWait}
+                    {@const disabledReason =
+                      current?.paco === 'pending' && project.run
+                        ? pacoWait + ' ' + restriction
+                        : restriction || pacoWait}
+                    {@const noteId = 'next-' + pr.number}
+                    {@const needsReview =
+                      !current || !canRetry(current) || current.result.status === 'blocked'}
                     <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
-                      <div class="pull-top">
-                        <div class="identity">
-                          <div class="references meta">
-                            <a
-                              class="pana-link stat"
-                              href={'https://github.com/' + data.repository + '/pull/' + pr.number}
-                              aria-label="Open PR #{pr.number} on GitHub"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              #{pr.number}<Icon
-                                name="link-square-02"
-                                class="pana-icon pana-icon--xsm"
-                              />
-                            </a>
-                            <span>{pr.ticket || 'No ticket'}</span>
-                            {#if pr.draft}<span class="pana-badge">Draft</span>{/if}
-                            {#if saved}
-                              <span class="sha" title={saved.head}>
-                                {saved.result.status === 'blocked' ? 'Attempted' : 'Reviewed'}
-                                {saved.head.slice(0, 8)}
-                              </span>
-                            {/if}
-                          </div>
-                          <h2 id={'pr-title-' + pr.number}>{pr.title}</h2>
-                        </div>
-                        <div
-                          class="pull-actions"
-                          role="group"
-                          aria-label="Actions for PR #{pr.number}"
-                        >
-                          <button
-                            type="button"
-                            class="pana-button pana-button--secondary pana-button--sm"
-                            aria-label="Merge PR #{pr.number}"
-                            aria-busy={currentList.merging === pr.number}
-                            disabled={busy ||
-                              store.stale ||
-                              currentList.loading ||
-                              currentList.failed ||
-                              !!currentList.mergeError ||
-                              pr.draft}
-                            onclick={() => askMerge(pr, saved)}
+                      <div class="identity">
+                        <div class="references meta">
+                          <a
+                            class="pana-link stat"
+                            href={'https://github.com/' + data.repository + '/pull/' + pr.number}
+                            aria-label="Open PR #{pr.number} on GitHub"
+                            target="_blank"
+                            rel="noopener noreferrer"
                           >
-                            Merge
-                          </button>
-                          {#key disabledReason}
-                            <button
-                              type="button"
-                              class="pana-button pana-button--primary pana-button--sm"
-                              aria-label="Ask Paco about PR #{pr.number} via Slack"
-                              aria-disabled={!!disabledReason}
-                              aria-describedby={disabledReason ? undefined : 'slack-info'}
-                              data-pana-tooltip={disabledReason || undefined}
-                              data-placement="start"
-                              use:pana={['PanaTooltip', disabledReason]}
-                              onclick={() => {
-                                if (disabledReason || !current) return;
-                                void store.act(() =>
-                                  api.pacoRequestPrepared({ review: current.id }),
-                                );
-                              }}
-                            >
-                              <Icon name="message-01" />Ask Paco
-                            </button>
-                          {/key}
-                          <button
-                            class="pana-button pana-button--sm {saved
-                              ? 'pana-button--secondary'
-                              : 'pana-button--primary'}"
-                            type="button"
-                            disabled={busy || currentList.loading}
-                            aria-describedby="review-info"
-                            aria-label="Review PR #{pr.number}"
-                            onclick={() =>
-                              ask({
-                                kind: 'review',
-                                request: {
-                                  project: project.id,
-                                  repository: project.repository,
-                                  number: pr.number,
-                                  refresh: !!saved,
-                                },
-                              })}
-                          >
-                            Review
-                          </button>
-                          {#if current && canRetry(current)}
-                            <button
-                              class="pana-button pana-button--secondary pana-button--sm"
-                              type="button"
-                              disabled={busy ||
-                                store.stale ||
-                                currentList.loading ||
-                                currentList.failed}
-                              aria-label="Retry review for PR #{pr.number}"
-                              onclick={() =>
-                                ask({
-                                  kind: 'retry',
-                                  request: {
-                                    repository: data.repository,
-                                    number: pr.number,
-                                    head: current.head,
-                                    review: current.id,
-                                  },
-                                })}
-                            >
-                              Retry review
-                            </button>
+                            #{pr.number}<Icon
+                              name="link-square-02"
+                              class="pana-icon pana-icon--xsm"
+                            />
+                          </a>
+                          <span>{pr.ticket || 'No ticket'}</span>
+                          {#if pr.draft}<span class="pana-badge">Draft</span>{/if}
+                          {#if saved && saved.head === pr.head}
+                            <span class="sha" title={saved.head}>
+                              {saved.result.status === 'blocked' ? 'Attempted' : 'Reviewed'}
+                              {saved.head.slice(0, 8)}
+                            </span>
                           {/if}
                         </div>
+                        <h2 id={'pr-title-' + pr.number}>{pr.title}</h2>
                       </div>
-                      {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
-                        <span class="meta request-note" role="status">
-                          <Icon name="clipboard" />{current.ticket_key || 'Earlier Board request'} · Check
-                          Board before requesting more work.
-                        </span>
-                      {:else if fixes && current?.paco === 'confirmed'}
-                        <span class="meta request-note" role="status">
-                          <Icon name="message-01" />Paco request confirmed. Check Pana chat for
-                          delivery.
-                        </span>
-                      {:else if fixes && current?.paco === 'pending'}
-                        <span class="meta request-note" role="status">
-                          <Icon name="message-01" />Continue in Pana chat. Ask for the Slack draft
-                          for Ship review {current.id}.
-                        </span>
-                      {/if}
                       {#if saved}
                         {#key saved.id}
                           {@render savedReview(saved, pr, progress)}
@@ -912,6 +820,110 @@
                           <span class="pana-badge pana-badge--info">{progress}</span>
                         </div>
                       {/if}
+                      {#if !progress}
+                        <p class="request-note" id={noteId} aria-live="polite">
+                          {#if saved && !current}
+                            {previousReview(saved, pr, verdict(saved)[0])}
+                          {:else if current?.paco === 'board_done' || current?.paco === 'board_pending'}
+                            {current.ticket_key ? current.ticket_key + ' · ' : ''}{restriction}
+                          {:else if disabledReason}
+                            {disabledReason}
+                            {#if current?.result.status === 'ci' && current.result.ci && !current.paco}
+                              Open Review details to recheck CI without using Claude credits.
+                            {/if}
+                          {:else}
+                            Choose Ask Paco to draft a request. Confirm the Slack draft in Pana.
+                          {/if}
+                        </p>
+                      {/if}
+                      <div
+                        class="pull-actions"
+                        role="group"
+                        aria-label="Actions for PR #{pr.number}"
+                      >
+                        <button
+                          class="pana-button pana-button--sm {needsReview
+                            ? 'pana-button--primary'
+                            : 'pana-button--secondary'}"
+                          type="button"
+                          disabled={busy || currentList.loading}
+                          aria-describedby="review-info"
+                          aria-label="Review PR #{pr.number}"
+                          onclick={() =>
+                            ask({
+                              kind: 'review',
+                              title: pr.title,
+                              request: {
+                                project: project.id,
+                                repository: project.repository,
+                                number: pr.number,
+                                refresh: !!saved,
+                              },
+                            })}
+                        >
+                          Review
+                        </button>
+                        {#key disabledReason}
+                          <button
+                            type="button"
+                            class="pana-button pana-button--sm {disabledReason
+                              ? 'pana-button--secondary'
+                              : 'pana-button--primary'}"
+                            aria-label="Ask Paco about PR #{pr.number} via Slack"
+                            aria-disabled={!!disabledReason}
+                            aria-describedby={progress ? undefined : noteId}
+                            data-pana-tooltip={disabledReason || undefined}
+                            data-placement="above"
+                            use:pana={['PanaTooltip', disabledReason]}
+                            onclick={() => {
+                              if (disabledReason || !current) return;
+                              void store.act(() => api.pacoRequestPrepared({ review: current.id }));
+                            }}
+                          >
+                            <Icon name="message-01" />Ask Paco
+                          </button>
+                        {/key}
+                        {#if current && canRetry(current)}
+                          <button
+                            aria-describedby="review-info"
+                            class="pana-button pana-button--secondary pana-button--sm"
+                            type="button"
+                            disabled={busy ||
+                              store.stale ||
+                              currentList.loading ||
+                              currentList.failed}
+                            aria-label="Retry review for PR #{pr.number}"
+                            onclick={() =>
+                              ask({
+                                kind: 'retry',
+                                title: pr.title,
+                                request: {
+                                  repository: data.repository,
+                                  number: pr.number,
+                                  head: current.head,
+                                  review: current.id,
+                                },
+                              })}
+                          >
+                            Retry review
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          class="pana-button pana-button--ghost merge pana-button--sm"
+                          aria-label="Merge PR #{pr.number}"
+                          aria-busy={currentList.merging === pr.number}
+                          disabled={busy ||
+                            store.stale ||
+                            currentList.loading ||
+                            currentList.failed ||
+                            !!currentList.mergeError ||
+                            pr.draft}
+                          onclick={() => askMerge(pr, saved)}
+                        >
+                          Merge
+                        </button>
+                      </div>
                     </article>
                   {/each}
                 </div>
@@ -981,30 +993,30 @@
     </div>
     <div class="pana-dialog__content">
       <span id="review-description">
-        {#if pending?.kind === 'merge'}
+        {#if pending}
           <strong>{pending.request.repository} #{pending.request.number}</strong> · {pending.title}
           <br /><br />
+        {/if}
+        {#if pending?.kind === 'merge'}
           This will combine all changes at <code>{pending.request.head.slice(0, 12)}</code> into one
           commit on <strong>release/next</strong> and close the PR.
           <br /><br />
           Review status · {pending.verdict}
         {:else}
           {#if pending?.kind === 'retry'}
-            Ship will review <strong>{pending.request.repository} #{pending.request.number}</strong>
-            again at <code>{pending.request.head.slice(0, 12)}</code> and post a new comment on GitHub.
-            Sensitive or unavailable files may still need manual review.
+            Ship will review this PR again at <code>{pending.request.head.slice(0, 12)}</code> and post
+            a new comment on GitHub. Sensitive or unavailable files may still need manual review.
           {:else}
-            Ship posts a new comment for each new review on <strong>
-              {pending?.request.repository} #{pending?.request.number}
-            </strong>.
+            Ship checks the latest changes. Each new review adds a new comment on GitHub.
+            {#if pending?.request.refresh}
+              If the code and review inputs are unchanged, Ship reuses the saved review and any
+              confirmed comment.
+            {/if}
           {/if}
           <br /><br />
-          Ship sends changes, source context and ticket details to Claude using your Claude credits for
-          two calls per chunk. Anyone who can read the PR can see the verdict, findings, ticket assessment
+          For a new review, Ship sends code and ticket details to Claude. Each chunk uses two calls billed
+          to your Claude credits. Anyone who can read the PR can see the verdict, findings, ticket assessment
           and CI results.
-          {#if pending?.kind === 'review' && pending.request.refresh}
-            If the inputs are unchanged, Ship reuses the report and any confirmed comment.
-          {/if}
         {/if}
       </span>
     </div>

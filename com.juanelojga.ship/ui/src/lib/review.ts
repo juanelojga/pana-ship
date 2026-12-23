@@ -21,14 +21,30 @@ export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['s
   });
 }
 
+function revisionChange(saved: Review, pr: Pull) {
+  if (saved.head !== pr.head) return 'The PR commit changed.';
+  if (saved.base !== pr.base) return 'The target branch changed.';
+  if (saved.result.ticket !== pr.ticket) return 'The Board ticket changed.';
+  if (saved.result.title !== pr.title) return 'The PR title changed.';
+  if (saved.result.draft !== pr.draft) return 'The draft status changed.';
+  return '';
+}
+
 export function outdated(saved: Review, pr: Pull) {
-  return (
-    saved.head !== pr.head ||
-    saved.base !== pr.base ||
-    saved.result.title !== pr.title ||
-    saved.result.draft !== pr.draft ||
-    saved.result.ticket !== pr.ticket
-  );
+  return !!revisionChange(saved, pr);
+}
+
+export function previousReview(saved: Review, pr: Pull, verdict: string) {
+  if (saved.head === pr.head)
+    return revisionChange(saved, pr) + ' Choose Review to check this PR again before asking Paco.';
+  const prior =
+    saved.paco === 'confirmed'
+      ? ' You confirmed a Paco request for that commit.'
+      : saved.paco === 'pending'
+        ? ' The Slack draft only covers that commit.'
+        : '';
+  const again = saved.paco === 'confirmed' ? ' again' : '';
+  return `Ship marked ${saved.head.slice(0, 8)} as “${verdict}”.${prior} Choose Review to check ${pr.head.slice(0, 8)} before asking Paco${again}.`;
 }
 
 export function canRetry({ result }: Review) {
@@ -40,16 +56,16 @@ export function canRetry({ result }: Review) {
 }
 
 export function pacoRestriction(review: Review | undefined) {
-  if (!review) return 'Review this PR before asking Paco.';
+  if (!review) return 'Review this PR before asking Paco. Ship posts the results on GitHub.';
   switch (review.paco) {
     case 'board_pending':
       return 'A request may already exist for this commit. Check Board first.';
     case 'board_done':
       return 'A Board request already exists for this commit. Check Board first.';
     case 'pending':
-      return 'A Slack draft is waiting for your confirmation in Pana.';
+      return `Continue in Pana chat. Ask for the Slack draft for Ship review ${review.id} and confirm it there.`;
     case 'confirmed':
-      return 'You already confirmed a request for this commit. Check Pana for delivery.';
+      return 'You already confirmed a Paco request for this commit. Check Pana chat for delivery. After a push, choose Refresh PRs.';
   }
   return fixRestriction(review);
 }
@@ -60,16 +76,24 @@ export function hasFixes(review: Review) {
 
 function fixRestriction({ result }: Review) {
   if (result.status === 'blocked')
-    return 'The review was blocked. Resolve the issue and review again.';
+    return (
+      'Review blocked. ' +
+      (result.reason || 'Open Review details to see what happened.') +
+      ' Then choose Review.'
+    );
   if (result.status === 'historical') return 'Review this PR again to get a current verdict.';
-  if (result.status === 'no_code') return 'This PR has no reviewable changes.';
+  if (result.status === 'no_code')
+    return 'This PR has no reviewable changes. Check the excluded files on GitHub.';
   if (!result.ticket) return 'Link this PR to a Board ticket and review it again.';
-  if (!result.comment_id) return 'Check GitHub first. Ship could not confirm the review comment.';
+  if (!result.comment_id)
+    return 'Ship could not confirm the review comment. Check GitHub before choosing Review again.';
   const { critical = 0, high = 0, medium = 0 } = result.severity ?? {};
   if (
     (result.status !== 'findings' && result.status !== 'partial') ||
     critical + high + medium <= 0
   )
-    return 'Paco needs at least one Medium, High or Critical finding.';
+    return result.status === 'partial'
+      ? 'No Medium, High or Critical findings so far. Open Review details to see what still needs checking.'
+      : 'No Medium, High or Critical findings for Paco.';
   return '';
 }

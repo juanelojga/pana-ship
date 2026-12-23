@@ -158,6 +158,7 @@ it('reviews only on request and displays evidence as text', async () => {
   await fireEvent.click(row);
   expect(dialog.textContent).toContain('example/workspace');
   expect(dialog.textContent).toContain('#211');
+  expect(dialog.textContent).toContain('Add a payment reminder');
   expect(dialog.textContent).toContain('new comment');
   expect(start).not.toHaveBeenCalled();
   await closeDialog(dialog, 'cancel');
@@ -254,6 +255,20 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
   expect(history.reviews[0].result.comment_id).toBe(104);
 });
 
+it('distinguishes failed checks from unverified CI and points to the free recheck', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const review = data.projects[0].reviews.find((r) => r.number === 205)!;
+  review.result.status = 'ci';
+  review.result.ci!.state = 'failed';
+  api.dashboard = async () => data;
+  render(App, { api });
+  const row = await screen.findByRole('article', { name: 'Restore saved filters' });
+  expect(row.textContent).toContain('CI failed');
+  expect(row.textContent).not.toContain('CI unverified');
+  expect(row.textContent).toContain('recheck CI without using Claude credits');
+});
+
 it('retries a posted complete review with unverified CI only after confirmation', async () => {
   const api = setup();
   const { projects } = await api.dashboard();
@@ -318,6 +333,28 @@ it('retries a confirmed partial review and keeps its previous report', async () 
   expect(current.result.comment_id).not.toBe(104);
 });
 
+it('explains why a previous Paco confirmation cannot cover a different commit', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const saved = data.projects[0].reviews.find((r) => r.number === 208)!;
+  saved.paco = 'confirmed';
+  saved.result.status = 'findings';
+  api.dashboard = async () => data;
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  list.pulls.find((pr) => pr.number === 208)!.head = 'b'.repeat(40);
+  api.openPulls = async () => list;
+  render(App, { api });
+  const row = await screen.findByRole('article', { name: 'Keep invoice totals in sync' });
+  expect(row.textContent).toContain('Ship marked a2d28c30 as “Needs fixes”.');
+  expect(row.textContent).toContain('You confirmed a Paco request for that commit.');
+  expect(row.textContent).toContain('Choose Review to check bbbbbbbb before asking Paco again.');
+  expect(row.textContent).not.toMatch(/sent|delivered/i);
+  expectPacoDisabled(208, /changed/i);
+  await fireEvent.click(screen.getByText('Review details for #208'));
+  await screen.findByText('GitHub checks');
+  expect(screen.queryByRole('button', { name: 'Recheck CI' })).toBeNull();
+});
+
 it('starts a fresh review on a new commit after confirmation', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
@@ -326,7 +363,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   api.openPulls = async () => list;
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review PR #208' });
-  expect(screen.getByText('Earlier revision')).toBeTruthy();
+  expect(screen.getByText('PR changed')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Retry review for PR #208' })).toBeNull();
   expectPacoDisabled(208, /changed/i);
   const dialog = reviewDialog();
@@ -345,13 +382,15 @@ it('can list PRs during another project’s review without allowing a second rev
   const api = setup();
   const data = await api.dashboard();
   data.projects[1].run = 'active';
+  data.projects[1].active_pr = 96;
   data.projects[1].repository = 'example/docs';
   api.dashboard = async () => data;
   render(App, { api });
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
   ).toBe(true);
-  expectPacoDisabled(208, /current review/);
+  expectPacoDisabled(208, /example\/docs #96/);
+  expect(askPaco(208).closest('article')!.textContent).toContain('example/docs #96');
   await fireEvent.click(screen.getByText('Repository settings'));
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
     false,
@@ -383,6 +422,11 @@ it('groups actions per PR and shows findings before supporting checks', async ()
   const actions = await screen.findByRole('group', { name: 'Actions for PR #208' });
   expect(actions.contains(screen.getByRole('button', { name: 'Review PR #208' }))).toBe(true);
   expect(actions.contains(askPaco(208))).toBe(true);
+  expect(actions.lastElementChild?.getAttribute('aria-label')).toBe('Merge PR #208');
+  const next = document.getElementById(askPaco(208).getAttribute('aria-describedby')!)!;
+  expect(next.textContent).toContain('Ask Paco to draft');
+  expect(next.textContent).toContain('Confirm the Slack draft in Pana');
+  expect(next.closest('article')).toBe(actions.closest('article'));
   const summary = screen.getByText('Review details for #208').closest('summary')!;
   expect(summary.textContent).toContain('CI passed');
   await fireEvent.click(summary);
@@ -479,7 +523,8 @@ it('does not carry Ready across a change of Board ticket on the same commit', as
     };
   };
   render(App, { api });
-  expect(await screen.findByText('Earlier revision')).toBeTruthy();
+  expect(await screen.findByText('PR changed')).toBeTruthy();
+  expect(screen.getByText(/The Board ticket changed/)).toBeTruthy();
   expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
 });
 
@@ -622,6 +667,13 @@ it('shows why Ask Paco is disabled on each ineligible PR and ignores activation'
   expectPacoDisabled(211, /review this PR/i);
   expectPacoDisabled(205, /Medium/);
   expectPacoDisabled(199, /blocked/i);
+  expect(askPaco(199).closest('article')!.textContent).toContain('Include one Board ticket key');
+  expect(askPaco(211).closest('article')!.textContent).toContain(
+    'Review this PR before asking Paco.',
+  );
+  expect(askPaco(205).closest('article')!.textContent).toContain(
+    'No Medium, High or Critical findings',
+  );
   for (const number of [211, 205, 199]) await fireEvent.click(askPaco(number));
   expect(prepare).not.toHaveBeenCalled();
 });
@@ -663,6 +715,23 @@ it.each([
   render(App, { api });
   await screen.findByRole('region', { name: 'Open pull requests' });
   expectPacoDisabled(208, message);
+  expect(askPaco(208).closest('article')!.textContent).toMatch(message);
+});
+
+it('explains why an existing draft must wait while another PR is under review', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const project = data.projects[0];
+  project.run = 'active';
+  project.active_pr = 205;
+  project.phase = 'reviewing';
+  project.reviews.find((r) => r.number === 208)!.paco = 'pending';
+  api.dashboard = async () => data;
+  render(App, { api });
+  const row = await screen.findByRole('article', { name: 'Keep invoice totals in sync' });
+  expectPacoDisabled(208, /#205/);
+  expect(row.textContent).toContain('Wait for Ship to finish reviewing example/workspace #205');
+  expect(row.textContent).toContain('Slack draft for Ship review 4');
 });
 
 it('requires a Slack draft before confirming an older request', async () => {
