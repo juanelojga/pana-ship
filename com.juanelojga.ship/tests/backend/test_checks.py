@@ -157,6 +157,15 @@ class Checks(unittest.TestCase):
         self.assertEqual(result["state"], "unknown")
         self.assertEqual(result["checks"], [{"name": "audit", "kind": "ci", "state": "passed"}])
 
+    def test_inaccessible_source_does_not_hide_a_reported_failure(self) -> None:
+        failure = statuses({"context": "build", "state": "failure"}, state="failure")
+        for responses in (
+            [Fail("no access"), failure],
+            [runs(job("test", "failure")), Fail("no access")],
+        ):
+            with patch("services.github", side_effect=responses):
+                self.assertEqual(checks.collect(ROOT, HEAD)["state"], "failed")
+
     def test_same_name_in_another_workflow_does_not_hide_a_failure(self) -> None:
         data = runs(job("build", "failure"), job("build", "success", 2))
         with patch("services.github", side_effect=[data, statuses()]):
