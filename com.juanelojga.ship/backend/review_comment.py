@@ -4,6 +4,7 @@ from board import Data
 from repository_context import SECRET
 
 MAX_BYTES = 60_000
+PASSING_STATUSES = ("ready", "suggestions")
 STATUS_LABELS = {
     "ready": "Ready for review",
     "findings": "Needs fixes",
@@ -50,7 +51,7 @@ def literal(value: str) -> str:
 
 def render(head: str, result: Data) -> str:
     status = result["status"]
-    verdict = "PASS" if status in ("ready", "suggestions") else "NOT PASS"
+    verdict = "PASS" if status in PASSING_STATUSES else "NOT PASS"
     lines = [
         "## Ship review",
         f"**Verdict: {verdict}** · {STATUS_LABELS[status]}",

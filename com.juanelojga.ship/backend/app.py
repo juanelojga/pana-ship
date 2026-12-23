@@ -142,7 +142,7 @@ def saved_review(row: Row) -> board.Data:
     if result["status"] == "findings" and result.get("complete") and result.get("severity"):
         result["status"] = review_comment.complete_verdict(result, row["head"])
     ci = result.get("ci") or {}
-    if result["status"] in ("ready", "suggestions") and (
+    if result["status"] in review_comment.PASSING_STATUSES and (
         ci.get("state") != "passed" or ci.get("head") != row["head"]
     ):
         result.update(
