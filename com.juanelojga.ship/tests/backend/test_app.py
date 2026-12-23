@@ -997,6 +997,52 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
 
+    def test_django_flag_uses_next_migration_without_rewriting_history(self) -> None:
+        self.setup_project()
+        for newer in (True, False):
+            with self.subTest(newer=newer):
+                host = Host(self)
+                host.workflow = False
+                host.bug()
+                path = "backend/mail/models.py"
+                host.files[0]["filename"] = path
+                host.findings[0]["path"] = path
+                old = "backend/mail/migrations/0004_letter.py"
+                host.files.append(dict(host.files[0], filename=old, status="added"))
+                host.pr["changed_files"] = 2
+                host.migrations = ["0004_letter.py", "__init__.py"]
+                if newer:
+                    host.migrations.append("0005_later.py")
+                host.sources[path] = (
+                    "from django.db import models\nclass Letter(models.Model):\n    pass\n"
+                )
+                host.proposals = [
+                    {
+                        "edits": [
+                            {
+                                "path": path,
+                                "before": "    pass",
+                                "after": (
+                                    "    pending = models.BooleanField("
+                                    "default=False, db_index=True)"
+                                ),
+                            }
+                        ],
+                        "test_path": "tests/test_ship_flag.py",
+                        "test": "def test_flag(): assert not Letter().pending",
+                    }
+                ]
+                host.scan(refresh=True)
+                if newer:
+                    self.assertFalse(host.pushed)
+                    continue
+                self.assertNotIn(old, host.pushed)
+                generated = host.pushed["backend/mail/migrations/0005_letter_pending.py"]
+                self.assertIn("migrations.AddField(", generated)
+                self.assertIn("0004_letter", generated)
+                self.assertIn("db_index=True", generated)
+                self.assertIn("default=False", generated)
+
     def test_observed_failure_fixes_only_selected_reviewed_sources(self) -> None:
         self.setup_project()
         first = Host(self)
@@ -1364,6 +1410,7 @@ class Host:
         self.sources: dict[str, str] = {}
         self.absent: set[tuple[str, str]] = set()
         self.pushed: dict[str, str] = {}
+        self.migrations: list[str] = []
         self.workflow = True
         self.verifier = ""
         self.dispatched = ""
@@ -1436,6 +1483,8 @@ class Host:
             return {"encoding": "base64", "content": "cmV0dXJuIHgK"}
         if "/branches/" in path:
             return {"protected": self.protected, "commit": {"sha": self.pr["head"]["sha"]}}
+        if "/contents/backend/mail/migrations?ref=" in path:
+            return [{"name": name} for name in self.migrations]
         if path == "/repos/acme/app":
             return {"default_branch": "trunk"}
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):

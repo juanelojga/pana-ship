@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 import checks
+import django_flags
 import jest_setup
 import patches
 import repository_context
@@ -431,6 +432,7 @@ class Scan:
             {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests},
             sha,
         )
+        django_flags.include(self.root, sha, diff, originals, files)
         skipped = {item["path"] for item in result["scope"]["skipped"]}
         if any(file["path"] in skipped for file in files):
             raise Fail("The proposed fix touches a skipped file. No fix pushed.")

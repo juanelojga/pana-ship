@@ -26,6 +26,10 @@ test/ or tests/ package shown by example_test_diffs. Match its imports and fixtu
 Do not copy masked settings, credentials or literal tokens. Mock external services.
 For other languages use tests/test_ship_<name> with the matching extension.
 Use letters, digits and underscores in <name>. No commands or placeholders.
+If a Django change needs a pending flag on an existing direct models.Model in models.py
+and the failure report explicitly asks for it, use exactly this field expression on
+one line: models.BooleanField(default=False, db_index=True). Ship generates its new
+AddField migration. Do not edit migration files or introduce other schema changes.
 Return {} only if no safe tested change can be proposed. If validation_error is given,
 produce a fresh, corrected proposal from the original files."""
 MUTATION = """mutation ShipFix($input:CreateCommitOnBranchInput!) {
