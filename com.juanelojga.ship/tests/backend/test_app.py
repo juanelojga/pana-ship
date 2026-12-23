@@ -840,6 +840,53 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
 
+    def test_documentation_findings_get_context_and_preserve_recorded_results(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.workflow = False
+        host.bug()
+        path = ".issues/APP-1/qa-report.md"
+        notes = "## QA\nObserved the old behavior on Monday.\nResults: 2 passed\n"
+        host.sources[path] = notes
+        host.files.append(dict(host.files[0], filename=path))
+        host.pr["changed_files"] = 2
+        host.findings[0]["path"] = path
+        correction = "The old observation predates the fix. Empty inputs now show a warning."
+        update = {"path": path, "anchor": "old behavior", "note": correction}
+        host.proposals = [
+            {"notes": [{**update, "anchor": "nonexistent text"}]},
+            {"notes": [update]},
+        ]
+        host.scan()
+        self.assertEqual(
+            host.pushed, {path: notes.replace("Monday.", "Monday.\n\n" + correction + "\n")}
+        )
+        self.assertIn("src/app.py", host.inputs[2]["changes"])
+        self.assertEqual(host.jobs, 6)
+        self.assertEqual(host.calls.count("/graphql"), 1)
+
+    def test_prose_corrections_cannot_modify_instructions_or_configuration(self) -> None:
+        self.setup_project()
+        for path in [
+            "AGENTS.md",
+            "docs/SKILL.md",
+            "requirements.txt",
+            "docs/requirements.txt",
+            "app.mdx",
+        ]:
+            host = Host(self)
+            host.bug()
+            host.workflow = False
+            host.sources[path] = "Original instructions"
+            host.files[0]["filename"] = path
+            host.findings[0]["path"] = path
+            host.proposals = [
+                {"notes": [{"path": path, "anchor": "Original", "note": "Changed"}]}
+            ] * 2
+            host.scan(refresh=True)
+            self.assertFalse(host.pushed)
+            self.assertEqual(host.jobs, 2)
+
     def test_source_and_documentation_in_both_passes(self) -> None:
         self.setup_project()
         host = Host(self)

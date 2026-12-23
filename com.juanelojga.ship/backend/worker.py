@@ -16,7 +16,16 @@ import patches
 import repository_context
 from app import BASE, PAGE, trick
 from board import Data, Tickets, ticket_key
-from fixes import FIX_TASK, additions, commit_input, editable, is_test
+from fixes import (
+    FIX_TASK,
+    NOTES_TASK,
+    additions,
+    annotations,
+    commit_input,
+    documentation,
+    editable,
+    is_test,
+)
 from pana_trick import Fail
 from services import connector, github
 
@@ -344,10 +353,12 @@ class Scan:
                 break
         raise Fail("Verification failed, expired or used another base. No fix pushed.")
 
-    def propose(self, request: Data, sha: str) -> list[dict[str, str]]:
+    def propose(self, request: Data, sha: str, *, documents: bool = False) -> list[dict[str, str]]:
         for attempt in range(2):
-            proposal = ask(self.model, FIX_TASK, request)
+            proposal = ask(self.model, NOTES_TASK if documents else FIX_TASK, request)
             try:
+                if documents:
+                    return annotations(proposal, request["files"])
                 files = additions(proposal, request["files"])
                 if source(self.root, files[0]["path"], sha) is not None:
                     raise Fail("The regression test already exists. Choose a new test path.")
@@ -377,6 +388,9 @@ class Scan:
     ) -> list[dict[str, str]]:
         sha = pr["head"]["sha"]
         paths = sorted({issue["path"] for issue in issues if editable(issue["path"])})
+        documents = not paths
+        if documents:
+            paths = sorted({issue["path"] for issue in issues if documentation(issue["path"])})
         originals = {
             p: text
             for p in paths
@@ -385,7 +399,12 @@ class Scan:
             and "\0" not in text
         }
         if not originals:
-            raise Fail("No editable source files for these findings. No fix pushed.")
+            raise Fail("No editable files for these findings. No fix pushed.")
+        if documents:
+            changes = {p: change for p, change in diff.items() if editable(p) or is_test(p)}
+            return self.propose(
+                {"findings": issues, "files": originals, "changes": changes}, sha, documents=True
+            )
         tests = {p: change for p, change in diff.items() if is_test(p)}
         files = self.propose(
             {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests},

@@ -11,6 +11,7 @@ from repository_context import SECRET, sensitive
 
 EDIT_LIMIT = 4
 MAX_EDITS = 20
+MAX_NOTE = 600
 FIX_TASK = """Prepare one commit fixing all supported defects in the supplied files.
 Group duplicate reports. Check each against the source. If a finding is speculative or
 needs unavailable files, still fix the concrete ones. Only edit files in files.
@@ -70,7 +71,69 @@ def test_location(path: str, sources: set[str]) -> bool:
     )
 
 
-def apply_edits(edits: list[Data], originals: dict[str, str]) -> dict[str, str]:
+NOTES_TASK = """Correct factual discrepancies in PR notes against the supplied code and test
+changes. Return JSON {"notes":[{"path":"exact path in files","anchor":"short unique exact
+substring of a line","note":"one plain-text paragraph"}]}. Only annotate the listed files.
+A note is inserted after the whole line containing its anchor. Choose the last line of
+the affected paragraph or list item. Address all outdated statements in all supplied files.
+Keep original QA observations and results historical. Make clear what described an earlier
+revision and what changed in the current code. When an issue is resolved by the current
+implementation, identify the specific guard and relevant regression test. Never claim tests
+were run, invent results, or include commands, links, HTML or secrets. Use the document's
+language. At most 20 notes of 600 characters each, one per anchored line, across four files.
+If validation_error is given, correct the notes against the original files.
+Return {} if no concrete discrepancy can be corrected."""
+
+
+def documentation(path: str) -> bool:
+    return bool(
+        re.fullmatch(r"(?:docs|\.issues)/(?:[\w-]+/)*[\w.-]+\.(?:md|markdown|txt)", path, re.I)
+        and not sensitive(path)
+        and not re.search(
+            r"(?i)(?:^|/)(?:agents|claude|skill|instructions|requirements[^/]*|"
+            r"constraints[^/]*|copilot-instructions)\.",
+            path,
+        )
+    )
+
+
+def annotations(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]:
+    notes = proposal.get("notes")
+    if not isinstance(notes, list) or not 1 <= len(notes) <= MAX_EDITS:
+        raise Fail("Provide up to 20 anchored corrections for the affected documentation.")
+    edits = []
+    for item in notes:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(k), str) for k in ("path", "anchor", "note")
+        ):
+            raise Fail("Each correction needs a path, anchor and note.")
+        path, anchor, note = item["path"], item["anchor"], item["note"].strip()
+        if not documentation(path) or path not in originals:
+            raise Fail("Only annotate the supplied documentation.")
+        text = originals[path]
+        lines = [line for line in text.splitlines() if anchor in line]
+        if not anchor.strip() or len(lines) != 1:
+            raise Fail("Use an exact substring identifying one line in the original.")
+        prefix = text[: text.index(lines[0])]
+        if prefix.count("```") % 2 or (text.startswith("---") and "\n---" not in prefix):
+            raise Fail("Choose a prose line outside code blocks and front matter.")
+        if (
+            not note
+            or len(note) > MAX_NOTE
+            or note in text
+            or len(note.splitlines()) != 1
+            or re.search(r"<|>|https?://|\]\(|```", note)
+        ):
+            raise Fail("Use a short plain-text correction without links, commands or markup.")
+        newline = "\r\n" if "\r\n" in text else "\n"
+        line = lines[0]
+        edits.append({"path": path, "before": line, "after": line + newline * 2 + note + newline})
+    return encode_files(apply_edits(edits, originals, documents=True))
+
+
+def apply_edits(
+    edits: list[Data], originals: dict[str, str], *, documents: bool = False
+) -> dict[str, str]:
     spans: dict[str, list[tuple[int, int, str]]] = {}
     for edit in edits:
         if not isinstance(edit, dict) or not all(
@@ -78,7 +141,7 @@ def apply_edits(edits: list[Data], originals: dict[str, str]) -> dict[str, str]:
         ):
             raise Fail("Each edit needs a path, before and after string.")
         path, before, after = edit["path"], edit["before"], edit["after"]
-        if path not in originals or not editable(path):
+        if path not in originals or not (documentation(path) if documents else editable(path)):
             raise Fail("Only edit the listed source files.")
         start = originals[path].find(before)
         if (
@@ -90,7 +153,7 @@ def apply_edits(edits: list[Data], originals: dict[str, str]) -> dict[str, str]:
             raise Fail("Each before must occur exactly once in the original and differ from after.")
         spans.setdefault(path, []).append((start, start + len(before), after))
     if len(spans) > EDIT_LIMIT:
-        raise Fail("Edit at most four source files.")
+        raise Fail("Edit at most four files.")
     files = {}
     for path, changes in spans.items():
         text = originals[path]
@@ -124,7 +187,10 @@ def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]
         raise Fail("Include a complete regression test.")
     if test_path.endswith(WEB) and not re.search(r"\b(?:it|test)\s*\(", test):
         raise Fail("Provide a runnable regression test using it() or test().")
-    files = {test_path: test, **sources}
+    return encode_files({test_path: test, **sources})
+
+
+def encode_files(files: dict[str, str]) -> list[dict[str, str]]:
     if any("\0" in content or SECRET.search(content) for content in files.values()):
         raise Fail("Binary or potentially sensitive content is excluded.")
     return [
@@ -134,19 +200,18 @@ def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]
 
 
 def commit_input(repo: str, pr: Data, files: list[dict[str, str]]) -> dict[str, Any]:
+    headline = f"Fix regression in PR #{pr['number']} and add coverage"
+    if documentation(files[0]["path"]):
+        headline = f"Clarify current behavior in PR #{pr['number']} notes"
+    elif len(files) == 1:
+        headline = f"Repair regression test setup in PR #{pr['number']}"
     return {
         "query": MUTATION,
         "variables": {
             "input": {
                 "branch": {"repositoryNameWithOwner": repo, "branchName": pr["head"]["ref"]},
                 "expectedHeadOid": pr["head"]["sha"],
-                "message": {
-                    "headline": (
-                        f"Repair regression test setup in PR #{pr['number']}"
-                        if len(files) == 1
-                        else f"Fix regression in PR #{pr['number']} and add coverage"
-                    )
-                },
+                "message": {"headline": headline},
                 "fileChanges": {"additions": files},
             }
         },

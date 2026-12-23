@@ -34,7 +34,9 @@ Ship checks that the PR and base still match the list and sends the selected hea
 
 ## Automatic fixes and optional verification
 
-Ship checks each replacement against the original revision. It allows up to 20 unique, non-overlapping edits across four existing source files with findings, plus one new regression test. It supplies changed test examples to Claude. JS and TS tests can live beside an edited file in `__tests__/ship_<name>.test.jsx` or use JS, TS or TSX. The original `tests/test_ship_<name>.<ext>` format also works. Direct commits can include large files. The workflow input limit applies only when dispatching a verifier. These checks validate the proposal’s structure and scope. They cannot prove that the change works.
+If the only editable findings concern Markdown or TXT notes in `docs/` or `.issues/`, Ship can insert short factual corrections next to the affected lines. It preserves the original text and recorded QA results. A notes-only commit adds no executable test. Ship reviews that revision and checks CI as usual.
+
+For source changes, Ship checks each replacement against the original revision. It allows up to 20 unique, non-overlapping edits across four existing source files with findings, plus one new regression test. It supplies changed test examples to Claude. JS and TS tests can live beside an edited file in `__tests__/ship_<name>.test.jsx` or use JS, TS or TSX. The original `tests/test_ship_<name>.<ext>` format also works. Direct commits can include large files. The workflow input limit applies only when dispatching a verifier. These checks validate the proposal’s structure and scope. They cannot prove that the change works.
 
 For React tests using Jest, Ship checks package dependencies and the local Dialog mock for missing matcher and AlertDialog setup. On another review of a commit Ship pushed without verification, it can prepend missing setup to the regression test that commit added. It keeps the assertions intact. When CI failed or is missing, Ship prioritizes restoring that test before proposing further source changes. All branch and verifier checks still apply.
 
