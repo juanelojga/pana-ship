@@ -111,7 +111,6 @@ summary {
   padding: var(--pana-space-4) var(--inset);
 }
 .references,
-.pull-actions,
 .stat,
 .severity,
 .disclosure {
@@ -119,11 +118,8 @@ summary {
   align-items: center;
   gap: var(--pana-space-2);
 }
-.references,
-.pull-actions {
-  flex-wrap: wrap;
-}
 .references {
+  flex-wrap: wrap;
   gap: var(--pana-space-1) var(--pana-space-3);
 }
 .sha {
@@ -136,7 +132,8 @@ summary {
   text-wrap: pretty;
 }
 .pull-actions {
-  justify-content: flex-end;
+  display: grid;
+  gap: var(--pana-space-2);
 }
 .request-note {
   margin: 0 var(--inset) var(--pana-space-3);
@@ -254,7 +251,6 @@ summary {
     padding-inline: var(--pana-space-4);
   }
   .pull-top {
-    grid-template-columns: minmax(0, 1fr);
     gap: var(--pana-space-3);
   }
   .summary {
@@ -291,9 +287,6 @@ summary {
 @media (max-width: 350px) {
   .pull {
     --inset: var(--pana-space-2);
-  }
-  .pull-actions {
-    gap: var(--pana-space-0-5);
   }
 }
 .review > .evidence {
