@@ -46,6 +46,16 @@ class Handlers(unittest.TestCase):
     def test_overview_counts(self) -> None:
         self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
 
+    def test_install_and_uninstall_ignore_another_tricks_support_folder(self) -> None:
+        foreign = self.data.parent / "com.pana.backstage"
+        foreign.mkdir()
+        marker = foreign / "keep"
+        marker.touch()
+        env = {**self.env, "TRICK_APP_SUPPORT": str(foreign)}
+        for script in ["install.sh", "uninstall.sh"]:
+            subprocess.run(["bash", ROOT / script], env=env, check=True, timeout=30)
+            self.assertEqual(list(foreign.iterdir()), [marker])
+
     def test_uninstall_removes_the_data(self) -> None:
         self.assertTrue(self.data.is_dir())
         subprocess.run(["bash", ROOT / "uninstall.sh"], env=self.env, check=True, timeout=30)
