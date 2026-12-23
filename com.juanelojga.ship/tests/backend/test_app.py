@@ -200,16 +200,15 @@ class Ship(unittest.TestCase):
         self.assertEqual(row["number"], 7)
         host.scan()
         self.assertEqual((host.diffs, host.jobs), (1, 2))
-        self.assertEqual(len(host.writes), 2)
-        for path, payload in host.writes:
-            self.assertEqual(path, "/repos/acme/app/issues/7/comments")
-            self.assertIn("Verdict: Ready for review", payload["body"])
+        self.assertEqual(len(host.writes), 1)
+        self.assertEqual(host.writes[0][0], "/repos/acme/app/issues/7/comments")
+        self.assertIn("Verdict: Ready for review", host.writes[0][1]["body"])
         host.pr["head"]["sha"] = "b" * 40
         host.scan()
         self.assertEqual(self.call("overview")["count"], 2)
         self.assertEqual((host.diffs, host.jobs), (2, 4))
         host.scan(refresh=True)
-        self.assertEqual(host.diffs, 3)
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
 
     def test_ready_requires_passing_ci_for_selected_head_even_on_cache_hit(self) -> None:
         self.setup_project()
@@ -221,11 +220,11 @@ class Ship(unittest.TestCase):
             ("pending", "ci"),
         ):
             host.ci = outcome
-            host.scan()
+            host.scan(refresh=True)
             row = self.call("dashboard")["projects"][0]["reviews"][0]
             self.assertEqual(row["result"]["status"], expected)
-            verdict = "Ready for review" if expected == "ready" else "CI unverified"
-            self.assertIn("Verdict: " + verdict, host.writes[-1][1]["body"])
+            self.assertEqual(len(host.writes), 1)
+            self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
             self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
             self.assertEqual(host.jobs, 2)
 
@@ -295,6 +294,7 @@ class Ship(unittest.TestCase):
         for key in ("security", "coverage", "ux"):
             self.assertTrue(detail[key]["summary"])
         host.performance[0]["severity"] = "fine"
+        host.pr["head"]["sha"] = "d" * 40
         host.scan(refresh=True)
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
@@ -444,17 +444,81 @@ class Ship(unittest.TestCase):
         self.setup_project()
         host = Host(self)
         host.scan()
+        original = host.requirement
         host.requirement = "Also handle duplicate input."
         host.scan()
-        self.assertEqual(host.jobs, 4)
+        self.assertEqual((host.jobs, len(host.writes)), (4, 2))
+        host.requirement = original
+        host.scan(refresh=True)
+        self.assertEqual((host.jobs, len(host.writes)), (4, 2))
 
-    def test_new_request_retries_unresolved_findings_on_the_same_head(self) -> None:
+    def test_board_unavailable_does_not_trigger_a_duplicate_review(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.board_offline = True
+        host.scan(error="Board is unavailable. Check your Board share and try again.")
+        self.assertEqual((host.jobs, len(host.writes)), (2, 1))
+        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_blocked_review_can_be_retried_on_the_same_commit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.stop = "max_tokens"
+        host.scan()
+        host.stop = "end_turn"
+        host.scan()
+        host.scan(refresh=True)
+        self.assertEqual((host.jobs, len(host.writes)), (3, 2))
+        self.assertIn("Verdict: Ready for review", host.writes[-1][1]["body"])
+
+    def test_same_head_with_findings_reuses_review_and_comment(self) -> None:
         self.setup_project()
         host = Host(self)
         host.bug()
         host.scan()
         host.scan()
-        self.assertEqual((host.jobs, len(host.writes)), (4, 2))
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (1, 2, 1))
+        self.assertEqual(self.call("overview")["count"], 1)
+        saved = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(saved["head"], host.pr["head"]["sha"])
+        self.assertEqual(saved["result"]["comment_id"], 123)
+
+    def test_partial_and_no_code_reports_are_reused_until_inputs_change(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["changed_files"] = 2
+        host.scan()
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (1, 2, 1))
+        host.pr["head"]["sha"] = "d" * 40
+        host.pr["changed_files"] = 1
+        host.files[0]["filename"] = "image.png"
+        host.scan()
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 2, 2))
+        self.assertEqual(self.call("overview")["count"], 2)
+
+    def test_returning_to_an_earlier_head_restores_its_review_and_history(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.pr["head"]["sha"] = "d" * 40
+        host.bug()
+        host.scan()
+        host.pr["head"]["sha"] = "a" * 40
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
+        latest = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(latest["head"], "a" * 40)
+        self.assertEqual(latest["result"]["status"], "ready")
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(latest["id"])},
+        )
+        self.assertEqual([r["head"] for r in history["reviews"]], ["a" * 40, "d" * 40])
 
     def test_non_code_changes_do_not_consume_recoveries(self) -> None:
         self.setup_project()
@@ -567,6 +631,8 @@ class Ship(unittest.TestCase):
             ("notes.svg", "src/app.py", "added"),
         ):
             host = Host(self)
+            if status == "removed":
+                host.pr["head"]["sha"] = "d" * 40
             host.files[0].update(filename=new, previous_filename=old, status="renamed")
             host.scan(refresh=True)
             change = host.inputs[0]["diff"]["src/app.py"]
@@ -706,6 +772,7 @@ class Host:
             "draft": False,
             "changed_files": 1,
         }
+        self.board_offline = False
         self.move_head = False
         self.reject_comment = False
         self.writes: list[tuple[str, dict[str, Any]]] = []
@@ -817,6 +884,8 @@ class Host:
         }
 
     def board(self, name: str, **params: str) -> dict[str, Any]:
+        if self.board_offline:
+            raise Fail("Board is unavailable. Check your Board share and try again.")
         if name == "board":
             return {"lanes": [{"cards": [{"key": "APP-1", "id": "1"}]}]}
         assert name == "card" and params["id"] == "1"

@@ -171,7 +171,7 @@ def review_history() -> Result:
         json_remove(r.result,'$.trusted','$.push_fixes','$.fingerprint') AS result
         FROM queue q JOIN reviews r USING(project,repository,number)
         JOIN projects p ON p.id=q.project AND p.repository=q.repository
-        WHERE p.active=1 AND q.review=? ORDER BY r.id DESC LIMIT 6""",
+        WHERE p.active=1 AND q.review=? ORDER BY current DESC, r.id DESC LIMIT 6""",
             (review,),
         ).fetchall()
     if not rows:

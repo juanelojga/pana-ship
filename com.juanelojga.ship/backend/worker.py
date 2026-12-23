@@ -14,7 +14,7 @@ import patches
 import repository_context
 import review_comment
 from app import BASE, PAGE, trick
-from board import Data, Tickets, ticket_key
+from board import Data, MissingRequirements, Tickets, ticket_key
 from pana_trick import Fail
 from services import connector, github
 
@@ -193,56 +193,69 @@ def fingerprint(card: Data) -> str:
     return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()
 
 
-def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> tuple[int, Data] | None:
-    with trick.db() as db:
-        row = db.execute(
-            """SELECT id,head,base,result FROM reviews JOIN queue ON queue.review=reviews.id
-            WHERE queue.project=? AND queue.repository=? AND queue.number=?""",
-            (project["id"], project["repository"], pr["number"]),
-        ).fetchone()
-    if not row:
-        return None
-    old = json.loads(row["result"])
-    key = ticket_key(project["prefix"], pr)
-    if not (
-        key
-        and old.get("ticket") == key
-        and old.get("ci")
-        and old.get("scope")
-        and old["scope"].get("includes_text")
-        and old.get("complete")
-        and (ci_only or old.get("status") in ("ready", "ci"))
-        and (ci_only or old.get("comment_version") == COMMENT_VERSION)
-        and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
-    ):
-        return None
+def ticket_matches(tickets: Tickets, key: str, result: Data, *, ci_only: bool) -> bool:
     try:
-        card = tickets.get(key)
-    except Fail:
+        return result.get("fingerprint") == fingerprint(tickets.get(key))
+    except MissingRequirements:
         if ci_only:
             raise
         # A fresh review can report the missing ticket as a blocked verdict.
+        return False
+
+
+def matching_review(
+    project: Data, pr: Data, tickets: Tickets, *, ci_only: bool
+) -> tuple[int, Data] | None:
+    key = ticket_key(project["prefix"], pr)
+    with trick.db() as db:
+        rows = db.execute(
+            """SELECT r.id,r.result FROM reviews r JOIN queue q USING(project,repository,number)
+               WHERE r.project=? AND r.repository=? AND r.number=? AND r.head=? AND r.base=?
+               AND json_extract(r.result,'$.branch')=? AND json_extract(r.result,'$.title')=?
+               AND json_extract(r.result,'$.draft')=? AND (?=0 OR q.review=r.id)
+               AND json_extract(r.result,'$.status') IN
+                   ('ready','ci','findings','partial','no_code')
+               ORDER BY r.id DESC""",
+            (project["id"], project["repository"], pr["number"], *revision(pr), ci_only),
+        ).fetchall()
+    for row in rows:
+        old = json.loads(row["result"])
+        scope = old.get("scope") or {}
+        if (
+            old.get("ticket") != key
+            or not scope.get("includes_text")
+            or old.get("changed_files", pr["changed_files"]) != pr["changed_files"]
+            or (not ci_only and old.get("comment_version") != COMMENT_VERSION)
+        ):
+            continue
+        if not scope["reviewed"] or (key and ticket_matches(tickets, key, old, ci_only=ci_only)):
+            return row["id"], old
+    return None
+
+
+def cached(
+    project: Data, pr: Data, tickets: Tickets, *, refresh: bool, ci_only: bool
+) -> tuple[int, Data] | None:
+    match = matching_review(project, pr, tickets, ci_only=ci_only)
+    if not match:
         return None
-    if old.get("fingerprint") != fingerprint(card):
-        return None
+    review_id, old = match
     root = "/repos/" + project["repository"]
-    ci = checks.collect(root, pr["head"]["sha"])
+    if old.get("ci") and (ci_only or refresh or not old.get("comment_id")):
+        old["ci"] = checks.collect(root, pr["head"]["sha"])
+        if old["status"] in ("ready", "ci"):
+            old["status"] = "ready" if old["ci"]["state"] == "passed" else "ci"
     current(root, pr)
-    old["ci"] = ci
-    if old["status"] in ("ready", "ci"):
-        old["status"] = "ready" if ci["state"] == "passed" else "ci"
-    if not ci_only:
-        old.pop("comment_id", None)
-    # CI changes update this review's evidence without replacing older revisions.
+    # A force-push can return a PR to a previously assessed revision.
     with trick.db() as db:
         if not db.execute(
-            """UPDATE reviews SET result=? WHERE id=? AND id IN
-            (SELECT q.review FROM queue q JOIN projects p ON q.project=p.id
-             WHERE p.run=? AND q.repository=p.repository)""",
-            (json.dumps(old), row["id"], project["run"]),
+            """UPDATE queue SET review=? WHERE project=? AND repository=? AND number=?
+               AND project IN (SELECT id FROM projects WHERE run=? AND active=1)""",
+            (review_id, project["id"], project["repository"], pr["number"], project["run"]),
         ).rowcount:
             raise Fail("Review superseded.")
-    return row["id"], old
+        db.execute("UPDATE reviews SET result=? WHERE id=?", (json.dumps(old), review_id))
+    return review_id, old
 
 
 class Scan:
@@ -278,6 +291,7 @@ class Scan:
         result: Data = {
             "status": "reviewing",
             "comment_version": COMMENT_VERSION,
+            "changed_files": pr["changed_files"],
             "ticket": key,
             "title": pr["title"],
             "branch": pr["head"]["ref"],
@@ -342,13 +356,15 @@ class Scan:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
-        saved = None if refresh else cached(self.project, pr, self.tickets, ci_only=ci_only)
+        saved = cached(self.project, pr, self.tickets, refresh=refresh, ci_only=ci_only)
         if ci_only:
             if not saved:
                 raise Fail("Review inputs changed. Review this PR again before checking CI.")
             return
         if saved:
             review_id, result = saved
+            if result.get("comment_id"):
+                return
         else:
             result = self.review(pr)
             review_id = save(self.project, pr, result)

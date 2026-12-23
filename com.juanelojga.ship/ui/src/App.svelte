@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
-  import { skippedGroups } from './lib/review';
+  import { outdated, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -123,15 +123,6 @@
   function choose(value: string) {
     selected = value;
     store.error = '';
-  }
-  function outdated(saved: Review, pr: Pull) {
-    return (
-      saved.head !== pr.head ||
-      saved.base !== pr.base ||
-      saved.result.title !== pr.title ||
-      saved.result.draft !== pr.draft ||
-      saved.result.ticket !== pr.ticket
-    );
   }
   let dialog: HTMLDialogElement;
   let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
@@ -639,13 +630,21 @@
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
                   Ship sends changes, source context and ticket details to Claude using your
-                  credits. Each review posts a new comment with the findings and verdict on the
-                  selected PR.
+                  credits. New reviews post a verdict and findings on the selected PR. Unchanged
+                  reviews reuse the saved report and comment.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const reviewLabel = saved ? 'Review again' : 'Review'}
+                    {@const reviewLabel = !saved
+                      ? 'Review'
+                      : outdated(saved, pr)
+                        ? 'Review changes'
+                        : saved.result.status === 'blocked'
+                          ? 'Retry review'
+                          : saved.result.comment_id
+                            ? 'Review if changed'
+                            : 'Review and post'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
@@ -654,9 +653,24 @@
                       <div class="pull-top">
                         <div class="identity">
                           <span class="meta">
-                            #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
+                            <a
+                              class="pana-link"
+                              href={'https://github.com/' + data.repository + '/pull/' + pr.number}
+                              aria-label="Open PR #{pr.number} on GitHub"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              #{pr.number} ↗
+                            </a>
+                            · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
                           </span>
                           <h2>{pr.title}</h2>
+                          {#if saved}
+                            <span class="meta" title={saved.head}>
+                              {saved.result.status === 'blocked' ? 'Attempted' : 'Reviewed'}
+                              {saved.head.slice(0, 8)}
+                            </span>
+                          {/if}
                         </div>
                         <div class="pull-actions">
                           <button
@@ -751,8 +765,13 @@
     </div>
     <div class="pana-dialog__content">
       <span id="review-description">
-        Ship will post a new comment on <strong>{pending?.repository} #{pending?.number}</strong>.
-        Anyone who can read the PR can see the verdict, findings, ticket assessment and CI results.
+        Ship posts a new comment for each new review on <strong>
+          {pending?.repository} #{pending?.number}
+        </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
+        CI results.
+        {#if pending?.refresh}
+          If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+        {/if}
       </span>
     </div>
     <div class="pana-dialog__footer">

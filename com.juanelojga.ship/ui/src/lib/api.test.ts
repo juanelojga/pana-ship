@@ -23,7 +23,7 @@ describe('call', () => {
   });
 });
 
-it('sends typed parameters for a forced review', async () => {
+it('sends typed parameters for a review with a CI refresh', async () => {
   const sendEvent = vi.fn().mockResolvedValue({ ok: true, run: '1' });
   await createApi(stub({ sendEvent })).prReviewStarted({
     project: 'demo',

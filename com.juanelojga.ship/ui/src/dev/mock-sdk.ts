@@ -1,5 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
-import { skippedGroups } from '../lib/review';
+import { outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
@@ -174,7 +174,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         if (row)
           return {
             ok: true,
-            reviews: p.reviews.filter((r) => r.number === row.number).slice(0, 6),
+            reviews: [
+              row,
+              ...p.reviews.filter((r) => r.number === row.number && !r.current).slice(0, 5),
+            ],
           };
       }
       return { ok: false, error: 'Review changed. Refresh the queue.' };
@@ -238,17 +241,38 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const pr = openPulls.find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
-      if (pr && (refresh || !old || !['ready', 'ci'].includes(old.result.status))) {
+      if (pr) {
+        const saved = p.reviews.find(
+          (r) =>
+            r.number === number &&
+            !outdated(r, pr) &&
+            !['blocked', 'historical'].includes(r.result.status),
+        );
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
-        const row = old
-          ? structuredClone(old)
-          : sample(id, number, pr.title, pr.ticket, 'd8f3b24', 'ready');
         if (old) old.current = 0;
-        p.scanned = now();
-        row.result.comment_id = (old?.result.comment_id ?? 100) + id;
-        p.reviews.unshift({ ...row, id, created: p.scanned });
-      } else if (pr && old) {
-        old.result.comment_id = (old.result.comment_id ?? 100) + 1;
+        if (saved) {
+          saved.current = 1;
+          saved.result.comment_id ??= 100 + id;
+          if (refresh && saved.result.ci) saved.result.ci.checked = Date.now() / 1000;
+        } else {
+          const row = sample(
+            id,
+            number,
+            pr.title,
+            pr.ticket,
+            pr.head,
+            pr.ticket ? 'ready' : 'blocked',
+          );
+          row.result.draft = pr.draft;
+          row.base = pr.base;
+          if (!pr.ticket) {
+            row.result.reason = 'Include one Board ticket key in the PR title or branch.';
+            delete row.result.requirements;
+            delete row.result.ci;
+          }
+          p.scanned = now();
+          p.reviews.unshift({ ...row, created: p.scanned });
+        }
       }
       return { ok: true, run: 'demo' };
     },

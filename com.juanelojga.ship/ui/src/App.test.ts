@@ -72,8 +72,24 @@ it('reviews only on request and displays evidence as text', async () => {
     number: 211,
     refresh: false,
   });
-  expect(await screen.findByRole('button', { name: 'Review again PR #211' })).toBeTruthy();
+  expect(await screen.findByText('Reviewed d8f3b240')).toBeTruthy();
 });
+it('links every listed PR to GitHub before opening a review', async () => {
+  const api = setup();
+  const start = vi.spyOn(api, 'prReviewStarted');
+  const history = vi.spyOn(api, 'reviewHistory');
+  render(App, { api });
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  for (const number of [211, 208, 205, 199]) {
+    const link = screen.getByRole('link', { name: 'Open PR #' + number + ' on GitHub' });
+    expect(link.getAttribute('href')).toBe('https://github.com/example/workspace/pull/' + number);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  }
+  expect(start).not.toHaveBeenCalled();
+  expect(history).not.toHaveBeenCalled();
+});
+
 it('offers only comment-based review on drafts', async () => {
   const api = setup();
   const data = await api.openPulls({ project: 'demo', page: '1' });
@@ -81,7 +97,7 @@ it('offers only comment-based review on drafts', async () => {
   api.openPulls = async () => data;
   render(App, { api });
   expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
-  expect(screen.getByText(/posts a new comment/i)).toBeTruthy();
+  expect(screen.getByText(/New reviews post a verdict/i)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /merge|repair|fix/i })).toBeNull();
 });
 
@@ -109,11 +125,43 @@ it('saves just the repository mapping and reloads the PR list', async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
-it('starts a fresh review on the selected PR after confirmation', async () => {
+it('shows the reviewed SHA and replaces repeat review with a check for changed inputs', async () => {
+  const api = setup();
+  const start = vi.spyOn(api, 'prReviewStarted');
+  render(App, { api });
+  await screen.findByText('Reviewed a2d28c30');
+  expect(screen.getByText('Reviewed dec2b410')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Review again PR #208/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Retry review PR #199' })).toBeTruthy();
+  const dialog = reviewDialog();
+  await fireEvent.click(screen.getByRole('button', { name: 'Review if changed PR #208' }));
+  expect(dialog.textContent).toContain('unchanged');
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledExactlyOnceWith({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 208,
+    refresh: true,
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Review if changed PR #208' }).disabled,
+    ).toBe(false),
+  );
+  const history = await api.reviewHistory({ review: '4' });
+  expect(history.reviews).toHaveLength(1);
+  expect(history.reviews[0].result.comment_id).toBe(104);
+});
+
+it('starts a fresh review on a new commit after confirmation', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  list.pulls.find((pr) => pr.number === 208)!.head = 'e'.repeat(40);
+  api.openPulls = async () => list;
   render(App, { api });
-  const review = await screen.findByRole('button', { name: 'Review again PR #208' });
+  const review = await screen.findByRole('button', { name: 'Review changes PR #208' });
+  expect(screen.getByText('Earlier revision')).toBeTruthy();
   const dialog = reviewDialog();
   await fireEvent.click(review);
   expect(start).not.toHaveBeenCalled();

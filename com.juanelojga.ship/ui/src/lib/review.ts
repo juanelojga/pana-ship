@@ -1,4 +1,4 @@
-import type { Review } from './api';
+import type { Pull, Review } from './api';
 
 export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['skipped'] = []) {
   const groups = new Map<string, string[]>();
@@ -19,4 +19,14 @@ export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['s
       label: paths.length + ' ' + type + (paths.length === 1 ? 'file' : 'files'),
     };
   });
+}
+
+export function outdated(saved: Review, pr: Pull) {
+  return (
+    saved.head !== pr.head ||
+    saved.base !== pr.base ||
+    saved.result.title !== pr.title ||
+    saved.result.draft !== pr.draft ||
+    saved.result.ticket !== pr.ticket
+  );
 }
