@@ -1,7 +1,7 @@
 {
   "id": "com.juanelojga.ship",
   "name": "Ship",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "icon": "hugeicons:security-check",
   "entrypoint": "gui/index.html",
   "app_support_dir": "com.juanelojga.ship",
