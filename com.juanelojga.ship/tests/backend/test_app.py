@@ -149,6 +149,20 @@ class Ship(unittest.TestCase):
             self.assertIn("1 " + severity, body)
             self.assertIn("1 low", body)
 
+    def test_upgrade_keeps_saved_reviews_when_the_request_table_is_missing(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("DROP TABLE paco_requests")
+            db.execute("PRAGMA user_version=8")
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["comment_id"], 123)
+        with patch("services.github", side_effect=host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=row["id"])["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=row["id"])["ok"])
+
     def test_an_older_draft_needs_a_new_slack_confirmation(self) -> None:
         self.setup_project()
         host = Host(self)

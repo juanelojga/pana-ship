@@ -59,6 +59,12 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     """,
     # Earlier drafts asked for a different delivery channel. Require a new Slack preview.
     """
+    CREATE TABLE IF NOT EXISTS paco_requests(
+        repository TEXT COLLATE NOCASE, number INTEGER, head TEXT,
+        review INTEGER REFERENCES reviews(id), state TEXT NOT NULL,
+        ticket_id INTEGER, ticket_key TEXT,
+        PRIMARY KEY(repository,number,head)
+    );
     UPDATE paco_requests SET state='earlier_draft' WHERE state='pending';
     UPDATE projects SET error='' WHERE error='Board requires intake. Check the new card in Board.';
     """,
