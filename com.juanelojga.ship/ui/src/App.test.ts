@@ -7,6 +7,7 @@ import { Trick, writeMockDb } from './dev/mock-sdk';
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  history.replaceState(null, '');
 });
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
@@ -43,7 +44,7 @@ async function openInvoiceReview() {
 it('squash merges only the confirmed PR revision and keeps the saved review', async () => {
   const api = setup();
   const merge = vi.spyOn(api, 'prSquashMerged');
-  const review = vi.spyOn(api, 'prReviewStarted');
+  const review = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Merge PR #205' });
   expect(button.textContent?.trim()).toBe('Merge');
@@ -138,7 +139,7 @@ it('shows Board setup before scanning', async () => {
 it('reviews only on request and displays evidence as text', async () => {
   const api = setup();
   const history = vi.spyOn(api, 'reviewHistory');
-  const start = vi.spyOn(api, 'prReviewStarted');
+  const start = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   const row = await screen.findByRole('button', { name: 'Review PR #211' });
   expect(start).not.toHaveBeenCalled();
@@ -171,13 +172,15 @@ it('reviews only on request and displays evidence as text', async () => {
     project: 'demo',
     repository: 'example/workspace',
     number: 211,
-    refresh: false,
+    workflow: 'standard',
+    revision: 0,
+    retry: 0,
   });
   expect(await screen.findByText('Reviewed d8f3b240')).toBeTruthy();
 });
 it('links every listed PR to GitHub before opening a review', async () => {
   const api = setup();
-  const start = vi.spyOn(api, 'prReviewStarted');
+  const start = vi.spyOn(api, 'workflowStarted');
   const history = vi.spyOn(api, 'reviewHistory');
   render(App, { api });
   await screen.findByRole('region', { name: 'Open pull requests' });
@@ -198,7 +201,7 @@ it('offers only comment-based review on drafts', async () => {
   api.openPulls = async () => data;
   render(App, { api });
   expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
-  expect(screen.getByText(/New reviews post a verdict/i)).toBeTruthy();
+  expect(screen.getByText(/Check the workflow and publishing policy/i)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /repair|auto.fix|fix.*#211/i })).toBeNull();
 });
 
@@ -228,7 +231,7 @@ it('saves just the repository mapping and reloads the PR list', async () => {
 
 it('shows the reviewed SHA and replaces repeat review with a check for changed inputs', async () => {
   const api = setup();
-  const start = vi.spyOn(api, 'prReviewStarted');
+  const start = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   await screen.findByText('Reviewed a2d28c30');
   expect(screen.getByText('Reviewed dec2b410')).toBeTruthy();
@@ -244,7 +247,9 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
-    refresh: true,
+    workflow: 'standard',
+    revision: 0,
+    retry: 0,
   });
   await waitFor(() =>
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Review PR #208' }).disabled).toBe(
@@ -267,7 +272,7 @@ it('distinguishes failed checks from unverified CI and points to the free rechec
   const row = await screen.findByRole('article', { name: 'Restore saved filters' });
   expect(row.textContent).toContain('CI failed');
   expect(row.textContent).not.toContain('CI unverified');
-  expect(row.textContent).toContain('recheck CI without using Claude credits');
+  expect(row.textContent).toContain('recheck CI without using AI credits');
 });
 
 it('retries a posted complete review with unverified CI only after confirmation', async () => {
@@ -278,7 +283,7 @@ it('retries a posted complete review with unverified CI only after confirmation'
   result.ci!.state = 'missing';
   delete projects[0].reviews.find((r) => r.number === 208)!.result.comment_id;
   writeMockDb({ projects });
-  const retry = vi.spyOn(api, 'partialReviewRetried');
+  const retry = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Review PR #205' });
   expect(screen.queryByRole('button', { name: /Retry review/ })).toBeNull();
@@ -295,18 +300,61 @@ it('retries a posted complete review with unverified CI only after confirmation'
   expect(dialog.textContent).toContain('dec2b41');
   expect(retry).not.toHaveBeenCalled();
   await closeDialog(dialog, 'confirm');
-  expect(retry).toHaveBeenCalledExactlyOnceWith({ review: 3 });
+  expect(retry).toHaveBeenCalledExactlyOnceWith({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 205,
+    retry: 3,
+    workflow: 'standard',
+    revision: 0,
+  });
   expect(
     await screen.findByText('Reviewing changes · Chunk 1/2', { selector: '.pana-badge' }),
   ).toBeTruthy();
 });
 
+it.each([
+  ['ask', 'pending', 'Preview and edit the comment'],
+  ['never', 'private', 'The report stays private'],
+] as const)(
+  'respects the %s publishing policy when retrying from Review',
+  async (posting, publication, message) => {
+    const api = setup();
+    const { projects } = await api.dashboard();
+    const config = await api.configuration();
+    config.settings.workflows[0].overrides.posting = posting;
+    const saved = projects[0].reviews.find((r) => r.number === 208)!;
+    delete saved.result.comment_id;
+    saved.result.publication = publication;
+    writeMockDb({ projects, configuration: config });
+    const start = vi.spyOn(api, 'workflowStarted');
+    render(App, { api });
+    const button = await screen.findByRole('button', { name: 'Review PR #208' });
+    expectPacoDisabled(208, /published review/);
+    const dialog = reviewDialog();
+    await fireEvent.click(button);
+    await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Retry review' }));
+    expect(dialog.textContent).toContain(message);
+    expect(dialog.textContent).not.toContain('Retry and post');
+    expect(within(dialog).getByRole('button', { name: 'Retry review' })).toBeTruthy();
+    await closeDialog(dialog, 'confirm');
+    expect(start).toHaveBeenCalledExactlyOnceWith({
+      project: 'demo',
+      repository: 'example/workspace',
+      number: 208,
+      retry: 4,
+      workflow: 'standard',
+      revision: config.revision,
+    });
+    await screen.findByText('Reviewing changes · Chunk 1/2', { selector: '.pana-badge' });
+  },
+);
+
 it('stops a selected retry if the saved review changes while the dialog is open', async () => {
   const api = setup();
   const data = await api.dashboard();
   api.dashboard = async () => structuredClone(data);
-  const retry = vi.spyOn(api, 'partialReviewRetried');
-  const review = vi.spyOn(api, 'prReviewStarted');
+  const review = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Review PR #205' });
   const dialog = reviewDialog();
@@ -319,13 +367,12 @@ it('stops a selected retry if the saved review changes while the dialog is open'
     within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Retry and post' }).disabled,
   ).toBe(true);
   await closeDialog(dialog, 'confirm');
-  expect(retry).not.toHaveBeenCalled();
   expect(review).not.toHaveBeenCalled();
 });
 
 it('retries a confirmed partial review and keeps its previous report', async () => {
   const api = setup();
-  const retry = vi.spyOn(api, 'partialReviewRetried');
+  const retry = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   const button = await screen.findByRole('button', { name: 'Review PR #208' });
   const dialog = reviewDialog();
@@ -339,7 +386,7 @@ it('retries a confirmed partial review and keeps its previous report', async () 
   await fireEvent.click(button);
   await fireEvent.click(option());
   const description = dialog.textContent?.replace(/\s+/g, ' ');
-  expect(description).toContain('Claude credits');
+  expect(description).toContain('Pana AI');
   expect(description).toContain('new comment');
   expect(description).toContain('a2d28c30');
   expect(description).toContain('verdict, findings, ticket assessment and CI results');
@@ -349,7 +396,14 @@ it('retries a confirmed partial review and keeps its previous report', async () 
   expect(option().checked).toBe(false);
   await fireEvent.click(option());
   await closeDialog(dialog, 'confirm');
-  expect(retry).toHaveBeenCalledExactlyOnceWith({ review: 4 });
+  expect(retry).toHaveBeenCalledExactlyOnceWith({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 208,
+    retry: 4,
+    workflow: 'standard',
+    revision: 0,
+  });
   await screen.findByText('Reviewing changes · Chunk 1/2', { selector: '.pana-badge' });
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15000);
   try {
@@ -393,7 +447,7 @@ it('explains why a previous Paco confirmation cannot cover a different commit', 
 
 it('starts a fresh review on a new commit after confirmation', async () => {
   const api = setup();
-  const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
+  const start = vi.spyOn(api, 'workflowStarted').mockResolvedValue({ ok: true, run: 'demo' });
   const list = await api.openPulls({ project: 'demo', page: '1' });
   list.pulls.find((pr) => pr.number === 208)!.head = 'e'.repeat(40);
   api.openPulls = async () => list;
@@ -411,7 +465,9 @@ it('starts a fresh review on a new commit after confirmation', async () => {
     project: 'demo',
     number: 208,
     repository: 'example/workspace',
-    refresh: true,
+    workflow: 'standard',
+    revision: 0,
+    retry: 0,
   });
 });
 
@@ -460,7 +516,7 @@ it('can list PRs during another project’s review without allowing a second rev
 
 it('keeps the previous PR list on a failed refresh without starting a review', async () => {
   const api = setup();
-  const start = vi.spyOn(api, 'prReviewStarted');
+  const start = vi.spyOn(api, 'workflowStarted');
   const list = vi.spyOn(api, 'openPulls');
   render(App, { api });
   await screen.findByRole('button', { name: 'Review PR #211' });
@@ -530,13 +586,13 @@ it('shows a no-code result without implying a review ran', async () => {
     model: '',
     status: 'no_code',
     scope: { total: 0, reviewed: 0, excluded: 1, incomplete: false },
-    reason: 'No source files changed. Ship skipped Claude.',
+    reason: 'No source files changed. Ship skipped AI review.',
   };
   api.dashboard = async () => data;
   api.reviewHistory = async () => ({ ok: true, reviews: [review] });
   render(App, { api });
   await fireEvent.click(await screen.findByText('No reviewable changes'));
-  expect(await screen.findByText(/Ship skipped Claude/)).toBeTruthy();
+  expect(await screen.findByText(/Ship skipped AI review/)).toBeTruthy();
   expect(screen.getByText('1 other file excluded')).toBeTruthy();
   expect(screen.queryByText(/Reviewed 0 of 0|Manual review needed/)).toBeNull();
 });
@@ -561,7 +617,7 @@ it('distinguishes reviewed risks, severity and observed CI from missing checks',
 it('refreshes only GitHub checks without starting a review', async () => {
   const api = setup();
   const refresh = vi.spyOn(api, 'ciRefreshed');
-  const start = vi.spyOn(api, 'prReviewStarted');
+  const start = vi.spyOn(api, 'workflowStarted');
   render(App, { api });
   await screen.findByRole('region', { name: 'Open pull requests' });
   await fireEvent.click(screen.getByText('Ready for review'));
@@ -732,9 +788,7 @@ it('shows why Ask Paco is disabled on each ineligible PR and ignores activation'
   expect(askPaco(211).closest('article')!.textContent).toContain(
     'Review this PR before asking Paco.',
   );
-  expect(askPaco(205).closest('article')!.textContent).toContain(
-    'No Medium, High or Critical findings',
-  );
+  expect(askPaco(205).closest('article')!.textContent).toContain('No findings at or above Medium');
   for (const number of [211, 205, 199]) await fireEvent.click(askPaco(number));
   expect(prepare).not.toHaveBeenCalled();
 });
@@ -750,9 +804,7 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   render(App, { api });
   expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
   expect(screen.getByText('4 low')).toBeTruthy();
-  expect(
-    screen.getByText(/Ask Paco requires a posted review with Medium or higher findings/),
-  ).toBeTruthy();
+  expect(screen.getByText(/Ask Paco requires a posted review with blocking findings/)).toBeTruthy();
   expectPacoDisabled(208, /Medium/);
   cleanup();
   r.result.status = 'partial';
@@ -760,7 +812,7 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   render(App, { api });
   expect(await screen.findByText('Partial review')).toBeTruthy();
   expectPacoDisabled(208, /Medium/);
-  await expect(api.pacoRequestPrepared({ review: 4 })).rejects.toThrow(/Medium/);
+  await expect(api.pacoRequestPrepared({ review: 4 })).rejects.toThrow(/blocking/);
 });
 
 it.each([
@@ -829,7 +881,7 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
     'review 4',
     'Slack',
     '@Paco',
-    'Medium, High and Critical',
+    'saved blocking severity',
     'https://github.com/example/workspace/pull/208#issuecomment-104',
     'same branch',
     'paco_request_confirmed',
@@ -887,4 +939,53 @@ it('keeps one confirmed Paco request across reviews of the same repository, PR a
   await expect(api.pacoRequestPrepared({ review: 5 })).rejects.toThrow(
     'A Paco request already exists',
   );
+});
+
+it('saves workflow overrides without changing global review policy', async () => {
+  const api = setup();
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Workflows' }));
+  await fireEvent.change(screen.getByLabelText('GitHub comments'), { target: { value: 'ask' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await screen.findByText('Settings saved.');
+  const result = await api.configuration();
+  expect(result.settings.workflows[0].overrides.posting).toBe('ask');
+  expect(result.settings.defaults.posting).toBe('always');
+});
+
+it('only sends a direct key after confirming the named endpoint and keeps it out of settings', async () => {
+  const api = setup();
+  const send = vi.spyOn(api, 'providerSaved');
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  try {
+    render(App, { api });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const key = screen.getByLabelText<HTMLInputElement>('API key');
+    expect(key.type).toBe('password');
+    await fireEvent.input(key, { target: { value: 'dummy-provider-key' } });
+    await fireEvent.input(screen.getByLabelText('Model ID'), { target: { value: 'test-model' } });
+    const save = screen.getByRole('button', { name: 'Verify and save' });
+    await fireEvent.click(save);
+    const dialog = await screen.findByRole<HTMLDialogElement>('alertdialog');
+    expect(dialog.textContent).toContain('https://api.openai.com/v1');
+    expect(dialog.textContent).not.toContain(key.value);
+    await closeDialog(dialog, 'cancel');
+    expect(send).not.toHaveBeenCalled();
+    await fireEvent.click(save);
+    await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+    await screen.findByText(/Connection saved/);
+    expect(send).toHaveBeenCalledTimes(1);
+    const state = await api.configuration();
+    expect(state.providers[0].model).toBe('test-model');
+    expect(JSON.stringify(state)).not.toContain('dummy-provider-key');
+    expect(screen.queryByLabelText('API key')).toBeNull();
+  } finally {
+    HTMLDialogElement.prototype.showModal = show;
+  }
 });

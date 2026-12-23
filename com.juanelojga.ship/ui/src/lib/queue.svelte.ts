@@ -10,6 +10,7 @@ export class Queue {
   /** loading: first load. error: nothing could be loaded. ready: items are shown. */
   status = $state<Status>('loading');
   projects = $state<Project[]>([]);
+  revision = $state<number>();
   /** A refresh failed while data was already on screen. */
   stale = $state(false);
 
@@ -49,11 +50,12 @@ export class Queue {
   async #load() {
     const generation = this.#generation;
     try {
-      const items = (await this.#api.dashboard()).projects;
+      const { projects: items, revision } = await this.#api.dashboard();
       if (generation !== this.#generation) {
         this.#again = true; // outdated: load once more instead
         return;
       }
+      this.revision = revision;
       const key = JSON.stringify(items);
       if (key !== this.#last) {
         this.#last = key;

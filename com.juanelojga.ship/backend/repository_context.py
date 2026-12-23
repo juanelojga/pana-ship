@@ -4,6 +4,7 @@ import base64
 import json
 import posixpath
 import re
+from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
@@ -25,7 +26,8 @@ PRIVATE = re.compile(
     re.I,
 )
 SECRET = re.compile(
-    r"""-----BEGIN [^\n]*PRIVATE KEY-----|gh[pousr]_[\w]{20,}|github_pat_|AKIA[A-Z0-9]{16}|"""
+    r"""-----BEGIN [^\n]*PRIVATE KEY-----|gh[pousr]_[\w]{20,}|github_pat_|"""
+    r"""\bsk-[a-z0-9_-]{20,}|AKIA[A-Z0-9]{16}|"""
     r"""(?:password|secret|api[_-]?key|token)['"]?\s*[:=]\s*['"][^'"]+['"]""",
     re.I,
 )
@@ -163,13 +165,26 @@ def excerpt(text: str, patch: str, revision: str, limits: set[str]) -> str:
     return text[start : start + MAX_EXCERPT]
 
 
-def collect(root: str, pr: Data, diff: Data, *, excluded: set[str] | None = None) -> Data:
+def ignored(path: str, patterns: list[str] | None) -> bool:
+    return any(fnmatchcase(path, pattern) for pattern in patterns or [])
+
+
+def collect(
+    root: str,
+    pr: Data,
+    diff: Data,
+    *,
+    excluded: set[str] | None = None,
+    patterns: list[str] | None = None,
+) -> Data:
     limits: set[str] = set()
     files: Data = {}
     edges: Data = {}
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     paths = tree(root, head, limits) - (excluded or set())
     previous = tree(root, base, limits) - (excluded or set())
+    paths = {p for p in paths if not ignored(p, patterns)}
+    previous = {p for p in previous if not ignored(p, patterns)}
     changed = [
         (name, change)
         for name, change in diff.items()

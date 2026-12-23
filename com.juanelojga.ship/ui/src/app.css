@@ -323,6 +323,65 @@ summary {
   overflow-wrap: anywhere;
 }
 
-#review-description > p {
-  margin-top: var(--pana-space-3);
+.page fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.page fieldset.panel {
+  padding: var(--pana-space-5);
+  border: 1px solid var(--pana-color-border-subtle);
+}
+.settings-nav {
+  gap: var(--pana-space-2);
+}
+.setting-field {
+  display: grid;
+  gap: var(--pana-space-2);
+  min-width: 0;
+  font-weight: 500;
+}
+.setting-field select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-8);
+  padding: var(--pana-space-3);
+  color: inherit;
+  background: var(--pana-color-background-card);
+  font: inherit;
+  font-weight: 400;
+}
+.policy-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--pana-space-4);
+}
+.step {
+  min-width: 0;
+  padding: var(--pana-space-4);
+  border: 1px solid var(--pana-color-border-subtle);
+  border-radius: var(--pana-radius-16);
+}
+.step summary span:first-child {
+  font-weight: 600;
+}
+.step summary .meta {
+  display: block;
+  margin-top: var(--pana-space-1);
+}
+.step[open] summary,
+.panel[open] > summary {
+  margin-bottom: var(--pana-space-4);
+}
+.save-row {
+  position: sticky;
+  bottom: var(--pana-space-3);
+  z-index: 1;
+  padding: var(--pana-space-3);
+  border: 1px solid var(--pana-color-border-subtle);
+  border-radius: var(--pana-radius-container);
+  background: var(--pana-color-background-card);
 }

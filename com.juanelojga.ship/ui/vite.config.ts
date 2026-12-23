@@ -12,6 +12,8 @@ export default defineConfig({
     panaTrick({
       components: [
         'checkbox',
+        'textarea',
+        'group',
         'tooltip',
         'alertdialog',
         'badge',

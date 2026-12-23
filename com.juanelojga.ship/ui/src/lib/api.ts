@@ -1,4 +1,5 @@
 // The only file that knows handler names. Components and stores call this, never the SDK.
+import type { Configuration, Policy, Skill } from './settings';
 import type { Result, TrickSdk } from './sdk';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
@@ -63,6 +64,37 @@ export interface Review {
     requirements?: Report;
     reason?: string;
     comment_id?: number;
+    workflow?: string;
+    workflow_id?: string;
+    policy?: Policy;
+    publication?: 'sending' | 'pending' | 'private' | 'unconfirmed' | 'posted';
+    draft_body?: string;
+    published_body?: string;
+    warnings?: string[];
+    extra?: (Report & { label: string })[];
+    audit?: {
+      validator: string;
+      original: { path: string; evidence: string; severity: Severity };
+      action: string;
+      reason: string;
+      severity: Severity;
+    }[];
+    snapshot?: {
+      skill: Skill;
+      provider: string;
+      model: string;
+      phase: string;
+      required: boolean;
+    }[];
+    executions?: {
+      step: number;
+      name: string;
+      model: string;
+      status: string;
+      provider: string;
+      error?: string;
+      chunk?: { number: number; total: number };
+    }[];
   };
 }
 export interface Project {
@@ -77,7 +109,7 @@ export interface Project {
   error: string;
   reviews: Review[];
 }
-export type DashboardReply = Result & { projects: Project[] };
+export type DashboardReply = Result & { projects: Project[]; revision?: number };
 
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
@@ -91,12 +123,17 @@ export type Pull = {
 };
 export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more: boolean };
 
+export type ConfigurationReply = Result & Configuration;
+
+export type ReviewEstimateReply = Result & { calls: number; chunks: number; revision: number };
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
+export class HandlerError extends Error {}
+
 export async function call<T extends Result>(request: Promise<T>): Promise<T> {
   const r = await request;
-  if (r && r.ok === false) throw new Error(r.error || 'Something went wrong');
+  if (r && r.ok === false) throw new HandlerError(r.error || 'Something went wrong');
   return r;
 }
 
@@ -126,7 +163,7 @@ export function createApi(trick: TrickSdk) {
         >('paco_request_prepared', input),
       );
       const url = `https://github.com/${repository}/pull/${number}#issuecomment-${comment_id}`;
-      const prompt = `Draft a Slack request to @Paco for Ship review ${input.review}, PR #${number}, head ${head}. Use ${trick.id} SKILL.md and review_history. Medium, High and Critical only, same branch. Stop if SHA changed. No new PR or merge. Show channel and text. Ask me to confirm. Send only after my yes and paco_request_confirmed succeeds.`;
+      const prompt = `Draft a Slack request to @Paco for Ship review ${input.review}, PR #${number}, head ${head}. Use ${trick.id} SKILL.md and review_history. Only final findings at or above the saved blocking severity, same branch. Stop if SHA changed. No new PR or merge. Show channel and text. Ask me to confirm. Send only after my yes and paco_request_confirmed succeeds.`;
       const message = prompt.length + url.length < 500 ? prompt + ' ' + url : prompt;
       try {
         await trick.notify(message, { spawnSession: true, showChat: true });
@@ -145,6 +182,29 @@ export function createApi(trick: TrickSdk) {
     }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     partialReviewRetried: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('partial_review_retried', input)),
+    configuration: () => call(trick.query<ConfigurationReply>('configuration')),
+    settingsSaved: (input: { revision: number; settings: string }) =>
+      call(trick.sendEvent<Result>('settings_saved', input)),
+    providerSaved: (input: { revision: number; provider: string; key: string; test: boolean }) =>
+      call(trick.sendEvent<Result & { id?: string; models?: string[] }>('provider_saved', input)),
+    providerRemoved: (input: { revision: number; provider: string }) =>
+      call(trick.sendEvent<Result>('provider_removed', input)),
+    workflowStarted: (input: {
+      project: string;
+      repository: string;
+      number: number;
+      revision: number;
+      workflow: string;
+      retry: number;
+    }) => call(trick.sendEvent<Result & { run: string }>('workflow_started', input)),
+    publicationDecided: (input: { review: number; publish: boolean; body: string }) =>
+      call(trick.sendEvent<Result>('publication_decided', input)),
+    reviewEstimate: (input: {
+      project: string;
+      repository: string;
+      number: string;
+      workflow: string;
+    }) => call(trick.query<ReviewEstimateReply>('review_estimate', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

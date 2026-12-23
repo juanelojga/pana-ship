@@ -1,7 +1,7 @@
 {
   "id": "com.juanelojga.ship",
   "name": "Ship",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "icon": "hugeicons:security-check",
   "entrypoint": "gui/index.html",
   "app_support_dir": "com.juanelojga.ship",
@@ -33,7 +33,38 @@
       },
       "handler": "scripts/run.sh"
     },
-    "partial_review_retried": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" }
+    "partial_review_retried": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
+    "settings_saved": {
+      "schema": { "revision": "integer", "settings": "string" },
+      "handler": "scripts/run.sh"
+    },
+    "provider_saved": {
+      "schema": { "revision": "integer", "provider": "string", "key": "string", "test": "boolean" },
+      "handler": "scripts/run.sh"
+    },
+    "provider_removed": {
+      "schema": { "revision": "integer", "provider": "string" },
+      "handler": "scripts/run.sh"
+    },
+    "review_returned": {
+      "schema": { "job": "string", "report": "string" },
+      "handler": "scripts/run.sh"
+    },
+    "workflow_started": {
+      "schema": {
+        "project": "string",
+        "repository": "string",
+        "number": "integer",
+        "revision": "integer",
+        "workflow": "string",
+        "retry": "integer"
+      },
+      "handler": "scripts/run.sh"
+    },
+    "publication_decided": {
+      "schema": { "review": "integer", "publish": "boolean", "body": "string" },
+      "handler": "scripts/run.sh"
+    }
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
@@ -45,6 +76,22 @@
     },
     "open_pulls": {
       "params": { "project": "string", "page": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "configuration": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "review_job": {
+      "params": { "job": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "review_estimate": {
+      "params": {
+        "project": "string",
+        "repository": "string",
+        "number": "string",
+        "workflow": "string"
+      },
       "handler": "scripts/run.sh",
       "returns": "object"
     }

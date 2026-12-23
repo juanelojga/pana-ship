@@ -1,3 +1,4 @@
+import { severityLabels } from './settings';
 import type { Pull, Review } from './api';
 
 export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['skipped'] = []) {
@@ -54,13 +55,14 @@ export function previousReview(saved: Review, pr: Pull, verdict: string) {
 export function canRetry({ result }: Review) {
   return (
     result.status !== 'historical' &&
-    Number.isInteger(result.comment_id) &&
-    (result.comment_id ?? 0) > 0
+    ((Number.isInteger(result.comment_id) && (result.comment_id ?? 0) > 0) ||
+      result.publication === 'private' ||
+      result.publication === 'pending')
   );
 }
 
 export function pacoRestriction(review: Review | undefined) {
-  if (!review) return 'Review this PR before asking Paco. Ship posts the results on GitHub.';
+  if (!review) return 'Review this PR before asking Paco. Only published reviews qualify.';
   const boardKey = review.ticket_key ? review.ticket_key + ' · ' : '';
   switch (review.paco) {
     case 'board_pending':
@@ -90,15 +92,24 @@ function fixRestriction({ result }: Review) {
   if (result.status === 'no_code')
     return 'This PR has no reviewable changes. Check the excluded files on GitHub.';
   if (!result.ticket) return 'Link this PR to a Board ticket and review it again.';
+  if (result.publication === 'pending')
+    return 'Ask Paco requires a published review. Open Review details to preview the GitHub comment.';
+  if (result.publication === 'private')
+    return 'This review is private. Ask Paco requires a published review.';
   if (!result.comment_id)
     return 'Ship could not confirm the review comment. Check GitHub before choosing Review again.';
-  const { critical = 0, high = 0, medium = 0 } = result.severity ?? {};
+  const levels = ['critical', 'high', 'medium', 'low'] as const;
+  const threshold = result.policy?.severity ?? 'medium';
+  const active = levels.slice(0, levels.indexOf(threshold) + 1);
   if (
-    (result.status !== 'findings' && result.status !== 'partial') ||
-    critical + high + medium <= 0
+    !['findings', 'partial'].includes(result.status) ||
+    !active.some((level) => result.severity?.[level])
   )
-    return result.status === 'partial'
-      ? 'No Medium, High or Critical findings so far. Open Review details to see what still needs checking.'
-      : 'No Medium, High or Critical findings for Paco.';
+    return (
+      'No findings at or above ' +
+      severityLabels[threshold] +
+      ' for Paco.' +
+      (result.status === 'partial' ? ' Open Review details to see what still needs checking.' : '')
+    );
   return '';
 }

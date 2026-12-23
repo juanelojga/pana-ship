@@ -1,0 +1,65 @@
+/*
+ * TextArea: multi-line text field. Uses the Field label
+ * and status from textinput.css.
+ *
+ *   <div class="pana-field">
+ *     <div class="pana-field__labels">
+ *       <label class="pana-field__label" for="reply">Message</label>
+ *       <span class="pana-field__description" id="reply-d">Enter your message below.</span>
+ *     </div>
+ *     <div class="pana-text-area">
+ *       <textarea class="pana-text-area__control" id="reply" rows="4" placeholder="Type your message here." aria-describedby="reply-d" data-pana-autosize></textarea>
+ *     </div>
+ *   </div>
+ *
+ * States: --error, --warning, --success, --disabled. Resize: vertical (default),
+ * --resize-none. data-pana-autosize grows with content (textarea.js).
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+@import "../textinput/textinput.css";
+
+.pana-text-area {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  border: var(--pana-border-width) solid var(--pana-color-border-strong);
+  border-radius: var(--pana-radius-field);
+  background-color: var(--pana-color-background-surface);
+  transition: border-color var(--pana-motion-duration-fast) var(--pana-motion-ease),
+              box-shadow var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-text-area:focus-within { border-color: var(--pana-color-accent); box-shadow: inset 0 0 0 2px var(--pana-color-accent-muted); }
+.pana-text-area__control {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 88px;
+  margin: 0;
+  padding: var(--pana-field-padding);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pana-color-text-primary);
+  font-family: var(--pana-font-family);
+  font-size: max(16px, var(--pana-font-size-body));
+  line-height: var(--pana-font-line-height-body);
+  resize: vertical;
+}
+@media (pointer: fine) { .pana-text-area__control { font-size: var(--pana-font-size-body); } }
+.pana-text-area__control::placeholder { color: var(--pana-color-text-secondary); }
+.pana-text-area--resize-none .pana-text-area__control { resize: none; }
+.pana-text-area--error,
+.pana-text-area--error:focus-within { border-color: var(--pana-color-on-danger-muted); }
+.pana-text-area--error:focus-within { box-shadow: var(--pana-shadow-inset-error); }
+
+.pana-text-area--warning { border-color: var(--pana-color-warning); }
+.pana-text-area--success { border-color: var(--pana-color-success); }
+.pana-text-area--disabled { background-color: var(--pana-color-background-muted); }
+.pana-text-area--disabled .pana-text-area__control { color: var(--pana-color-text-disabled); cursor: not-allowed; }
+@media (forced-colors: active) { .pana-text-area:focus-within { border-color: Highlight; } }
+
+/* Status sits under the text area via the shared Field rule (space-1). */
