@@ -42,3 +42,26 @@ export function hasFixes({ result }: Review) {
       0
   );
 }
+
+export function pacoRestriction(review: Review | undefined) {
+  if (!review) return 'Review this PR before asking Paco.';
+  switch (review.paco) {
+    case 'board_pending':
+      return 'A request may already exist for this commit. Check Board first.';
+    case 'board_done':
+      return 'A Board request already exists for this commit. Check Board first.';
+    case 'pending':
+      return 'A Slack draft is waiting for your confirmation in Pana.';
+    case 'confirmed':
+      return 'You already confirmed a request for this commit. Check Pana for delivery.';
+  }
+  const { result } = review;
+  if (result.status === 'blocked')
+    return 'The review was blocked. Resolve the issue and review again.';
+  if (result.status === 'historical') return 'Review this PR again to get a current verdict.';
+  if (result.status === 'no_code') return 'This PR has no reviewable changes.';
+  if (!result.ticket) return 'Link this PR to a Board ticket and review it again.';
+  if (!result.comment_id) return 'Check GitHub first. Ship could not confirm the review comment.';
+  if (!hasFixes(review)) return 'Paco needs at least one Medium, High or Critical finding.';
+  return '';
+}

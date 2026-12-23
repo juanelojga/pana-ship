@@ -16,7 +16,7 @@ Choose **Review** for a new revision or to retry a blocked attempt. If posting f
 
 ## Request fixes on Slack
 
-Choose **Ask Paco** on a current, posted review with Medium, High or Critical findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
+Every PR shows **Ask Paco**. Hover over a disabled button, focus it with the keyboard or tap it to see why it is unavailable. Choose **Ask Paco** on a current, posted review with Medium, High or Critical findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
 
 Pana shows the Slack destination and exact message for your confirmation. The draft links the specific GitHub comment and asks @Paco to address only Medium and higher findings on the same branch, stop if the reviewed SHA changed, and report the pushed commit without opening a new PR or merging. Ship checks the revision again before Pana can send. Only one confirmation is allowed per repository, PR and head. Check Pana chat for delivery. A confirmed request does not prove that Slack received it or that Paco finished the work.
 

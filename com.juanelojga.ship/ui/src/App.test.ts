@@ -11,6 +11,16 @@ afterEach(() => {
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
 
+function askPaco(number: number) {
+  return screen.getByRole('button', { name: `Ask Paco about PR #${number} via Slack` });
+}
+
+function expectPacoDisabled(number: number, reason: RegExp) {
+  const button = askPaco(number);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(button.getAttribute('data-pana-tooltip')).toMatch(reason);
+}
+
 function reviewDialog() {
   const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
   dialog.showModal = () => {
@@ -164,7 +174,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review PR #208' });
   expect(screen.getByText('Earlier revision')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
+  expectPacoDisabled(208, /changed/i);
   const dialog = reviewDialog();
   await fireEvent.click(review);
   expect(start).not.toHaveBeenCalled();
@@ -187,6 +197,7 @@ it('can list PRs during another project’s review without allowing a second rev
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
   ).toBe(true);
+  expectPacoDisabled(208, /current review/);
   await fireEvent.click(screen.getByText('Repository settings'));
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
     false,
@@ -206,6 +217,10 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   expect((await screen.findByRole('alert')).textContent).toContain('Could not load open PRs');
   expect(screen.getByRole('button', { name: 'Review PR #211' })).toBeTruthy();
   expect(screen.getByText('Manual review needed').closest('details')?.open).toBe(true);
+  expectPacoDisabled(208, /Refresh PRs/);
+  await fireEvent.click(screen.getByText('Refresh PRs'));
+  expectPacoDisabled(208, /loading/);
+  await waitFor(() => expect(askPaco(208).hasAttribute('data-pana-tooltip')).toBe(false));
   expect(start).not.toHaveBeenCalled();
 });
 
@@ -213,7 +228,7 @@ it('groups actions per PR and shows findings before supporting checks', async ()
   render(App, { api: setup() });
   const actions = await screen.findByRole('group', { name: 'Actions for PR #208' });
   expect(actions.contains(screen.getByRole('button', { name: 'Review PR #208' }))).toBe(true);
-  expect(actions.contains(screen.getByRole('button', { name: /Ask Paco/ }))).toBe(true);
+  expect(actions.contains(askPaco(208))).toBe(true);
   const summary = screen.getByText('Review details for #208').closest('summary')!;
   expect(summary.textContent).toContain('CI passed');
   await fireEvent.click(summary);
@@ -442,6 +457,19 @@ it('shows a newly confirmed comment while review details stay open', async () =>
   expect(link.getAttribute('href')).toContain('/pull/208#issuecomment-987');
 });
 
+it('shows why Ask Paco is disabled on each ineligible PR and ignores activation', async () => {
+  const api = setup();
+  const prepare = vi.spyOn(api, 'pacoRequestPrepared');
+  render(App, { api });
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  expect(screen.getAllByRole('button', { name: /Ask Paco/ })).toHaveLength(4);
+  expectPacoDisabled(211, /review this PR/i);
+  expectPacoDisabled(205, /Medium/);
+  expectPacoDisabled(199, /blocked/i);
+  for (const number of [211, 205, 199]) await fireEvent.click(askPaco(number));
+  expect(prepare).not.toHaveBeenCalled();
+});
+
 it('shows Low suggestions without a Slack request, including partial reviews', async () => {
   const api = setup();
   const { projects } = await api.dashboard();
@@ -453,14 +481,29 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   render(App, { api });
   expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
   expect(screen.getByText('4 low')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
+  expectPacoDisabled(208, /Medium/);
   cleanup();
   r.result.status = 'partial';
   localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
   render(App, { api });
   expect(await screen.findByText('Partial review')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
+  expectPacoDisabled(208, /Medium/);
   await expect(api.pacoRequestPrepared({ review: 4 })).rejects.toThrow(/Medium/);
+});
+
+it.each([
+  ['pending', /draft/],
+  ['confirmed', /already confirmed/],
+  ['board_pending', /may already exist/],
+  ['board_done', /already exists/],
+] as const)('explains an existing %s request on the same commit', async (paco, message) => {
+  const api = setup();
+  const dashboard = await api.dashboard();
+  dashboard.projects[0].reviews.find((r) => r.number === 208)!.paco = paco;
+  api.dashboard = async () => dashboard;
+  render(App, { api });
+  await screen.findByRole('region', { name: 'Open pull requests' });
+  expectPacoDisabled(208, message);
 });
 
 it('requires a Slack draft before confirming an older request', async () => {
@@ -482,12 +525,13 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
   const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
   const api = createApi(sdk);
   render(App, { api });
-  const name = /Ask Paco/;
+  const name = /Ask Paco about PR #208/;
   const button = await screen.findByRole('button', { name });
   expect(button.textContent?.trim()).toBe('Ask Paco');
   expect(button.getAttribute('aria-label')).toContain('PR #208');
   expect(screen.getByText('Medium+ only. Confirm the Slack draft in Pana.')).toBeTruthy();
-  expect(screen.getAllByRole('button', { name })).toHaveLength(1);
+  expect(button.getAttribute('aria-disabled')).not.toBe('true');
+  expect(button.hasAttribute('data-pana-tooltip')).toBe(false);
   expect(notify).not.toHaveBeenCalled();
   await fireEvent.click(button);
   await fireEvent.click(button);
@@ -516,16 +560,16 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
   cleanup();
   render(App, { api: setup() });
   expect(await screen.findByText(/Continue in Pana chat/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name })).toBeNull();
+  expectPacoDisabled(208, /draft/i);
 });
 
 it('keeps the pending Paco request recoverable if chat cannot open', async () => {
   const sdk = Trick({ id: 'com.test' });
   const notify = vi.spyOn(sdk, 'notify').mockRejectedValue(new Error('offline'));
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco/ }));
+  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco about PR #208/ }));
   expect(await screen.findByText(/Continue in Pana chat.*review 4/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
+  expectPacoDisabled(208, /draft/i);
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
@@ -537,7 +581,7 @@ it('does not notify Pana when the live PR changes before a Paco request', async 
     error: 'PR changed. Refresh PRs and review the changes.',
   });
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco/ }));
+  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco about PR #208/ }));
   expect(await screen.findByText(/PR changed. Refresh PRs/)).toBeTruthy();
   expect(notify).not.toHaveBeenCalled();
 });

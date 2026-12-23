@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
-  import { hasFixes, outdated, skippedGroups } from './lib/review';
+  import { hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -37,6 +37,15 @@
       ? listing
       : null,
   );
+
+  const pacoWait = $derived.by(() => {
+    if (running) return 'Wait for the current review to finish.';
+    if (store.busy) return 'Wait for the current action to finish.';
+    if (currentList?.loading) return 'Wait for the PR list to finish loading.';
+    if (currentList?.failed) return 'Refresh PRs to check the latest revision.';
+    if (store.stale) return 'Reload the review queue to check the latest request status.';
+    return '';
+  });
 
   let openCount = $derived(
     currentList?.page === 1 && currentList.data && !currentList.data.more
@@ -671,7 +680,11 @@
                         : ''}
                     {@const current = saved && !outdated(saved, pr) ? saved : undefined}
                     {@const fixes = current && hasFixes(current)}
-                    {@const canAsk = fixes && (!current?.paco || current.paco === 'earlier_draft')}
+                    {@const restriction =
+                      saved && !current
+                        ? 'This PR changed. Review the latest revision first.'
+                        : pacoRestriction(current)}
+                    {@const disabledReason = restriction || pacoWait}
                     <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
                       <div class="pull-top">
                         <div class="identity">
@@ -704,22 +717,27 @@
                           role="group"
                           aria-label="Actions for PR #{pr.number}"
                         >
-                          {#if canAsk && saved}
+                          {#key disabledReason}
                             <button
                               type="button"
                               class="pana-button pana-button--primary pana-button--sm"
-                              aria-describedby={'slack-info-' + pr.number}
                               aria-label="Ask Paco about PR #{pr.number} via Slack"
-                              disabled={busy ||
-                                currentList.loading ||
-                                currentList.failed ||
-                                store.stale}
-                              onclick={() =>
-                                store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
+                              aria-disabled={!!disabledReason}
+                              aria-describedby={disabledReason
+                                ? undefined
+                                : 'slack-info-' + pr.number}
+                              data-pana-tooltip={disabledReason || undefined}
+                              use:pana={['PanaTooltip', disabledReason]}
+                              onclick={() => {
+                                if (disabledReason || !current) return;
+                                void store.act(() =>
+                                  api.pacoRequestPrepared({ review: current.id }),
+                                );
+                              }}
                             >
                               <Icon name="message-01" />Ask Paco
                             </button>
-                          {/if}
+                          {/key}
                           <button
                             class="pana-button pana-button--sm {saved
                               ? 'pana-button--secondary'
@@ -734,7 +752,7 @@
                           </button>
                         </div>
                       </div>
-                      {#if canAsk}
+                      {#if !restriction}
                         <span class="meta request-note" id={'slack-info-' + pr.number}>
                           <Icon name="message-01" />Medium+ only. Confirm the Slack draft in Pana.
                         </span>
