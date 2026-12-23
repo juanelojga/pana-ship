@@ -665,15 +665,6 @@
                 <div class="queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const reviewLabel = !saved
-                      ? 'Review'
-                      : outdated(saved, pr)
-                        ? 'Review changes'
-                        : saved.result.status === 'blocked'
-                          ? 'Retry review'
-                          : saved.result.comment_id
-                            ? 'Review if changed'
-                            : 'Review and post'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
@@ -682,7 +673,7 @@
                     {@const fixes = current && hasFixes(current)}
                     {@const canAsk = fixes && (!current?.paco || current.paco === 'earlier_draft')}
                     <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
-                      <div class="pull-top" class:with-paco={canAsk}>
+                      <div class="pull-top">
                         <div class="identity">
                           <div class="references meta">
                             <a
@@ -708,48 +699,46 @@
                           </div>
                           <h2 id={'pr-title-' + pr.number}>{pr.title}</h2>
                         </div>
-                        <div class="action-area">
-                          <div
-                            class="pull-actions"
-                            role="group"
-                            aria-label="Actions for PR #{pr.number}"
-                          >
+                        <div
+                          class="pull-actions"
+                          role="group"
+                          aria-label="Actions for PR #{pr.number}"
+                        >
+                          {#if canAsk && saved}
                             <button
-                              class="pana-button pana-button--sm {saved
-                                ? 'pana-button--secondary'
-                                : 'pana-button--primary'}"
                               type="button"
-                              disabled={busy || currentList.loading}
-                              aria-describedby="review-info"
-                              aria-label="{reviewLabel} PR #{pr.number}"
-                              onclick={() => review(pr.number, !!saved)}
+                              class="pana-button pana-button--primary pana-button--sm"
+                              aria-describedby={'slack-info-' + pr.number}
+                              aria-label="Ask Paco about PR #{pr.number} via Slack"
+                              disabled={busy ||
+                                currentList.loading ||
+                                currentList.failed ||
+                                store.stale}
+                              onclick={() =>
+                                store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
                             >
-                              {reviewLabel}
+                              <Icon name="message-01" />Ask Paco
                             </button>
-                            {#if canAsk && saved}
-                              <button
-                                type="button"
-                                class="pana-button pana-button--primary pana-button--sm"
-                                aria-describedby={'slack-info-' + pr.number}
-                                aria-label="Ask Paco about PR #{pr.number} via Slack"
-                                disabled={busy ||
-                                  currentList.loading ||
-                                  currentList.failed ||
-                                  store.stale}
-                                onclick={() =>
-                                  store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
-                              >
-                                <Icon name="message-01" />Ask Paco
-                              </button>
-                            {/if}
-                          </div>
-                          {#if canAsk}
-                            <span class="meta" id={'slack-info-' + pr.number}>
-                              Medium+ only. Confirm the Slack draft in Pana.
-                            </span>
                           {/if}
+                          <button
+                            class="pana-button pana-button--sm {saved
+                              ? 'pana-button--secondary'
+                              : 'pana-button--primary'}"
+                            type="button"
+                            disabled={busy || currentList.loading}
+                            aria-describedby="review-info"
+                            aria-label="Review PR #{pr.number}"
+                            onclick={() => review(pr.number, !!saved)}
+                          >
+                            Review
+                          </button>
                         </div>
                       </div>
+                      {#if canAsk}
+                        <span class="meta request-note" id={'slack-info-' + pr.number}>
+                          <Icon name="message-01" />Medium+ only. Confirm the Slack draft in Pana.
+                        </span>
+                      {/if}
                       {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
                         <span class="meta request-note" role="status">
                           <Icon name="clipboard" />{current.ticket_key || 'Earlier Board request'} · Check

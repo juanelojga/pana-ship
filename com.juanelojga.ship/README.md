@@ -10,9 +10,9 @@ Ship uses the shared Board command, Pana's GitHub connector and Claude Connector
 
 The screen checks progress every two seconds while visible. Expand **Review details** for the comment link and the full report in Ship's private SQLite database. Very long comments omit some details and say so. If the PR changes during review, Ship stops before posting. If delivery is uncertain, check the PR before retrying. Ship keeps the report and does not automatically retry the comment.
 
-The list shows the short SHA of the last reviewed commit. Ship stores the full SHA for each project, repository and PR, including earlier revisions. **Review if changed** checks the current head, base, branch, title, draft status, changed file count and applicable Board requirements. If they match a saved assessment, Ship reuses its findings and confirmed comment. This includes partial reviews, reviews with findings and PRs that return to a previously reviewed commit. Refreshing CI only updates Ship’s local snapshot.
+The list shows the short SHA of the last reviewed commit. Ship stores the full SHA for each project, repository and PR, including earlier revisions. **Review** checks the current head, base, branch, title, draft status, changed file count and applicable Board requirements. If they match a saved assessment, Ship reuses its findings and confirmed comment. This includes partial reviews, reviews with findings and PRs that return to a previously reviewed commit. Refreshing CI only updates Ship’s local snapshot.
 
-Choose **Review changes** for a new revision or **Retry review** after a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
+Choose **Review** for a new revision or to retry a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
 
 ## Request fixes on Slack
 
@@ -20,7 +20,7 @@ Choose **Ask Paco** on a current, posted review with Medium, High or Critical fi
 
 Pana shows the Slack destination and exact message for your confirmation. The draft links the specific GitHub comment and asks @Paco to address only Medium and higher findings on the same branch, stop if the reviewed SHA changed, and report the pushed commit without opening a new PR or merging. Ship checks the revision again before Pana can send. Only one confirmation is allowed per repository, PR and head. Check Pana chat for delivery. A confirmed request does not prove that Slack received it or that Paco finished the work.
 
-Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review changes**.
+Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review**.
 
 ## What Ship reviewed
 

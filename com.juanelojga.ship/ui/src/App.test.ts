@@ -131,10 +131,12 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
   render(App, { api });
   await screen.findByText('Reviewed a2d28c30');
   expect(screen.getByText('Reviewed dec2b410')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Review again PR #208/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Retry review PR #199' })).toBeTruthy();
+  for (const number of [211, 208, 205, 199]) {
+    const button = screen.getByRole('button', { name: `Review PR #${number}` });
+    expect(button.textContent?.trim()).toBe('Review');
+  }
   const dialog = reviewDialog();
-  await fireEvent.click(screen.getByRole('button', { name: 'Review if changed PR #208' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Review PR #208' }));
   expect(dialog.textContent).toContain('unchanged');
   await closeDialog(dialog, 'confirm');
   expect(start).toHaveBeenCalledExactlyOnceWith({
@@ -144,9 +146,9 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
     refresh: true,
   });
   await waitFor(() =>
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Review if changed PR #208' }).disabled,
-    ).toBe(false),
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Review PR #208' }).disabled).toBe(
+      false,
+    ),
   );
   const history = await api.reviewHistory({ review: '4' });
   expect(history.reviews).toHaveLength(1);
@@ -160,7 +162,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   list.pulls.find((pr) => pr.number === 208)!.head = 'e'.repeat(40);
   api.openPulls = async () => list;
   render(App, { api });
-  const review = await screen.findByRole('button', { name: 'Review changes PR #208' });
+  const review = await screen.findByRole('button', { name: 'Review PR #208' });
   expect(screen.getByText('Earlier revision')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
   const dialog = reviewDialog();
@@ -210,9 +212,7 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
 it('groups actions per PR and shows findings before supporting checks', async () => {
   render(App, { api: setup() });
   const actions = await screen.findByRole('group', { name: 'Actions for PR #208' });
-  expect(actions.contains(screen.getByRole('button', { name: 'Review if changed PR #208' }))).toBe(
-    true,
-  );
+  expect(actions.contains(screen.getByRole('button', { name: 'Review PR #208' }))).toBe(true);
   expect(actions.contains(screen.getByRole('button', { name: /Ask Paco/ }))).toBe(true);
   const summary = screen.getByText('Review details for #208').closest('summary')!;
   expect(summary.textContent).toContain('CI passed');
