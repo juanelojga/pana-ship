@@ -6,14 +6,13 @@ import sys
 import time
 from collections import Counter
 from http.client import HTTPException
-from typing import Any
 from urllib.parse import quote
 
 import checks
 import patches
 import repository_context
 import review_comment
-from app import BASE, PAGE, trick
+from app import BASE, PAGE, matches_revision, revision, trick
 from board import Data, MissingRequirements, Tickets, ticket_key
 from pana_trick import Fail
 from services import connector, github
@@ -146,18 +145,9 @@ def distinct_findings(result: Data) -> list[Data]:
     return issues
 
 
-def revision(pr: Data) -> tuple[Any, ...]:
-    return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
-
-
 def current(root: str, pr: Data) -> Data:
     live: Data = github(root + "/pulls/" + str(pr["number"]))
-    if (
-        live["number"] != pr["number"]
-        or live["state"] != "open"
-        or live["base"]["ref"] != BASE
-        or revision(live) != revision(pr)
-    ):
+    if not matches_revision(live, pr["number"], revision(pr)):
         raise Fail("PR changed during review. Review this PR again.")
     return live
 

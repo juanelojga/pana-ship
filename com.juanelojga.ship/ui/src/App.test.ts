@@ -472,3 +472,20 @@ it('does not notify Pana when the live PR changes before a Paco request', async 
   expect(await screen.findByText(/PR changed. Refresh PRs/)).toBeTruthy();
   expect(notify).not.toHaveBeenCalled();
 });
+
+it('keeps one confirmed Paco request across reviews of the same repository, PR and commit', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const api = createApi(sdk);
+  const { projects } = await api.dashboard();
+  const first = projects[0].reviews.find((r) => r.id === 4)!;
+  // Two Board mappings can point to the same revision with different review IDs.
+  projects[1].repository = 'Example/Workspace';
+  projects[1].reviews = [{ ...first, id: 5 }];
+  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  await sdk.sendEvent('paco_request_prepared', { review: 4 });
+  expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toEqual({ ok: true });
+  expect((await api.dashboard()).projects[1].reviews[0].paco).toBe('confirmed');
+  await expect(api.pacoRequestPrepared({ review: 5 })).rejects.toThrow(
+    'A Paco request already exists',
+  );
+});

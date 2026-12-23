@@ -5,6 +5,7 @@ import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
+  requests?: Record<string, { review: number; state: 'pending' | 'confirmed' }>;
 }
 const KEY = 'mock-com.juanelojga.ship-v5';
 const now = () => Math.floor(Date.now() / 1000);
@@ -127,6 +128,17 @@ const openPulls = [
       draft,
     })),
 ];
+function requestKey(project: Project, row: Review) {
+  return [project.repository.toLowerCase(), row.number, row.head].join(':');
+}
+
+function requestState(db: Db, project: Project, row: Review) {
+  const request = db.requests?.[requestKey(project, row)];
+  return request && (request.review === row.id || request.state === 'confirmed')
+    ? request.state
+    : null;
+}
+
 function pacoRequest(db: Db, review: unknown, confirm: boolean) {
   if (review === undefined) return { ok: false, error: 'Missing review.' };
   if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
@@ -140,15 +152,17 @@ function pacoRequest(db: Db, review: unknown, confirm: boolean) {
   const pr = openPulls.find((p) => p.number === row.number);
   if (!pr || outdated(row, pr))
     return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
-  if (confirm) {
-    if (row.paco !== 'pending')
-      return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
-    row.paco = 'confirmed';
-    return { ok: true };
-  }
-  if (row.paco)
+  const state = requestState(db, project, row);
+  if (confirm && state !== 'pending')
+    return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
+  if (!confirm && state)
     return { ok: false, error: 'A Paco request already exists for this commit. Check Pana chat.' };
-  row.paco = 'pending';
+  db.requests ??= {};
+  db.requests[requestKey(project, row)] = {
+    review: row.id,
+    state: confirm ? 'confirmed' : 'pending',
+  };
+  if (confirm) return { ok: true };
   return { ok: true, repository: project.repository, number: row.number, head: row.head };
 }
 
@@ -166,6 +180,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
+            paco: requestState(db, p, r),
             result: {
               ...r.result,
               standards: undefined,

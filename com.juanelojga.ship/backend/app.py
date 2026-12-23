@@ -324,19 +324,27 @@ def paco_review(conn: Connection, review: int) -> Row:
     raise Fail("Wait for reviews to finish and choose a posted review with findings.")
 
 
+def revision(pr: board.Data) -> tuple[str, str, str, str, bool]:
+    return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
+
+
+def matches_revision(
+    pr: board.Data, number: int, expected: tuple[str, str, str, str, bool]
+) -> bool:
+    return (
+        pr["state"] == "open"
+        and pr["number"] == number
+        and pr["base"]["ref"] == BASE
+        and revision(pr) == expected
+    )
+
+
 def check_paco_revision(row: Row) -> None:
     result = json.loads(row["result"])
     pr = services.github(f"/repos/{row['repository']}/pulls/{row['number']}")
-    if (
-        pr["state"] != "open"
-        or pr["number"] != row["number"]
-        or pr["base"]["ref"] != BASE
-        or pr["base"]["sha"] != row["base"]
-        or pr["head"]["sha"] != row["head"]
-        or pr["head"]["ref"] != result["branch"]
-        or pr["title"] != result["title"]
-        or pr["draft"] != result["draft"]
-        or board.ticket_key(row["prefix"], pr) != result["ticket"]
+    expected = (row["head"], row["base"], result["branch"], result["title"], result["draft"])
+    if not matches_revision(pr, row["number"], expected) or (
+        board.ticket_key(row["prefix"], pr) != result["ticket"]
     ):
         raise Fail("PR changed. Refresh PRs and review the changes.")
 
