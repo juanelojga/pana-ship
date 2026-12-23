@@ -288,6 +288,17 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 350px) {
+  .page {
+    padding-inline: var(--pana-space-2);
+  }
+  .pull {
+    --inset: var(--pana-space-3);
+  }
+  .pull-actions {
+    gap: var(--pana-space-1);
+  }
+}
 .review > .evidence {
   border-top: 1px solid var(--pana-color-border-subtle);
   padding: var(--pana-space-4) var(--inset);

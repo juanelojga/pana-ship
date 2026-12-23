@@ -37,11 +37,13 @@ def request(
     body: Data | None,
     headers: dict[str, str],
     service: str,
+    *,
+    method: str | None = None,
 ) -> Any:  # noqa: ANN401
     try:
         payload = None if body is None else json.dumps(body).encode()
         conn.request(
-            "GET" if body is None else "POST",
+            method or ("GET" if body is None else "POST"),
             path,
             payload,
             {**headers, "Content-Type": "application/json", "User-Agent": "Pana-Ship"},
@@ -61,13 +63,16 @@ def request(
         conn.close()
 
 
-def github(path: str, body: Data | None = None) -> Any:  # noqa: ANN401
+def github(
+    path: str, body: Data | None = None, *, method: str | None = None, timeout: int = 25
+) -> Any:  # noqa: ANN401
     return request(
-        HTTPSConnection("api.github.com", timeout=25),
+        HTTPSConnection("api.github.com", timeout=timeout),
         path,
         body,
         {**credentials(), "X-GitHub-Api-Version": "2026-03-10"},
         "GitHub",
+        method=method,
     )
 
 

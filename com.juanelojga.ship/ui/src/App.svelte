@@ -31,6 +31,8 @@
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
+    mergeError?: string;
+    merging?: number;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
@@ -140,26 +142,79 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
+    merged = null;
     selected = value;
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
-  function review(number: number, refresh: boolean) {
-    pending = {
-      project: project.id,
-      repository: project.repository,
-      number,
-      refresh,
-    };
+  type MergeRequest = Parameters<Api['prSquashMerged']>[0];
+  type Pending =
+    | { kind: 'review'; request: Parameters<Api['prReviewStarted']>[0] }
+    | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
+  let pending = $state<Pending | null>(null);
+  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
+
+  function ask(action: Pending) {
+    pending = action;
     dialog.returnValue = '';
     dialog.showModal();
   }
-  function confirmReview() {
-    const request = pending;
+
+  function askMerge(pr: Pull, saved?: Review) {
+    const { number, head, base, title } = pr;
+    ask({
+      kind: 'merge',
+      request: { project: project.id, repository: project.repository, number, head, base },
+      title,
+      verdict: !saved
+        ? 'No Ship review'
+        : outdated(saved, pr)
+          ? 'Ship reviewed an earlier revision'
+          : states[saved.result.status][0],
+    });
+  }
+
+  async function squash(request: MergeRequest) {
+    const list = currentList;
+    const pr = list?.data?.pulls.find((p) => p.number === request.number);
+    if (
+      !list?.data ||
+      list.project !== request.project ||
+      list.repository !== request.repository ||
+      list.loading ||
+      list.failed ||
+      list.mergeError ||
+      store.stale ||
+      !pr ||
+      pr.draft ||
+      pr.head !== request.head ||
+      pr.base !== request.base
+    )
+      throw new Error('Refresh PRs and confirm the merge again.');
+    merged = null;
+    list.merging = request.number;
+    try {
+      const { sha } = await api.prSquashMerged(request);
+      merged = { repository: request.repository, number: request.number, sha };
+      list.data.pulls = list.data.pulls.filter((p) => p.number !== request.number);
+    } catch {
+      list.mergeError =
+        'Could not confirm the merge of PR #' +
+        request.number +
+        '. Check GitHub and refresh PRs before trying again.';
+      return;
+    } finally {
+      list.merging = undefined;
+    }
+    if (currentList === list) await listPulls(list.page);
+  }
+
+  function confirmAction() {
+    const action = pending;
     pending = null;
-    if (dialog.returnValue === 'confirm' && request && !busy)
-      void store.act(() => api.prReviewStarted(request));
+    if (dialog.returnValue !== 'confirm' || !action || busy) return;
+    if (action.kind === 'merge') void store.act(() => squash(action.request));
+    else void store.act(() => api.prReviewStarted(action.request));
   }
 
   function save(e: SubmitEvent) {
@@ -645,7 +700,14 @@
               : ''}
           </p>
         {/if}
+        {#if merged && merged.repository === project.repository}
+          <p role="status">
+            Squash merged PR #{merged.number} into <code>release/next</code> ·
+            <code>{merged.sha.slice(0, 8)}</code>
+          </p>
+        {/if}
         {#if currentList}
+          {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
           {#if currentList.loading}
             <div aria-busy="true" aria-label="Loading open PRs" class="stack">
               <div
@@ -724,6 +786,21 @@
                           role="group"
                           aria-label="Actions for PR #{pr.number}"
                         >
+                          <button
+                            type="button"
+                            class="pana-button pana-button--secondary pana-button--sm"
+                            aria-label="Merge PR #{pr.number}"
+                            aria-busy={currentList.merging === pr.number}
+                            disabled={busy ||
+                              store.stale ||
+                              currentList.loading ||
+                              currentList.failed ||
+                              !!currentList.mergeError ||
+                              pr.draft}
+                            onclick={() => askMerge(pr, saved)}
+                          >
+                            Merge
+                          </button>
                           {#key disabledReason}
                             <button
                               type="button"
@@ -751,7 +828,16 @@
                             disabled={busy || currentList.loading}
                             aria-describedby="review-info"
                             aria-label="Review PR #{pr.number}"
-                            onclick={() => review(pr.number, !!saved)}
+                            onclick={() =>
+                              ask({
+                                kind: 'review',
+                                request: {
+                                  project: project.id,
+                                  repository: project.repository,
+                                  number: pr.number,
+                                  refresh: !!saved,
+                                },
+                              })}
                           >
                             Review
                           </button>
@@ -807,7 +893,7 @@
                   <button
                     type="button"
                     class="pana-button pana-button--secondary pana-button--sm"
-                    disabled={page === 1 || currentList.loading}
+                    disabled={page === 1 || currentList.loading || store.busy}
                     onclick={() => listPulls(page - 1)}
                   >
                     Previous
@@ -816,7 +902,7 @@
                   <button
                     type="button"
                     class="pana-button pana-button--secondary pana-button--sm"
-                    disabled={!data.more || currentList.loading}
+                    disabled={!data.more || currentList.loading || store.busy}
                     onclick={() => listPulls(page + 1)}
                   >
                     Next
@@ -833,7 +919,7 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmReview}
+  onclose={confirmAction}
   class="pana-dialog pana-dialog--alert"
   id="review-confirm"
   role="alertdialog"
@@ -845,27 +931,43 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="review-title">
-          Review and post to PR #{pending?.number}?
+          {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post to'} PR #{pending
+            ?.request.number}?
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
       <span id="review-description">
-        Ship sends changes, source context and ticket details to Claude using your credits. Ship
-        posts a new comment for each new review on <strong>
-          {pending?.repository} #{pending?.number}
-        </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
-        CI results.
-        {#if pending?.refresh}
-          If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+        {#if pending?.kind === 'merge'}
+          <strong>{pending.request.repository} #{pending.request.number}</strong> · {pending.title}
+          <br /><br />
+          This will combine all changes at <code>{pending.request.head.slice(0, 12)}</code> into one
+          commit on <strong>release/next</strong> and close the PR.
+          <br /><br />
+          Review status · {pending.verdict}
+        {:else}
+          Ship sends changes, source context and ticket details to Claude using your credits. Ship
+          posts a new comment for each new review on <strong>
+            {pending?.request.repository} #{pending?.request.number}
+          </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
+          CI results.
+          {#if pending?.request.refresh}
+            If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+          {/if}
         {/if}
       </span>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button class="pana-button pana-button--primary" value="confirm" disabled={!pending || busy}>
-        Review and post
+      <button
+        class="pana-button {pending?.kind === 'merge'
+          ? 'pana-button--destructive'
+          : 'pana-button--primary'}"
+        value="confirm"
+        disabled={!pending || busy}
+      >
+        {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post'}
       </button>
     </div>
   </form>

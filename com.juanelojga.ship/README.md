@@ -2,9 +2,17 @@
 
 Sync Board, pick a project and save its GitHub repository if Board leaves it blank. Ship lists open PRs targeting `release/next` when you open the screen, switch projects or connect a repository. Use **Refresh PRs** to reload the page. Select a PR number to open it directly on GitHub. Listing uses no Claude credits.
 
-Choose **Review** on one row, check the repository and PR number, then confirm **Review and post**. Or ask Pana to “Review APP PR #12 and post the results there”. Each new assessment posts one conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. Ship never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
+Choose **Review** on one row, check the repository and PR number, then confirm **Review and post**. Or ask Pana to “Review APP PR #12 and post the results there”. Each new assessment posts one conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. A review never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
 
 Ship uses the shared Board command, Pana's GitHub connector and Claude Connector. The GitHub connection needs read access to PRs, repository contents, checks and commit statuses, plus [Pull requests or Issues write permission to comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends diffs, a bounded source path index, selected source excerpts, inferred dependencies and matching ticket data to Claude. Each uncached complete review uses two independent calls. Review comments are visible to everyone with access to the PR. Findings can refer to code and ticket requirements.
+
+## Squash and merge
+
+Choose **Merge** on one open, non-draft PR. Check the repository, PR number, title, revision and Ship verdict. Choose **Cancel** to leave the PR open or **Squash and merge** to combine the changes into one commit on `release/next` and close the PR. Review status is informational. You can merge without a Ship review or with outstanding findings if GitHub permits it.
+
+The repository must allow squash merges. The GitHub connection needs [Contents write access to merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request). Ship checks the open PR, target branch and both revisions immediately before the request. GitHub checks the head SHA at merge time. The target branch can advance between the two calls. Ship does not enqueue a merge or retry it automatically.
+
+On success Ship shows the resulting commit, refreshes open PRs and keeps the review history. If the result is uncertain, check GitHub and refresh PRs before trying again. A review, Slack confirmation or message in chat never initiates a merge.
 
 ## Saved reviews and comments
 

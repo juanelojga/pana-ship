@@ -40,6 +40,93 @@ async function openInvoiceReview() {
   await fireEvent.click(screen.getByText('Review details for #208'));
 }
 
+it('squash merges only the confirmed PR revision and keeps the saved review', async () => {
+  const api = setup();
+  const merge = vi.spyOn(api, 'prSquashMerged');
+  const review = vi.spyOn(api, 'prReviewStarted');
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Merge PR #205' });
+  expect(button.textContent?.trim()).toBe('Merge');
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  for (const text of [
+    'Squash and merge',
+    'example/workspace',
+    '#205',
+    'Restore saved filters',
+    'release/next',
+    'dec2b41',
+    'Ready for review',
+  ])
+    expect(dialog.textContent).toContain(text);
+  expect(merge).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'cancel');
+  expect(merge).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await closeDialog(dialog, 'confirm');
+  expect(merge).toHaveBeenCalledExactlyOnceWith({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 205,
+    head: 'dec2b41'.padEnd(40, '0'),
+    base: '0d2e1ab'.padEnd(40, '0'),
+  });
+  expect(await screen.findByText(/Squash merged PR #205/)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText('Restore saved filters')).toBeNull());
+  expect(screen.getByText('Keep invoice totals in sync')).toBeTruthy();
+  expect(review).not.toHaveBeenCalled();
+  expect((await api.reviewHistory({ review: '3' })).reviews).toHaveLength(2);
+  expect((await api.openPulls({ project: 'demo', page: '1' })).pulls.map((p) => p.number)).toEqual([
+    211, 208, 199,
+  ]);
+});
+
+it('disables merge on drafts and when the PR list is stale', async () => {
+  const api = setup();
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  list.pulls[0].draft = true;
+  vi.spyOn(api, 'openPulls').mockResolvedValueOnce(list).mockRejectedValue(new Error('offline'));
+  render(App, { api });
+  const draft = await screen.findByRole<HTMLButtonElement>('button', { name: 'Merge PR #211' });
+  expect(draft.disabled).toBe(true);
+  await fireEvent.click(screen.getByText('Refresh PRs'));
+  await screen.findByRole('alert');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Merge PR #205' }).disabled).toBe(
+    true,
+  );
+});
+
+it('requires a refresh after an uncertain merge and never retries automatically', async () => {
+  const api = setup();
+  const merge = vi.spyOn(api, 'prSquashMerged').mockRejectedValue(new Error('Network interrupted'));
+  render(App, { api });
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Merge PR #199' });
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  expect(dialog.textContent).toContain('Blocked');
+  await closeDialog(dialog, 'confirm');
+  expect((await screen.findByRole('alert')).textContent).toContain('Check GitHub');
+  expect(button.disabled).toBe(true);
+  expect(screen.queryByText(/Squash merged/)).toBeNull();
+  await fireEvent.click(screen.getByText('Refresh PRs'));
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(merge).toHaveBeenCalledTimes(1);
+});
+
+it('refuses to merge a different revision after confirmation in the mock', async () => {
+  const api = setup();
+  const pr = (await api.openPulls({ project: 'demo', page: '1' })).pulls[0];
+  await expect(
+    api.prSquashMerged({
+      project: 'demo',
+      repository: 'example/workspace',
+      number: pr.number,
+      head: 'c'.repeat(40),
+      base: pr.base,
+    }),
+  ).rejects.toThrow('PR or target changed');
+});
+
 it('shows Board setup before scanning', async () => {
   const api = setup();
   api.dashboard = async () => ({ ok: true, projects: [] });
@@ -108,7 +195,7 @@ it('offers only comment-based review on drafts', async () => {
   render(App, { api });
   expect(await screen.findByRole('button', { name: 'Review PR #211' })).toBeTruthy();
   expect(screen.getByText(/New reviews post a verdict/i)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /merge|repair|auto.fix|fix.*#211/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: /repair|auto.fix|fix.*#211/i })).toBeNull();
 });
 
 it('offers a retry for failed reads', async () => {

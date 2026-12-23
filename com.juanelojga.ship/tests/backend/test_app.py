@@ -39,6 +39,81 @@ class Ship(unittest.TestCase):
             {"ok": True},
         )
 
+    def test_squash_only_selected_pr_at_confirmed_revision(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        with (
+            patch("services.credentials", return_value={}),
+            patch("services.HTTPSConnection") as https,
+        ):
+            conn = https.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [
+                json.dumps(host.pr).encode(),
+                json.dumps({"merged": True, "sha": "b" * 40}).encode(),
+            ]
+            reply = self.call(
+                "pr_squash_merged",
+                project="a",
+                repository="acme/app",
+                number=7,
+                head="a" * 40,
+                base="c" * 40,
+            )
+            self.assertEqual(reply, {"ok": True, "sha": "b" * 40})
+            get, put = conn.request.call_args_list
+            self.assertEqual(get.args[:2], ("GET", "/repos/acme/app/pulls/7"))
+            self.assertEqual(put.args[:2], ("PUT", "/repos/acme/app/pulls/7/merge"))
+            self.assertEqual(json.loads(put.args[2]), {"merge_method": "squash", "sha": "a" * 40})
+        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_no_merge_if_selection_or_live_pr_changed(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        args = {
+            "project": "a",
+            "repository": "acme/app",
+            "number": 7,
+            "head": "a" * 40,
+            "base": "c" * 40,
+        }
+        with patch("services.github") as github:
+            for change in (
+                {"repository": "elsewhere/app"},
+                {"number": 0},
+                {"head": ""},
+                {"base": "?"},
+            ):
+                self.assertFalse(self.call("pr_squash_merged", **(args | change))["ok"])
+            github.assert_not_called()
+            for live_change in (
+                {"draft": True},
+                {"state": "closed"},
+                {"number": 9},
+                {"base": {"ref": "main", "sha": "c" * 40}},
+                {"base": {"ref": "release/next", "sha": "b" * 40}},
+                {"head": {"sha": "d" * 40}},
+            ):
+                github.reset_mock()
+                github.return_value = host.pr | live_change
+                self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
+                self.assertEqual(github.call_count, 1)
+            github.side_effect = [host.pr, {"merged": False}]
+            self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
+
+            github.reset_mock()
+            github.side_effect = [host.pr, {"merged": True, "sha": "?"}]
+            self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
+            self.assertEqual(github.call_count, 2)
+            github.reset_mock()
+            github.side_effect = [host.pr, Fail("Network interrupted")]
+            result = self.call("pr_squash_merged", **args)
+            self.assertIn("unconfirmed", result["error"])
+            self.assertEqual(github.call_count, 2)
+
     def test_projects(self) -> None:
         self.setup_project()
         data = self.call("dashboard")
