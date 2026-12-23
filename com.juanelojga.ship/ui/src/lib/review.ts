@@ -31,18 +31,6 @@ export function outdated(saved: Review, pr: Pull) {
   );
 }
 
-export function hasFixes({ result }: Review) {
-  return (
-    (result.status === 'findings' || result.status === 'partial') &&
-    !!result.ticket &&
-    !!result.comment_id &&
-    (result.severity?.critical ?? 0) +
-      (result.severity?.high ?? 0) +
-      (result.severity?.medium ?? 0) >
-      0
-  );
-}
-
 export function pacoRestriction(review: Review | undefined) {
   if (!review) return 'Review this PR before asking Paco.';
   switch (review.paco) {
@@ -55,13 +43,25 @@ export function pacoRestriction(review: Review | undefined) {
     case 'confirmed':
       return 'You already confirmed a request for this commit. Check Pana for delivery.';
   }
-  const { result } = review;
+  return fixRestriction(review);
+}
+
+export function hasFixes(review: Review) {
+  return !fixRestriction(review);
+}
+
+function fixRestriction({ result }: Review) {
   if (result.status === 'blocked')
     return 'The review was blocked. Resolve the issue and review again.';
   if (result.status === 'historical') return 'Review this PR again to get a current verdict.';
   if (result.status === 'no_code') return 'This PR has no reviewable changes.';
   if (!result.ticket) return 'Link this PR to a Board ticket and review it again.';
   if (!result.comment_id) return 'Check GitHub first. Ship could not confirm the review comment.';
-  if (!hasFixes(review)) return 'Paco needs at least one Medium, High or Critical finding.';
+  const { critical = 0, high = 0, medium = 0 } = result.severity ?? {};
+  if (
+    (result.status !== 'findings' && result.status !== 'partial') ||
+    critical + high + medium <= 0
+  )
+    return 'Paco needs at least one Medium, High or Critical finding.';
   return '';
 }

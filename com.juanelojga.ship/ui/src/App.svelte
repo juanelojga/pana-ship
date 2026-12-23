@@ -671,6 +671,13 @@
                     reuse the saved comment.
                   </span>
                 </div>
+                <div class="meta review-info" id="slack-info">
+                  <Icon name="message-01" />
+                  <span>
+                    Ask Paco requires a posted review with Medium or higher findings. Confirm the
+                    Slack draft in Pana.
+                  </span>
+                </div>
                 <div class="queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
@@ -723,9 +730,7 @@
                               class="pana-button pana-button--primary pana-button--sm"
                               aria-label="Ask Paco about PR #{pr.number} via Slack"
                               aria-disabled={!!disabledReason}
-                              aria-describedby={disabledReason
-                                ? undefined
-                                : 'slack-info-' + pr.number}
+                              aria-describedby={disabledReason ? undefined : 'slack-info'}
                               data-pana-tooltip={disabledReason || undefined}
                               use:pana={['PanaTooltip', disabledReason]}
                               onclick={() => {
@@ -752,11 +757,6 @@
                           </button>
                         </div>
                       </div>
-                      {#if !restriction}
-                        <span class="meta request-note" id={'slack-info-' + pr.number}>
-                          <Icon name="message-01" />Medium+ only. Confirm the Slack draft in Pana.
-                        </span>
-                      {/if}
                       {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
                         <span class="meta request-note" role="status">
                           <Icon name="clipboard" />{current.ticket_key || 'Earlier Board request'} · Check

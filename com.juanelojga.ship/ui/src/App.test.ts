@@ -481,6 +481,9 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   render(App, { api });
   expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
   expect(screen.getByText('4 low')).toBeTruthy();
+  expect(
+    screen.getByText(/Ask Paco requires a posted review with Medium or higher findings/),
+  ).toBeTruthy();
   expectPacoDisabled(208, /Medium/);
   cleanup();
   r.result.status = 'partial';
@@ -529,7 +532,7 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
   const button = await screen.findByRole('button', { name });
   expect(button.textContent?.trim()).toBe('Ask Paco');
   expect(button.getAttribute('aria-label')).toContain('PR #208');
-  expect(screen.getByText('Medium+ only. Confirm the Slack draft in Pana.')).toBeTruthy();
+  expect(screen.getByText(/Confirm the Slack draft in Pana/)).toBeTruthy();
   expect(button.getAttribute('aria-disabled')).not.toBe('true');
   expect(button.hasAttribute('data-pana-tooltip')).toBe(false);
   expect(notify).not.toHaveBeenCalled();
