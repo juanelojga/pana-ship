@@ -378,6 +378,18 @@ it.each([true, false])('reports a fix with pre-push verification %s', async (ver
   expect(screen.getAllByText('Manual review needed')).toHaveLength(2);
 });
 
+it('reports a failed regression against the selected Ship revision', async () => {
+  const api = setup();
+  const send = vi.spyOn(api, 'testFailureReported').mockResolvedValue({ ok: true });
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Fix pushed · ready for review'));
+  await fireEvent.click(await screen.findByText('Report a failing Ship test'));
+  const input = await screen.findByLabelText('Test failure');
+  await fireEvent.input(input, { target: { value: 'Fixture should be empty' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Repair test' }));
+  expect(send).toHaveBeenCalledExactlyOnceWith({ review: 3, evidence: 'Fixture should be empty' });
+});
+
 it('shows a blocked fix and skipped files together', async () => {
   const api = setup();
   const history = await api.reviewHistory({ review: '4' });

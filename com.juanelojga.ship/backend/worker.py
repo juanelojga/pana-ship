@@ -4,6 +4,7 @@ import base64
 import gzip
 import hashlib
 import json
+import os
 import sys
 import time
 from collections import Counter
@@ -24,6 +25,7 @@ from fixes import (
     commit_input,
     documentation,
     editable,
+    encode_files,
     is_test,
 )
 from pana_trick import Fail
@@ -555,10 +557,83 @@ class Scan:
         if result["status"] == "fixed" and fresh:
             self.review(fresh, allow_fix=False)
 
-    def start(self, number: int, refresh: bool, *, ci_only: bool = False) -> None:
+    def recover_test(self, pr: Data, feedback: Data) -> None:
+        with trick.db() as db:
+            row = db.execute(
+                """SELECT r.head,r.result FROM reviews r JOIN queue q ON q.review=r.id
+                   WHERE r.id=? AND q.project=? AND q.repository=? AND q.number=?""",
+                (feedback["review"], self.project["id"], self.project["repository"], pr["number"]),
+            ).fetchone()
+        parent = unverified_parent(self.project, pr)
+        if not row or row["head"] != pr["head"]["sha"] or not parent:
+            raise Fail("The selected Ship commit changed. Refresh the PR.")
+        result = json.loads(row["result"])
+        if (
+            ticket_key(self.project["prefix"], pr) != result["ticket"]
+            or pr["head"]["ref"] != result["branch"]
+        ):
+            raise Fail("The ticket or branch changed. Review the PR again.")
+        self.require_writable(pr)
+        diff, scope = diff_for(self.root, pr)
+        self.model = model_id()
+        result.update(scope=scope, model=self.model)
+        files = self.fixture_files(pr, diff, parent, feedback["evidence"])
+        # Include corrections only for documentation explicitly cited in saved findings.
+        issues = distinct_findings(result)
+        docs = [
+            p
+            for p in diff
+            if documentation(p) and any(p == f["path"] or p in f["evidence"] for f in issues)
+        ]
+        if docs:
+            try:
+                changes = self.proposed_files(
+                    pr,
+                    result,
+                    [{"path": p} for p in docs] + [f for f in issues if documentation(f["path"])],
+                    {},
+                    diff,
+                )
+                files.extend(changes)
+            except Fail:
+                result["reason"] = "Documentation corrections still need review."
+        result["fix"] = self.push(pr, result, files)
+        result["status"] = "fixed"
+        save(self.project, pr, result)
+        self.review(self.after_push(pr, result["fix"]), allow_fix=False)
+
+    def fixture_files(
+        self, pr: Data, diff: Data, parent: str, evidence: str
+    ) -> list[dict[str, str]]:
+        for path in diff:
+            if (
+                not jest_setup.SHIP_TEST.fullmatch(path)
+                or source(self.root, path, parent) is not None
+            ):
+                continue
+            test = source(self.root, path, pr["head"]["sha"])
+            if not test or repository_context.SECRET.search(test):
+                continue
+            request: Data = {"files": {path: test}, "failure": evidence}
+            for attempt in range(2):
+                proposal = ask(self.model, jest_setup.FIXTURE_TASK, request)
+                try:
+                    return encode_files({path: jest_setup.fixture_change(test, proposal)})
+                except Fail as exc:
+                    if attempt:
+                        raise
+                    request["validation_error"] = exc.message
+        raise Fail("No new Ship test on this revision. Review the PR again.")
+
+    def start(
+        self, number: int, refresh: bool, *, ci_only: bool = False, feedback: str = ""
+    ) -> None:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
+        if feedback and not ci_only:
+            self.recover_test(pr, json.loads(feedback))
+            return
         if not refresh and cached(self.project, pr, self.tickets, ci_only=ci_only):
             return
         if ci_only:
@@ -566,14 +641,16 @@ class Scan:
         self.review(pr)
 
 
-def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> None:
+def run(
+    run_id: str, number: int, refresh: bool, *, ci_only: bool = False, feedback: str = ""
+) -> None:
     with trick.db() as db:
         row = db.execute("SELECT * FROM projects WHERE run=?", (run_id,)).fetchone()
     if not row:
         return
     error = ""
     try:
-        Scan(dict(row)).start(number, refresh, ci_only=ci_only)
+        Scan(dict(row)).start(number, refresh, ci_only=ci_only, feedback=feedback)
     except Fail as exc:
         error = exc.message
     except Exception:
@@ -596,4 +673,10 @@ def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> No
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1", ci_only=sys.argv[3] == "ci")
+    run(
+        sys.argv[1],
+        int(sys.argv[2]),
+        sys.argv[3] == "1",
+        ci_only=sys.argv[3] == "ci",
+        feedback=os.environ.pop("SHIP_FAILURE", "") if sys.argv[3] == "repair" else "",
+    )

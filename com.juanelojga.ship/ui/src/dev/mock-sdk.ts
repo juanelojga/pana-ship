@@ -316,6 +316,23 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
       return { ok: true, run: 'demo' };
     },
+    test_failure_reported: (db, { review, evidence }) => {
+      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+      const row = project?.reviews.find((r) => r.id === review);
+      if (typeof evidence !== 'string' || !evidence.trim() || evidence.length > 2000)
+        return {
+          ok: false,
+          error: 'Describe the test failure without secrets in 2,000 characters or fewer.',
+        };
+      if (!row || !project || db.projects.some((p) => p.run))
+        return {
+          ok: false,
+          error: 'Select a current completed review and wait for any running review.',
+        };
+      if (!project.reviews.some((r) => r.result.fix === row.head && !r.result.verification))
+        return { ok: false, error: 'Choose an unverified Ship commit.' };
+      return { ok: true, run: 'demo' };
+    },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

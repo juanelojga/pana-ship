@@ -13,6 +13,7 @@ from sqlite3 import Connection, Row
 import board
 import services
 from pana_trick import Fail, Result, Trick
+from repository_context import SECRET
 
 MIGRATIONS = [
     """
@@ -50,6 +51,7 @@ trick = Trick(MIGRATIONS)
 LEASE = 1800
 BASE = "release/next"
 PAGE = 100
+MAX_EVIDENCE = 2000
 
 
 def owner() -> None:
@@ -257,7 +259,7 @@ def pr_review_started() -> Result:
     return launch(run, number, str(int(refresh)))
 
 
-def launch(run: str, number: int, mode: str) -> Result:
+def launch(run: str, number: int, mode: str, *, feedback: str = "") -> Result:
     host_python = "/opt/mano/system/.venv/bin/python"
     try:
         subprocess.Popen(  # noqa: S603
@@ -268,7 +270,10 @@ def launch(run: str, number: int, mode: str) -> Result:
                 str(number),
                 mode,
             ],
-            env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
+            env={
+                **{k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
+                "SHIP_FAILURE": feedback,
+            },
             start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -327,11 +332,24 @@ def pr_squash_merged() -> Result:
 def ci_refreshed() -> Result:
     owner()
     review = trick.payload("review", int)
+    return restart(review)
+
+
+@trick.handler("test_failure_reported")
+def test_failure_reported() -> Result:
+    owner()
+    evidence = trick.payload("evidence").strip()
+    if not evidence or len(evidence) > MAX_EVIDENCE or SECRET.search(evidence):
+        raise Fail("Describe the test failure without secrets in 2,000 characters or fewer.")
+    return restart(trick.payload("review", int), evidence)
+
+
+def restart(review: int, evidence: str = "") -> Result:
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
         selected = conn.execute(
-            """SELECT q.project,q.repository,q.number FROM queue q
+            """SELECT q.project,q.repository,q.number,r.head FROM queue q
             JOIN reviews r ON r.id=q.review
             WHERE q.review=? AND json_extract(r.result,'$.complete')=1
             AND json_extract(r.result,'$.status') IN ('ci','ready','findings')
@@ -339,15 +357,27 @@ def ci_refreshed() -> Result:
             (review,),
         ).fetchone()
         if (
+            evidence
+            and selected
+            and not conn.execute(
+                """SELECT 1 FROM reviews WHERE project=? AND repository=? AND number=?
+               AND json_type(result,'$.fix')='text' AND json_extract(result,'$.fix')=?
+               AND json_extract(result,'$.verification') IS NULL""",
+                (selected["project"], selected["repository"], selected["number"], selected["head"]),
+            ).fetchone()
+        ):
+            raise Fail("Choose an unverified Ship commit.")
+        if (
             not selected
             or not conn.execute(
-                """UPDATE projects SET run=?,updated=?,active_pr=?,phase='ci',error=''
+                """UPDATE projects SET run=?,updated=?,active_pr=?,phase=?,error=''
             WHERE id=? AND active=1 AND repository=? AND NOT EXISTS
             (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
                 (
                     run,
                     now,
                     selected["number"],
+                    "preparing" if evidence else "ci",
                     selected["project"],
                     selected["repository"],
                     now - LEASE,
@@ -355,6 +385,13 @@ def ci_refreshed() -> Result:
             ).rowcount
         ):
             raise Fail("Select a current completed review and wait for any running review.")
+    if evidence:
+        return launch(
+            run,
+            selected["number"],
+            "repair",
+            feedback=json.dumps({"review": review, "evidence": evidence}),
+        )
     return launch(run, selected["number"], "ci")
 
 

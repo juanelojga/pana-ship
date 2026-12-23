@@ -203,7 +203,7 @@ def commit_input(repo: str, pr: Data, files: list[dict[str, str]]) -> dict[str, 
     headline = f"Fix regression in PR #{pr['number']} and add coverage"
     if documentation(files[0]["path"]):
         headline = f"Clarify current behavior in PR #{pr['number']} notes"
-    elif len(files) == 1:
+    elif len(files) == 1 or all(documentation(f["path"]) for f in files[1:]):
         headline = f"Repair regression test setup in PR #{pr['number']}"
     return {
         "query": MUTATION,

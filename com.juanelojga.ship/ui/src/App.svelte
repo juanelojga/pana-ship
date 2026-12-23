@@ -352,6 +352,47 @@
             <p>Ship pushed a verified fix in this revision.</p>
           {:else}
             <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
+            {#if pr.head === r.head && !pr.draft && ['ready', 'ci', 'findings'].includes(r.result.status)}
+              <details>
+                <summary>Report a failing Ship test</summary>
+                <form
+                  class="stack"
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    const evidence = String(
+                      new FormData(event.currentTarget).get('failure') ?? '',
+                    ).trim();
+                    if (evidence)
+                      void store.act(() => api.testFailureReported({ review: r.id, evidence }));
+                  }}
+                >
+                  <div class="pana-field">
+                    <label class="pana-field__label" for="failure-{r.id}">Test failure</label>
+                    <div class="pana-text-area">
+                      <textarea
+                        class="pana-text-area__control"
+                        id="failure-{r.id}"
+                        name="failure"
+                        rows="4"
+                        required
+                        maxlength="2000"
+                        aria-describedby="failure-info-{r.id}"></textarea>
+                    </div>
+                  </div>
+                  <p class="meta" id="failure-info-{r.id}">
+                    Describe the failed case without secrets. Ship uses Claude credits to correct
+                    test inputs and related review notes, push one commit and review it again.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    class="pana-button pana-button--secondary pana-button--sm"
+                  >
+                    Repair test
+                  </button>
+                </form>
+              </details>
+            {/if}
           {/if}
         {/if}
         {@render evidence(data.reviews[0])}

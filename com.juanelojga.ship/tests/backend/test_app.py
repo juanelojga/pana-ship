@@ -840,6 +840,37 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
 
+    def test_reported_failure_corrects_only_own_test_input_and_rechecks(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.workflow = False
+        host.bug()
+        host.scan()
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        repair = Host(self)
+        repair.pr = host.pr
+        repair.next_commit = "e" * 40
+        repair.workflow = False
+        path = "src/__tests__/ship_form.test.jsx"
+        original = (
+            'test("submit", () => {\n  const form = renderForm(data());\n'
+            "  expect(form).toBeEnabled();\n});"
+        )
+        repair.sources[path] = original
+        repair.absent.add((path, "a" * 40))
+        repair.files[0].update(filename=path, status="added")
+        repair.proposals = [
+            {"line": "expect(form).toBeEnabled();", "call": "toBeEnabled", "inputs": {"items": []}},
+            {"line": "const form = renderForm(data());", "call": "data", "inputs": {"items": []}},
+        ]
+        repair.scan(failure=(row["id"], "The fixture needs an empty list."))
+        self.assertEqual(repair.pushed, {path: original.replace("data()", 'data({"items": []})')})
+        self.assertEqual(repair.calls.count("/graphql"), 1)
+        self.assertEqual(repair.jobs, 4)
+        self.assertFalse(
+            self.call("test_failure_reported", review=row["id"], evidence="retry")["ok"]
+        )
+
     def test_documentation_findings_get_context_and_preserve_recorded_results(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1324,7 +1355,13 @@ class Host:
         )
         return {"key": "APP-1", "description": "New goal" if changed else self.requirement}
 
-    def scan(self, refresh: bool = False, number: int = 7, error: str = "") -> None:
+    def scan(
+        self,
+        refresh: bool = False,
+        number: int = 7,
+        error: str = "",
+        failure: tuple[int, str] | None = None,
+    ) -> None:
 
         with (
             patch("subprocess.Popen") as start,
@@ -1334,6 +1371,14 @@ class Host:
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),
         ):
+            if failure:
+                start.side_effect = lambda args, **kw: worker.run(
+                    args[-3], int(args[-2]), True, feedback=kw["env"]["SHIP_FAILURE"]
+                )
+                assert self.test.call(
+                    "test_failure_reported", review=failure[0], evidence=failure[1]
+                )["ok"]
+                return
             start.side_effect = lambda args, **kw: worker.run(
                 args[-3], int(args[-2]), bool(int(args[-1]))
             )
