@@ -11,6 +11,20 @@ afterEach(() => {
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
 
+function reviewDialog() {
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  return dialog;
+}
+
+async function closeDialog(dialog: HTMLDialogElement, value: string) {
+  dialog.returnValue = value;
+  dialog.open = false;
+  await fireEvent(dialog, new Event('close'));
+}
+
 async function openInvoiceReview() {
   await screen.findByRole('region', { name: 'Open pull requests' });
   await fireEvent.click(screen.getByText('Review details for #208'));
@@ -41,8 +55,16 @@ it('reviews only on request and displays evidence as text', async () => {
 
   expect(start).not.toHaveBeenCalled();
   expect(screen.queryByText('Re-review all')).toBeNull();
+  const dialog = reviewDialog();
   await fireEvent.click(row);
-  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(dialog.textContent).toContain('example/workspace');
+  expect(dialog.textContent).toContain('#211');
+  expect(dialog.textContent).toContain('new comment');
+  expect(start).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'cancel');
+  expect(start).not.toHaveBeenCalled();
+  await fireEvent.click(row);
+  await closeDialog(dialog, 'confirm');
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
     project: 'demo',
@@ -87,13 +109,15 @@ it('saves just the repository mapping and reloads the PR list', async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
-it('starts a fresh review on the selected PR in one click', async () => {
+it('starts a fresh review on the selected PR after confirmation', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review again PR #208' });
+  const dialog = reviewDialog();
   await fireEvent.click(review);
-  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'confirm');
   expect(start).toHaveBeenCalledExactlyOnceWith({
     project: 'demo',
     number: 208,
@@ -319,4 +343,29 @@ it('replaces the selected PR verdict with the active phase until the worker fini
   project.active_pr = null;
   await fireEvent(document, new Event('visibilitychange'));
   await waitFor(() => expect(summary.textContent).toContain('Ready for review'));
+});
+
+it('shows a newly confirmed comment while review details stay open', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  const project = data.projects[0];
+  const review = project.reviews.find((r) => r.number === 208)!;
+  const history = await api.reviewHistory({ review: String(review.id) });
+  project.run = 'active';
+  project.active_pr = 208;
+  project.phase = 'commenting';
+  delete review.result.comment_id;
+  delete history.reviews[0].result.comment_id;
+  api.dashboard = async () => structuredClone(data);
+  api.reviewHistory = async () => structuredClone(history);
+  render(App, { api });
+  await openInvoiceReview();
+  await screen.findByText('Manual review needed');
+  expect(screen.queryByRole('link', { name: /View PR comment/ })).toBeNull();
+  project.run = '';
+  project.phase = null;
+  review.result.comment_id = history.reviews[0].result.comment_id = 987;
+  await fireEvent(document, new Event('visibilitychange'));
+  const link = await screen.findByRole('link', { name: /View PR comment/ });
+  expect(link.getAttribute('href')).toContain('/pull/208#issuecomment-987');
 });

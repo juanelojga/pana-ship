@@ -2,7 +2,7 @@
 
 Sync Board, pick a project and save its GitHub repository if Board leaves it blank. Ship lists open PRs targeting `release/next` when you open the screen, switch projects or connect a repository. Use **Refresh PRs** to reload the page. Listing uses no Claude credits.
 
-Choose **Review** on one row or ask Pana to “Review APP PR #12”. Each request posts one new conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. Ship never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
+Choose **Review** on one row, check the repository and PR number, then confirm **Review and post**. Or ask Pana to “Review APP PR #12 and post the results there”. Each request posts one new conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. Ship never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
 
 Ship uses the shared Board command, Pana's GitHub connector and Claude Connector. The GitHub connection needs read access to PRs, repository contents, checks and commit statuses, plus [Pull requests or Issues write permission to comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends diffs, a bounded source path index, selected source excerpts, inferred dependencies and matching ticket data to Claude. Each uncached complete review uses two independent calls. Review comments are visible to everyone with access to the PR. Findings can refer to code and ticket requirements.
 
@@ -10,7 +10,7 @@ Ship uses the shared Board command, Pana's GitHub connector and Claude Connector
 
 The screen checks progress every two seconds while visible. Expand **Review details** for the comment link and the full report in Ship's private SQLite database. Very long comments omit some details and say so. If the PR changes during review, Ship stops before posting. If delivery is uncertain, check the PR before retrying. Ship keeps the report and does not automatically retry the comment.
 
-Dashboard reads are local. Ask Pana for a saved review of a closed PR. Ship can reuse a complete, finding-free assessment for an unchanged head, base, title, branch, draft and ticket. It refreshes CI and posts a new comment for that request. Choose **Review again** for a fresh assessment. An interrupted worker can be retried after 30 minutes of inactivity.
+Dashboard reads are local. Ask Pana for a saved review of a closed PR. Reports from before comment support stay private. Ship can reuse a newer complete, finding-free assessment for an unchanged head, base, title, branch, draft and ticket. It refreshes CI and posts a new comment for that request. Choose **Review again** for a fresh assessment. An interrupted worker can be retried after 30 minutes of inactivity.
 
 ## What Ship reviewed
 
@@ -24,7 +24,7 @@ If a patch is missing or incomplete, Ship tries to compare full text at the merg
 
 The first Claude call reviews code and conventions visible in the source, defensive coding practices, performance, test coverage and visual design or UX. The second checks Board requirements independently. Each finding includes severity (critical, high, medium or low), a changed path, evidence and a regression check. These are source assessments. Ship does not run tests, measure performance or inspect browser screenshots on the host.
 
-**Ready for review** requires all changes to be readable, no findings and at least one successful GitHub check run or commit status for the exact head. All reported checks must pass. Missing, pending, failed, cancelled, skipped, neutral or unreadable results withhold Ready. The GitHub connection needs read access to Checks and Commit statuses. Ship reads up to 1,000 results per source and treats incomplete responses as unknown. It cannot infer which required jobs should have been created. GitHub still enforces its own merge rules.
+**Ready for review** requires all reviewable changes to be readable, no findings and at least one successful GitHub check run or commit status for the exact head. All reported checks must pass. Missing, pending, failed, cancelled, skipped, neutral or unreadable results withhold Ready. The GitHub connection needs read access to Checks and Commit statuses. Ship reads up to 1,000 results per source and treats incomplete responses as unknown. It cannot infer which required jobs should have been created. GitHub still enforces its own merge rules.
 
 Open a completed review and choose **Recheck CI** to refresh that snapshot in Ship without spending Claude credits. This leaves PR comments unchanged. Changed review inputs require a new review. Earlier reviews without CI evidence need a fresh review before they can show Ready.
 

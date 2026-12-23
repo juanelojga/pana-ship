@@ -133,14 +133,23 @@
       saved.result.ticket !== pr.ticket
     );
   }
+  let dialog: HTMLDialogElement;
+  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
   function review(number: number, refresh: boolean) {
-    const request = {
+    pending = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
     };
-    void store.act(() => api.prReviewStarted(request));
+    dialog.returnValue = '';
+    dialog.showModal();
+  }
+  function confirmReview() {
+    const request = pending;
+    pending = null;
+    if (dialog.returnValue === 'confirm' && request && !busy)
+      void store.act(() => api.prReviewStarted(request));
   }
 
   function save(e: SubmitEvent) {
@@ -225,7 +234,7 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {@render evidence(data.reviews[0])}
+        {@render evidence(data.reviews[0], r.result.comment_id)}
         {#if history.length}
           <div class="history">
             <h3>Previous reviews</h3>
@@ -234,7 +243,7 @@
                   <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
                     h.result.status
                   ][0]}
-                </summary>{@render evidence(h)}
+                </summary>{@render evidence(h, h.result.comment_id)}
               </details>{/each}
           </div>
         {/if}
@@ -281,7 +290,7 @@
     </section>
   {/if}
 {/snippet}
-{#snippet evidence(r: Review)}
+{#snippet evidence(r: Review, commentId: number | undefined)}
   {@const assessments = [
     { label: 'Code & standards', pass: r.result.standards },
     { label: 'Ticket requirements', pass: r.result.requirements },
@@ -442,7 +451,7 @@
       >
         Open PR #{r.number} ↗
       </a>
-      {#if r.result.comment_id}
+      {#if commentId}
         <a
           class="pana-link"
           href={'https://github.com/' +
@@ -450,7 +459,7 @@
             '/pull/' +
             r.number +
             '#issuecomment-' +
-            r.result.comment_id}
+            commentId}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -721,3 +730,37 @@
     {/if}
   {/if}
 </main>
+
+<dialog
+  bind:this={dialog}
+  onclose={confirmReview}
+  class="pana-dialog pana-dialog--alert"
+  id="review-confirm"
+  role="alertdialog"
+  aria-labelledby="review-title"
+  aria-describedby="review-description"
+  style="--pana-dialog-width:400px"
+>
+  <form method="dialog" class="pana-dialog__form">
+    <div class="pana-dialog__header">
+      <div class="pana-dialog__titles">
+        <h2 class="pana-dialog__title" id="review-title">
+          Review and post to PR #{pending?.number}?
+        </h2>
+      </div>
+    </div>
+    <div class="pana-dialog__content">
+      <span id="review-description">
+        Ship will post a new comment on <strong>{pending?.repository} #{pending?.number}</strong>.
+        Anyone who can read the PR can see the verdict, findings, ticket assessment and CI results.
+      </span>
+    </div>
+    <div class="pana-dialog__footer">
+      <!-- svelte-ignore a11y_autofocus -->
+      <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
+      <button class="pana-button pana-button--primary" value="confirm" disabled={!pending || busy}>
+        Review and post
+      </button>
+    </div>
+  </form>
+</dialog>

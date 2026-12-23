@@ -18,6 +18,7 @@ from board import Data, Tickets, ticket_key
 from pana_trick import Fail
 from services import connector, github
 
+COMMENT_VERSION = 1
 PART = 44000
 MAX_PROMPT = 1_400_000
 POLLS = 110
@@ -211,11 +212,18 @@ def cached(project: Data, pr: Data, tickets: Tickets, *, ci_only: bool) -> tuple
         and old["scope"].get("includes_text")
         and old.get("complete")
         and (ci_only or old.get("status") in ("ready", "ci"))
-        and not old.get("fix")
+        and (ci_only or old.get("comment_version") == COMMENT_VERSION)
         and (row["head"], row["base"], old["branch"], old["title"], old["draft"]) == revision(pr)
     ):
         return None
-    if old.get("fingerprint") != fingerprint(tickets.get(key)):
+    try:
+        card = tickets.get(key)
+    except Fail:
+        if ci_only:
+            raise
+        # A fresh review can report the missing ticket as a blocked verdict.
+        return None
+    if old.get("fingerprint") != fingerprint(card):
         return None
     root = "/repos/" + project["repository"]
     ci = checks.collect(root, pr["head"]["sha"])
@@ -269,6 +277,7 @@ class Scan:
         key = ticket_key(self.project["prefix"], pr)
         result: Data = {
             "status": "reviewing",
+            "comment_version": COMMENT_VERSION,
             "ticket": key,
             "title": pr["title"],
             "branch": pr["head"]["ref"],

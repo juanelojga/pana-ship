@@ -180,3 +180,7 @@ summary {
   margin: var(--pana-space-2) 0;
   padding-inline-start: var(--pana-space-5);
 }
+
+#review-description {
+  overflow-wrap: anywhere;
+}

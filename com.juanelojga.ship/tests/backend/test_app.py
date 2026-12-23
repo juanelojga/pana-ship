@@ -1,6 +1,9 @@
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -157,6 +160,34 @@ class Ship(unittest.TestCase):
         ):
             self.assertNotIn(unwanted, body)
         self.assertIn("sensitive text omitted", body)
+
+    def test_missing_ticket_after_ready_posts_blocked_instead_of_old_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.requirement = ""
+        host.scan()
+        self.assertEqual(len(host.writes), 2)
+        self.assertIn("Verdict: Blocked", host.writes[-1][1]["body"])
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+
+    def test_legacy_private_summary_is_never_republished_from_cache(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        # Recreate a pre-comment installation with an otherwise reusable assessment.
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute(
+                """UPDATE reviews SET result=json_set(
+                json_remove(result,'$.comment_id','$.comment_version'),
+                '$.requirements.summary',?)""",
+                ("Old private summary",),
+            )
+        host.scan()
+        self.assertEqual(host.jobs, 4)
+        self.assertNotIn("Old private summary", host.writes[-1][1]["body"])
 
     def test_review_cache(self) -> None:
         self.setup_project()
