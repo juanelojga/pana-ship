@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
-  import { skippedGroups } from './lib/review';
+  import { hasFixes, outdated, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -28,12 +28,9 @@
     project: string;
     repository: string;
     page: number;
-    lastReviewId: number;
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
-    merging?: number;
-    mergeError?: string;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
@@ -53,29 +50,12 @@
     else if (!currentList) void listPulls(1);
   });
 
-  // A follow-up can finish while this list still shows the pre-push head.
-  $effect(() => {
-    const list = currentList;
-    if (!list?.data || list.loading || list.merging || list.mergeError || project.run) return;
-    if (
-      reviews.some(
-        (r) =>
-          r.id > list.lastReviewId &&
-          r.pushes?.length &&
-          list.data?.pulls.some((pr) => pr.number === r.number && pr.head !== r.head),
-      )
-    ) {
-      void listPulls(list.page);
-    }
-  });
-
   async function listPulls(page: number) {
     if (currentList?.loading) return;
     listing = {
       project: project.id,
       repository: project.repository,
       page: currentList?.page ?? 1,
-      lastReviewId: reviews.reduce((id, r) => Math.max(id, r.id), 0),
       data: currentList?.data,
       loading: true,
       failed: currentList?.failed ?? false,
@@ -107,45 +87,39 @@
       minute: '2-digit',
     });
   const states = {
-    ready: ['Ready for review', 'success'],
-    ci: ['CI unverified', 'warning'],
-    blocked: ['Blocked', 'warning'],
-    partial: ['Partial review', 'warning'],
-    no_code: ['No reviewable changes', 'info'],
-    findings: ['Needs fixes', 'error'],
-    fixed: ['Fix pushed', 'info'],
+    ready: ['Ready for review', 'success', 'checkmark-circle-02'],
+    suggestions: ['Ready with suggestions', 'success', 'checkmark-circle-02'],
+    ci: ['CI unverified', 'warning', 'clock-01'],
+    blocked: ['Blocked', 'warning', 'square-lock-02'],
+    partial: ['Partial review', 'warning', 'dashed-line-circle'],
+    no_code: ['No reviewable changes', 'info', 'file-01'],
+    findings: ['Needs fixes', 'error', 'alert-02'],
+    historical: ['Earlier review', 'info', 'clock-01'],
+  };
+  const waiting = { icon: 'clock-01', status: 'warning' };
+  const checkStates = {
+    passed: { icon: 'checkmark-circle-02', status: 'success' },
+    failed: { icon: 'cancel-circle', status: 'error' },
+    pending: waiting,
+    unknown: waiting,
+    missing: waiting,
   };
   const phases = {
     reviewing: 'Reviewing changes',
     requirements: 'Checking ticket requirements',
-    preparing: 'Preparing fix',
-    verifying: 'Verifying fix',
-    pushing: 'Pushing fix',
-    follow_up: 'Reviewing pushed fix',
+    commenting: 'Posting comment',
     ci: 'Checking CI',
   };
-  function pushLabel(count: number) {
-    return count === 1 ? 'Fix pushed' : count + ' fixes pushed';
-  }
-  function verdict(r: Review) {
-    const status = r.result.status;
-    const count = r.pushes?.length ?? 0;
-    if (!count || status === 'fixed') return states[status][0];
-    const action = pushLabel(count);
-    if (status === 'findings') return action + ' · findings remain';
-    if (status === 'ci') return action + ' · CI ' + (r.result.ci?.state ?? 'unknown');
-    return action + ' · ' + states[status][0].toLowerCase();
-  }
   const ciKinds = [
     { kind: 'security', label: 'Security' },
     { kind: 'coverage', label: 'Coverage' },
     { kind: 'browser', label: 'Browser tests' },
     { kind: 'visual', label: 'Visual regression' },
   ];
-  const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
+  const severities = ['critical', 'high', 'medium', 'low'] as const;
+  const severityColors = { critical: 'red', high: 'red', medium: 'orange', low: 'blue' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
   const expanded = new SvelteSet<number>();
-  const sourceFix = new SvelteMap<number, boolean>();
   const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
@@ -157,88 +131,26 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
-    merged = null;
     selected = value;
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let merge = $state<{
-    request: Parameters<Api['prSquashMerged']>[0];
-    title: string;
-    status: string;
-  } | null>(null);
-  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
-
-  function outdated(saved: Review, pr: Pull) {
-    return (
-      saved.head !== pr.head ||
-      saved.base !== pr.base ||
-      saved.result.title !== pr.title ||
-      saved.result.draft !== pr.draft ||
-      saved.result.ticket !== pr.ticket
-    );
-  }
-  function askMerge(pr: Pull, saved?: Review) {
-    const { number, head, base, title } = pr;
-    merge = {
-      request: { project: project.id, repository: project.repository, number, head, base },
-      title,
-      status: !saved
-        ? 'No Ship review'
-        : outdated(saved, pr)
-          ? 'Ship reviewed an earlier revision'
-          : verdict(saved),
-    };
-    dialog.returnValue = '';
-    dialog.showModal();
-  }
-
-  async function squash(request: Parameters<Api['prSquashMerged']>[0]) {
-    const list = currentList;
-    if (
-      !list?.data ||
-      list.project !== request.project ||
-      list.repository !== request.repository ||
-      list.failed ||
-      list.loading ||
-      project.run
-    )
-      throw new Error('Refresh open PRs and confirm the merge again.');
-    merged = null;
-    list.merging = request.number;
-    let sha: string;
-    try {
-      ({ sha } = await api.prSquashMerged(request));
-    } catch {
-      list.mergeError =
-        'Could not confirm the merge of PR #' +
-        request.number +
-        '. Check GitHub, then refresh open PRs before trying again.';
-      return;
-    } finally {
-      list.merging = undefined;
-    }
-    list.data.pulls = list.data.pulls.filter((pr) => pr.number !== request.number);
-    merged = { repository: request.repository, number: request.number, sha };
-    if (currentList === list) await listPulls(list.page);
-  }
-
+  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
   function review(number: number, refresh: boolean) {
-    const request = {
+    pending = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
-      fix_repository: project.repository,
     };
-    void store.act(() => api.prReviewStarted(request));
+    dialog.returnValue = '';
+    dialog.showModal();
   }
-
-  function confirmMerge() {
-    const selectedMerge = merge;
-    merge = null;
-    if (dialog.returnValue === 'confirm' && selectedMerge)
-      void store.act(() => squash(selectedMerge.request));
+  function confirmReview() {
+    const request = pending;
+    pending = null;
+    if (dialog.returnValue === 'confirm' && request && !busy)
+      void store.act(() => api.prReviewStarted(request));
   }
 
   function save(e: SubmitEvent) {
@@ -254,7 +166,6 @@
 
 {#snippet savedReview(r: Review, pr: Pull, progress: string)}
   {@const earlier = outdated(r, pr)}
-  {@const pushes = r.pushes ?? []}
   {@const historyRequest = histories[r.id]}
   {@const scope = r.result.scope}
   <details
@@ -269,42 +180,35 @@
   >
     <summary>
       <span class="summary">
-        {#if (progress || earlier) && pushes.length && pr.head === r.head}
-          <span class="pana-badge pana-badge--info">{pushLabel(pushes.length)}</span>
-        {/if}
         {#if progress}
           <span class="pana-badge pana-badge--info">{progress}</span>
         {:else if earlier}
           <strong>Earlier revision</strong>
         {:else}
-          <span
-            class={'pana-badge pana-badge--' +
-              (pushes.length && r.result.status === 'findings'
-                ? 'warning'
-                : states[r.result.status][1])}
-          >
-            {verdict(r)}
-          </span>
-          {#if scope?.list_incomplete}
-            <span>Incomplete GitHub file list</span>
-          {:else if scope?.incomplete}
-            {@const gap = scope.total - scope.reviewed}
-            <span>
-              {scope.reviewed} of {scope.total}
-              files reviewed{gap > 0
-                ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
-                : ''}
+          {@const [label, status, icon] = states[r.result.status]}
+          <span class={'pana-badge pana-badge--' + status}><Icon name={icon} />{label}</span>
+          {#each severities as level (level)}
+            {@const count = r.result.severity?.[level]}
+            {#if count}
+              <strong class="severity" data-level={level}>{count} {level}</strong>
+            {/if}
+          {/each}
+          {#if scope?.total && !scope.incomplete && !scope.list_incomplete}
+            <span class="stat meta">
+              <Icon name="file-01" />{scope.reviewed}
+              {scope.reviewed === 1 ? 'file' : 'files'}
             </span>
           {/if}
-          {#if r.result.severity && Object.keys(r.result.severity).length}
-            <strong>
-              {Object.entries(r.result.severity)
-                .map(([level, count]) => count + ' ' + level)
-                .join(' · ')}
-            </strong>
-          {/if}
-          {#if pushes.length && r.result.ci && r.result.status !== 'ci' && r.result.ci.state !== 'passed'}
-            <span class="meta">CI {r.result.ci.state}</span>
+          {#if r.result.ci}
+            {@const state = r.result.ci.state}
+            {@const check = checkStates[state]}
+            <span class="stat meta">
+              <Icon
+                name={check.icon}
+                class={'pana-icon pana-icon--sm pana-icon--' + check.status}
+              />
+              CI {state}
+            </span>
           {/if}
         {/if}
         <span class="disclosure">
@@ -312,11 +216,25 @@
           <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
         </span>
       </span>
-      {#if !progress && !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
+      {#if !progress && !earlier && (scope?.incomplete || scope?.list_incomplete)}
         <span class="meta reasons">
-          {Object.entries(scope.skip_reasons)
-            .map(([reason, count]) => reason + ' (' + count + ')')
-            .join(' · ')}
+          {#if scope.list_incomplete}
+            <span>Incomplete GitHub file list</span>
+          {:else}
+            {@const gap = scope.total - scope.reviewed}
+            <span>
+              {scope.reviewed} of {scope.total} files reviewed{gap > 0
+                ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
+                : ''}
+            </span>
+          {/if}
+          {#if scope.skip_reasons && !expanded.has(r.id)}
+            <span>
+              {Object.entries(scope.skip_reasons)
+                .map(([reason, count]) => reason + ' (' + count + ')')
+                .join(' · ')}
+            </span>
+          {/if}
         </span>
       {/if}
     </summary>
@@ -332,78 +250,7 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {@const pushed = history.find((h) => h.result.fix === r.head)}
-        {#if pushes.length}
-          <div class="row">
-            <strong>Ship commits</strong>
-            {#each pushes as sha (sha)}
-              <a
-                class="pana-link"
-                href={'https://github.com/' + project.repository + '/commit/' + sha}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <code>{sha.slice(0, 8)}</code>
-              </a>
-            {/each}
-          </div>
-        {/if}
-        {#if pushed || r.push_verified !== undefined}
-          {#if r.push_verified ?? pushed?.result.verification}
-            <p>Ship pushed a verified fix in this revision.</p>
-          {:else}
-            <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
-            {#if pr.head === r.head && !pr.draft && ['ready', 'ci', 'findings'].includes(r.result.status)}
-              <details>
-                <summary>Report a failing Ship test</summary>
-                <form
-                  class="stack"
-                  onsubmit={(event) => {
-                    event.preventDefault();
-                    const evidence = String(
-                      new FormData(event.currentTarget).get('failure') ?? '',
-                    ).trim();
-                    if (evidence)
-                      void store.act(() => api.testFailureReported({ review: r.id, evidence }));
-                  }}
-                >
-                  <div class="pana-field">
-                    <label class="pana-field__label" for="failure-{r.id}">Test failure</label>
-                    <div class="pana-text-area">
-                      <textarea
-                        class="pana-text-area__control"
-                        id="failure-{r.id}"
-                        name="failure"
-                        oninput={(event) =>
-                          sourceFix.set(
-                            r.id,
-                            event.currentTarget.value.trimStart().startsWith('Fix source '),
-                          )}
-                        rows="4"
-                        required
-                        maxlength="2000"
-                        aria-describedby="failure-info-{r.id}"></textarea>
-                    </div>
-                  </div>
-                  <p class="meta" id="failure-info-{r.id}">
-                    Describe the failure without secrets. To fix code, start with
-                    <code>Fix source src/app.py</code> using the reviewed paths separated by spaces. Put
-                    the failure on the next line. Otherwise Ship repairs test inputs and related notes.
-                    Ship uses Claude credits, pushes one fix and reviews it again.
-                  </p>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    class="pana-button pana-button--secondary pana-button--sm"
-                  >
-                    {sourceFix.get(r.id) ? 'Fix source and add test' : 'Repair test'}
-                  </button>
-                </form>
-              </details>
-            {/if}
-          {/if}
-        {/if}
-        {@render evidence(data.reviews[0])}
+        {@render evidence(data.reviews[0], r.result.comment_id)}
         {#if history.length}
           <div class="history">
             <h3>Previous reviews</h3>
@@ -412,7 +259,7 @@
                   <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {states[
                     h.result.status
                   ][0]}
-                </summary>{@render evidence(h)}
+                </summary>{@render evidence(h, h.result.comment_id)}
               </details>{/each}
           </div>
         {/if}
@@ -435,7 +282,7 @@
     <section class="axis">
       <h3>{label}</h3>
       {#each pass.findings as issue, i (i)}
-        <div class="finding">
+        <div class="finding" data-level={issue.severity}>
           <div class="row">
             {#if issue.severity}<span
                 class={'pana-badge pana-badge--' + severityColors[issue.severity]}
@@ -445,7 +292,11 @@
             <code>{issue.path}</code>
           </div>
           <p>{issue.evidence}</p>
-          <p class="meta"><strong>Regression check</strong> · {issue.test}</p>
+          <p class="meta regression">
+            <Icon name="tick-double-02" /><span>
+              <strong>Regression check</strong> · {issue.test}
+            </span>
+          </p>
         </div>
       {/each}
       {#if pass.findings.length}
@@ -459,7 +310,7 @@
     </section>
   {/if}
 {/snippet}
-{#snippet evidence(r: Review)}
+{#snippet evidence(r: Review, commentId: number | undefined)}
   {@const assessments = [
     { label: 'Code & standards', pass: r.result.standards },
     { label: 'Ticket requirements', pass: r.result.requirements },
@@ -470,11 +321,6 @@
   ]}
   {@const remaining = assessments.filter(({ pass }) => pass && !pass.findings.length)}
   <div class="evidence">
-    <p class="meta">
-      <code>{r.head.slice(0, 8)}</code> · {r.result.branch} · {when(r.created)}{r.result.model
-        ? ' · ' + r.result.model
-        : ''}
-    </p>
     {#if r.result.scope?.incomplete || r.result.status === 'partial'}
       <div class="pana-banner-frame">
         <div class="pana-banner pana-banner--warning">
@@ -485,9 +331,7 @@
             <div class="pana-banner__title">Manual review needed</div>
             <div class="pana-banner__description">
               {#if r.result.scope?.reviewed === 0}
-                Ship skipped Claude and made no fixes.
-              {:else if r.result.status === 'partial' && !r.result.reason}
-                Ship can fix findings in reviewed files.
+                Ship skipped Claude.
               {/if}
               Ship cannot mark this PR ready until all included changes are reviewed.
               <a
@@ -504,104 +348,6 @@
       </div>
     {/if}
     {#if r.result.reason}<p>{r.result.reason}</p>{/if}
-    {#if r.result.scope}
-      {@const scope = r.result.scope}
-      <section class="axis">
-        {#if scope.total}
-          <h3>
-            Reviewed {scope.reviewed} of {scope.total}
-            {scope.total === 1 ? 'file' : 'files'}
-          </h3>
-        {/if}
-        {#if scope.excluded}
-          <p class="meta">
-            {scope.excluded} other {scope.excluded === 1 ? 'file' : 'files'} excluded
-          </p>
-        {/if}
-        {#if scope.list_incomplete || scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
-          <p>GitHub returned an incomplete file list.</p>
-        {/if}
-        {#each skippedGroups(scope.skipped) as group (group.reason)}
-          <details class="skipped">
-            <summary>{group.label} · {group.reason}</summary>
-            <ul>
-              {#each group.paths as path, i (i)}
-                <li><code>{path}</code></li>
-              {/each}
-            </ul>
-          </details>
-        {/each}
-        {#each scope.recovered ?? [] as path, i (i)}
-          <p>Compared full revisions of <code>{path}</code></p>
-        {/each}
-        {#if scope.indexed !== undefined}
-          <details>
-            <summary class="meta">
-              Repository context · {scope.indexed} paths · {scope.sources?.length ?? 0} sources
-            </summary>
-            {#each scope.sources ?? [] as path, i (i)}
-              <p>
-                <code>{path}</code>
-                {#if scope.dependencies?.[path]?.length}
-                  <span class="meta">
-                    · Possible imports · {scope.dependencies[path].join(', ')}
-                  </span>
-                {/if}
-              </p>
-            {/each}
-            {#each scope.limitations ?? [] as limit, i (i)}<p class="meta">{limit}</p>{/each}
-          </details>
-        {/if}
-      </section>
-    {/if}
-    {#if r.result.ci}
-      {@const ci = r.result.ci}
-      <section class="axis">
-        <div class="row spread">
-          <h3>GitHub checks</h3>
-          <span
-            class={'pana-badge pana-badge--' +
-              (ci.state === 'passed' ? 'success' : ci.state === 'failed' ? 'error' : 'warning')}
-          >
-            {ci.state}
-          </span>
-        </div>
-        <p>{ci.summary}</p>
-        {#if ci.checked}<p class="meta">CI checked · {when(ci.checked)}</p>{/if}
-        {#if r.current && ['ci', 'ready', 'findings'].includes(r.result.status)}
-          <div class="row">
-            <button
-              class="pana-button pana-button--secondary pana-button--sm"
-              type="button"
-              disabled={busy}
-              onclick={() => store.act(() => api.ciRefreshed({ review: r.id }))}
-            >
-              Recheck CI
-            </button>
-            <span class="meta">No Claude credits</span>
-          </div>
-        {/if}
-        <details>
-          <summary class="meta">Check results · {ci.checks?.length ?? 0} reported</summary>
-          {#each ci.checks ?? [] as check, i (i)}
-            <div class="row spread"><span>{check.name}</span><strong>{check.state}</strong></div>
-          {/each}
-          {#each ciKinds as group (group.kind)}
-            {#if !ci.checks?.some((c) => c.kind === group.kind)}
-              <p class="meta">{group.label} · Not reported</p>
-            {/if}
-          {/each}
-        </details>
-        <a
-          class="pana-link"
-          target="_blank"
-          rel="noopener noreferrer"
-          href={'https://github.com/' + project.repository + '/commit/' + r.head}
-        >
-          View commit {r.head.slice(0, 8)} ↗
-        </a>
-      </section>
-    {/if}
     {#each assessments as { label, pass } (label)}
       {#if pass?.findings.length}{@render report(label, pass)}{/if}
     {/each}
@@ -613,27 +359,131 @@
         {/each}
       </details>
     {/if}
-    <div class="row">
-      <a
-        class="pana-link"
-        href={'https://github.com/' + project.repository + '/pull/' + r.number}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Open PR #{r.number} ↗
-      </a>
-      {#if r.result.verification}<a
+    {#if r.result.scope || r.result.ci}
+      <div class="verification">
+        {#if r.result.scope}
+          {@const scope = r.result.scope}
+          <section class="axis">
+            <h3 class="stat"><Icon name="file-01" />Review scope</h3>
+            {#if scope.total}
+              <p>
+                Reviewed {scope.reviewed} of {scope.total}
+                {scope.total === 1 ? 'file' : 'files'}
+              </p>
+            {/if}
+            {#if scope.excluded}
+              <p class="meta">
+                {scope.excluded} other {scope.excluded === 1 ? 'file' : 'files'} excluded
+              </p>
+            {/if}
+            {#if scope.list_incomplete || scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
+              <p>GitHub returned an incomplete file list.</p>
+            {/if}
+            {#each skippedGroups(scope.skipped) as group (group.reason)}
+              <details class="skipped">
+                <summary>{group.label} · {group.reason}</summary>
+                <ul>
+                  {#each group.paths as path, i (i)}
+                    <li><code>{path}</code></li>
+                  {/each}
+                </ul>
+              </details>
+            {/each}
+            {#each scope.recovered ?? [] as path, i (i)}
+              <p>Compared full revisions of <code>{path}</code></p>
+            {/each}
+            {#if scope.indexed !== undefined}
+              <details>
+                <summary class="meta">
+                  Repository context · {scope.indexed} paths · {scope.sources?.length ?? 0} sources
+                </summary>
+                {#each scope.sources ?? [] as path, i (i)}
+                  <p>
+                    <code>{path}</code>
+                    {#if scope.dependencies?.[path]?.length}
+                      <span class="meta">
+                        · Possible imports · {scope.dependencies[path].join(', ')}
+                      </span>
+                    {/if}
+                  </p>
+                {/each}
+                {#each scope.limitations ?? [] as limit, i (i)}<p class="meta">{limit}</p>{/each}
+              </details>
+            {/if}
+          </section>
+        {/if}
+        {#if r.result.ci}
+          {@const ci = r.result.ci}
+          <section class="axis">
+            <div class="row spread">
+              <h3 class="stat"><Icon name="security-check" />GitHub checks</h3>
+              <span class={'pana-badge pana-badge--' + checkStates[ci.state].status}>
+                {ci.state}
+              </span>
+            </div>
+            <p>{ci.summary}</p>
+            {#if ci.checked}<p class="meta">CI checked · {when(ci.checked)}</p>{/if}
+            <details>
+              <summary class="meta">Check results · {ci.checks?.length ?? 0} reported</summary>
+              {#each ci.checks ?? [] as check, i (i)}
+                <div class="row spread">
+                  <span>{check.name}</span><strong>{check.state}</strong>
+                </div>
+              {/each}
+              {#each ciKinds as group (group.kind)}
+                {#if !ci.checks?.some((c) => c.kind === group.kind)}
+                  <p class="meta">{group.label} · Not reported</p>
+                {/if}
+              {/each}
+            </details>
+            {#if r.current && ['ci', 'ready', 'findings', 'suggestions'].includes(r.result.status)}
+              <div class="row">
+                <button
+                  class="pana-button pana-button--secondary pana-button--sm"
+                  type="button"
+                  disabled={busy}
+                  onclick={() => store.act(() => api.ciRefreshed({ review: r.id }))}
+                >
+                  Recheck CI
+                </button>
+                <span class="meta">Updates Ship only · No Claude credits</span>
+              </div>
+            {/if}
+          </section>
+        {/if}
+      </div>
+    {/if}
+    <div class="review-footer meta">
+      <div class="meta branch">
+        <code>{r.result.branch}</code> · {when(r.created)}{r.result.model
+          ? ' · ' + r.result.model
+          : ''}
+      </div>
+      <div class="row">
+        <a
           class="pana-link"
-          href={'https://github.com/' +
-            project.repository +
-            '/actions/runs/' +
-            r.result.verification}
           target="_blank"
           rel="noopener noreferrer"
+          href={'https://github.com/' + project.repository + '/commit/' + r.head}
         >
-          Verification ↗
-        </a>{/if}
-      {#if r.result.fix}<span>Fix <code>{r.result.fix.slice(0, 8)}</code></span>{/if}
+          View commit {r.head.slice(0, 8)} ↗
+        </a>
+        {#if commentId}
+          <a
+            class="pana-link"
+            href={'https://github.com/' +
+              project.repository +
+              '/pull/' +
+              r.number +
+              '#issuecomment-' +
+              commentId}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View PR comment ↗
+          </a>
+        {/if}
+      </div>
     </div>
   </div>
 {/snippet}
@@ -786,14 +636,7 @@
               : ''}
           </p>
         {/if}
-        {#if merged && merged.repository === project.repository}
-          <p role="status">
-            Squash merged PR #{merged.number} into <code>release/next</code> ·
-            <code>{merged.sha.slice(0, 8)}</code>
-          </p>
-        {/if}
         {#if currentList}
-          {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
           {#if currentList.loading}
             <div aria-busy="true" aria-label="Loading open PRs" class="stack">
               <div
@@ -812,59 +655,117 @@
             {@const data = currentList.data}
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
-                <p class="meta" id="review-info">
-                  Ship sends code, Markdown, TXT, paths and ticket details to Claude using your
-                  credits. It can push one fix with a regression test and review the new commit.
-                  Drafts stay read-only. A configured GitHub Actions verifier receives the files and
-                  must pass. Otherwise Ship pushes without running tests.
-                </p>
-                <div class="panel queue">
+                <div class="meta review-info" id="review-info">
+                  <Icon name="information-circle" />
+                  <span>
+                    New reviews post a verdict on GitHub and use Claude credits. Unchanged reviews
+                    reuse the saved comment.
+                  </span>
+                </div>
+                <div class="queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const reviewLabel = saved ? 'Review and fix again' : 'Review and fix'}
+                    {@const reviewLabel = !saved
+                      ? 'Review'
+                      : outdated(saved, pr)
+                        ? 'Review changes'
+                        : saved.result.status === 'blocked'
+                          ? 'Retry review'
+                          : saved.result.comment_id
+                            ? 'Review if changed'
+                            : 'Review and post'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
                         : ''}
-                    <article class="pull">
-                      <div class="pull-top">
+                    {@const current = saved && !outdated(saved, pr) ? saved : undefined}
+                    {@const fixes = current && hasFixes(current)}
+                    {@const canAsk = fixes && (!current?.paco || current.paco === 'earlier_draft')}
+                    <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
+                      <div class="pull-top" class:with-paco={canAsk}>
                         <div class="identity">
-                          <span class="meta">
-                            #{pr.number} · {pr.ticket || 'No ticket'}{pr.draft ? ' · Draft' : ''}
-                          </span>
-                          <h2>{pr.title}</h2>
+                          <div class="references meta">
+                            <a
+                              class="pana-link stat"
+                              href={'https://github.com/' + data.repository + '/pull/' + pr.number}
+                              aria-label="Open PR #{pr.number} on GitHub"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              #{pr.number}<Icon
+                                name="link-square-02"
+                                class="pana-icon pana-icon--xsm"
+                              />
+                            </a>
+                            <span>{pr.ticket || 'No ticket'}</span>
+                            {#if pr.draft}<span class="pana-badge">Draft</span>{/if}
+                            {#if saved}
+                              <span class="sha" title={saved.head}>
+                                {saved.result.status === 'blocked' ? 'Attempted' : 'Reviewed'}
+                                {saved.head.slice(0, 8)}
+                              </span>
+                            {/if}
+                          </div>
+                          <h2 id={'pr-title-' + pr.number}>{pr.title}</h2>
                         </div>
-                        <div class="pull-actions">
-                          <button
-                            class="pana-button pana-button--sm {saved
-                              ? 'pana-button--secondary'
-                              : 'pana-button--primary'}"
-                            type="button"
-                            disabled={busy || currentList.loading}
-                            aria-describedby="review-info"
-                            aria-label="{reviewLabel} PR #{pr.number}"
-                            onclick={() => review(pr.number, !!saved)}
+                        <div class="action-area">
+                          <div
+                            class="pull-actions"
+                            role="group"
+                            aria-label="Actions for PR #{pr.number}"
                           >
-                            {reviewLabel}
-                          </button>
-                          <button
-                            type="button"
-                            class="pana-button pana-button--secondary pana-button--sm"
-                            aria-label="Squash and merge PR #{pr.number}"
-                            aria-busy={currentList.merging === pr.number}
-                            aria-disabled={currentList.merging === pr.number || undefined}
-                            disabled={store.busy ||
-                              !!project.run ||
-                              currentList.loading ||
-                              currentList.failed ||
-                              !!currentList.mergeError ||
-                              pr.draft}
-                            onclick={() => askMerge(pr, saved)}
-                          >
-                            {currentList.merging === pr.number ? 'Merging…' : 'Squash and merge'}
-                          </button>
+                            <button
+                              class="pana-button pana-button--sm {saved
+                                ? 'pana-button--secondary'
+                                : 'pana-button--primary'}"
+                              type="button"
+                              disabled={busy || currentList.loading}
+                              aria-describedby="review-info"
+                              aria-label="{reviewLabel} PR #{pr.number}"
+                              onclick={() => review(pr.number, !!saved)}
+                            >
+                              {reviewLabel}
+                            </button>
+                            {#if canAsk && saved}
+                              <button
+                                type="button"
+                                class="pana-button pana-button--primary pana-button--sm"
+                                aria-describedby={'slack-info-' + pr.number}
+                                aria-label="Ask Paco about PR #{pr.number} via Slack"
+                                disabled={busy ||
+                                  currentList.loading ||
+                                  currentList.failed ||
+                                  store.stale}
+                                onclick={() =>
+                                  store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
+                              >
+                                <Icon name="message-01" />Ask Paco
+                              </button>
+                            {/if}
+                          </div>
+                          {#if canAsk}
+                            <span class="meta" id={'slack-info-' + pr.number}>
+                              Medium+ only. Confirm the Slack draft in Pana.
+                            </span>
+                          {/if}
                         </div>
                       </div>
+                      {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
+                        <span class="meta request-note" role="status">
+                          <Icon name="clipboard" />{current.ticket_key || 'Earlier Board request'} · Check
+                          Board before requesting more work.
+                        </span>
+                      {:else if fixes && current?.paco === 'confirmed'}
+                        <span class="meta request-note" role="status">
+                          <Icon name="message-01" />Paco request confirmed. Check Pana chat for
+                          delivery.
+                        </span>
+                      {:else if fixes && current?.paco === 'pending'}
+                        <span class="meta request-note" role="status">
+                          <Icon name="message-01" />Continue in Pana chat. Ask for the Slack draft
+                          for Ship review {current.id}.
+                        </span>
+                      {/if}
                       {#if saved}
                         {#key saved.id}
                           {@render savedReview(saved, pr, progress)}
@@ -925,47 +826,39 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmMerge}
+  onclose={confirmReview}
   class="pana-dialog pana-dialog--alert"
-  id="confirm-action"
+  id="review-confirm"
   role="alertdialog"
-  aria-labelledby="confirm-title"
-  aria-describedby="confirm-text"
-  style="--pana-dialog-width: 400px"
+  aria-labelledby="review-title"
+  aria-describedby="review-description"
+  style="--pana-dialog-width:400px"
 >
   <form method="dialog" class="pana-dialog__form">
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
-        <h2 class="pana-dialog__title" id="confirm-title">
-          {#if merge}Squash and merge PR #{merge.request.number}?{/if}
+        <h2 class="pana-dialog__title" id="review-title">
+          Review and post to PR #{pending?.number}?
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
-      <span id="confirm-text">
-        {#if merge}
-          <span class="stack merge-summary">
-            <strong>{merge.title}</strong>
-            <span>
-              This will combine all changes through <code>{merge.request.head.slice(0, 8)}</code>
-              into one commit on <strong>{merge.request.repository}</strong> ·
-              <code>release/next</code>
-              and close PR #{merge.request.number}.
-            </span>
-            <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
-          </span>
+      <span id="review-description">
+        Ship sends changes, source context and ticket details to Claude using your credits. Ship
+        posts a new comment for each new review on <strong>
+          {pending?.repository} #{pending?.number}
+        </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
+        CI results.
+        {#if pending?.refresh}
+          If the inputs are unchanged, Ship reuses the report and any confirmed comment.
         {/if}
       </span>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button
-        class="pana-button pana-button--primary"
-        value="confirm"
-        disabled={!merge || store.busy || !!project?.run}
-      >
-        Squash and merge
+      <button class="pana-button pana-button--primary" value="confirm" disabled={!pending || busy}>
+        Review and post
       </button>
     </div>
   </form>

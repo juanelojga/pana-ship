@@ -1,13 +1,21 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
-import { skippedGroups } from '../lib/review';
+import { hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
-  merged?: string[];
+  requests?: Record<
+    string,
+    {
+      review: number;
+      state: 'pending' | 'confirmed' | 'board_done' | 'board_pending';
+      channel?: 'slack';
+      ticket_key?: string;
+    }
+  >;
 }
-const KEY = 'mock-com.juanelojga.ship-v4';
+const KEY = 'mock-com.juanelojga.ship-v5';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -30,6 +38,7 @@ const sample = (
     draft: false,
     model: 'Claude · demo',
     status,
+    comment_id: 100 + id,
     ci: {
       state: 'passed',
       head: head.padEnd(40, '0'),
@@ -74,9 +83,8 @@ function seed(): Db {
       },
     ],
   };
-  const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'fixed');
+  const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'findings');
   prior.current = 0;
-  prior.result.fix = 'dec2b41'.padEnd(40, '0');
   const blocked = sample(1, 199, 'Export project activity', '', 'f1e303b', 'blocked');
   blocked.result.reason = 'Include one Board ticket key in the PR title or branch.';
   delete blocked.result.requirements;
@@ -128,8 +136,52 @@ const openPulls = [
       draft,
     })),
 ];
-const availablePulls = (db: Db, repository: string) =>
-  openPulls.filter((pr) => !db.merged?.includes(repository + '#' + pr.number));
+function requestKey(project: Project, row: Review) {
+  return [project.repository.toLowerCase(), row.number, row.head].join(':');
+}
+
+function requestState(db: Db, project: Project, row: Review) {
+  const request = db.requests?.[requestKey(project, row)];
+  if (request?.state === 'pending' && (request.channel !== 'slack' || request.review !== row.id))
+    return 'earlier_draft';
+  return request?.state ?? null;
+}
+
+function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare') {
+  if (review === undefined) return { ok: false, error: 'Missing review.' };
+  if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
+  const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+  const row = project?.reviews.find((r) => r.id === review);
+  if (!project || project.run || !row || !hasFixes(row))
+    return {
+      ok: false,
+      error: 'Choose a posted review with Medium or higher findings.',
+    };
+  const pr = openPulls.find((p) => p.number === row.number);
+  if (!pr || outdated(row, pr))
+    return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
+  const state = requestState(db, project, row);
+  const confirm = action === 'confirm';
+  if (confirm && state !== 'pending')
+    return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
+  if (!confirm && state && state !== 'earlier_draft')
+    return { ok: false, error: 'A Paco request already exists for this commit. Check Pana chat.' };
+  db.requests ??= {};
+  db.requests[requestKey(project, row)] = {
+    review: row.id,
+    state: confirm ? 'confirmed' : 'pending',
+    channel: 'slack',
+  };
+  if (confirm) return { ok: true };
+  return {
+    ok: true,
+    repository: project.repository,
+    number: row.number,
+    head: row.head,
+    comment_id: row.result.comment_id,
+  };
+}
+
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
@@ -144,12 +196,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
-            push_verified: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
-              ? false
-              : undefined,
-            pushes: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
-              ? [r.head]
-              : [],
+            paco: requestState(db, p, r),
+            ticket_key: db.requests?.[requestKey(p, r)]?.ticket_key,
             result: {
               ...r.result,
               standards: undefined,
@@ -183,7 +231,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         if (row)
           return {
             ok: true,
-            reviews: p.reviews.filter((r) => r.number === row.number).slice(0, 6),
+            reviews: [
+              row,
+              ...p.reviews.filter((r) => r.number === row.number && !r.current).slice(0, 5),
+            ],
           };
       }
       return { ok: false, error: 'Review changed. Refresh the queue.' };
@@ -199,7 +250,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       return {
         ok: true,
         repository: p.repository,
-        pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
+        pulls: Number(page) === 1 ? openPulls : [],
         more: false,
       };
     },
@@ -229,7 +280,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       Object.assign(p, { repository, error: '' });
       return { ok: true };
     },
-    pr_review_started: (db, { project, repository, number, refresh, fix_repository }) => {
+    pr_review_started: (db, { project, repository, number, refresh }) => {
       if (project === undefined) return { ok: false, error: 'Missing project.' };
       if (typeof project !== 'string') return { ok: false, error: 'project must be text.' };
       if (repository === undefined) return { ok: false, error: 'Missing repository.' };
@@ -244,50 +295,43 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.repository !== repository || db.projects.some((x) => x.run))
         return { ok: false, error: 'Choose a connected project with no review running.' };
-      if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
-      if (typeof fix_repository !== 'string')
-        return { ok: false, error: 'fix_repository must be text.' };
-      if (fix_repository !== p.repository)
-        return {
-          ok: false,
-          error: 'The fix must target the selected repository.',
-        };
-      const pr = availablePulls(db, p.repository).find((r) => r.number === number);
+      const pr = openPulls.find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
-      if (pr && (refresh || !old || !['ready', 'ci'].includes(old.result.status))) {
+      if (pr) {
+        const saved = p.reviews.find(
+          (r) =>
+            r.number === number &&
+            !outdated(r, pr) &&
+            !['blocked', 'historical'].includes(r.result.status),
+        );
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
-        const row = old
-          ? structuredClone(old)
-          : sample(id, number, pr.title, pr.ticket, 'd8f3b24', 'ready');
         if (old) old.current = 0;
-        p.scanned = now();
-        p.reviews.unshift({ ...row, id, created: p.scanned });
+        if (saved) {
+          saved.current = 1;
+          saved.result.comment_id ??= 100 + id;
+          if (refresh && saved.result.ci) saved.result.ci.checked = Date.now() / 1000;
+        } else {
+          const row = sample(
+            id,
+            number,
+            pr.title,
+            pr.ticket,
+            pr.head,
+            pr.ticket ? 'ready' : 'blocked',
+          );
+          row.result.draft = pr.draft;
+          row.base = pr.base;
+          if (!pr.ticket) {
+            row.result.reason = 'Include one Board ticket key in the PR title or branch.';
+            delete row.result.requirements;
+            delete row.result.ci;
+          }
+          p.scanned = now();
+          p.reviews.unshift({ ...row, created: p.scanned });
+        }
       }
       return { ok: true, run: 'demo' };
-    },
-    pr_squash_merged: (db, { project, repository, number, head, base }) => {
-      for (const [key, value] of Object.entries({ project, repository, number, head, base })) {
-        if (value === undefined) return { ok: false, error: 'Missing ' + key + '.' };
-        if (key === 'number' ? !Number.isInteger(value) : typeof value !== 'string')
-          return {
-            ok: false,
-            error: key + ' must be ' + (key === 'number' ? 'a whole number.' : 'text.'),
-          };
-      }
-      if (Number(number) < 1 || ![head, base].every((sha) => /^[0-9a-f]{40}$/.test(String(sha))))
-        return { ok: false, error: 'Refresh open PRs and select a valid revision.' };
-      const p = db.projects.find((p) => p.id === project);
-      if (!p?.repository || p.repository !== repository || p.run)
-        return { ok: false, error: 'Check the repository and wait for any review to finish.' };
-      const pr = availablePulls(db, p.repository).find((pr) => pr.number === number);
-      if (!pr || pr.draft || pr.head !== head || pr.base !== base)
-        return {
-          ok: false,
-          error: 'PR or target changed. Refresh open PRs and check the revision.',
-        };
-      (db.merged ??= []).push(p.repository + '#' + pr.number);
-      return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
     ci_refreshed: (db, { review }) => {
       if (review === undefined) return { ok: false, error: 'Missing review.' };
@@ -297,42 +341,26 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (
         !project ||
         !row?.result.ci ||
-        !['ci', 'ready', 'findings'].includes(row.result.status) ||
+        !['ci', 'ready', 'findings', 'suggestions'].includes(row.result.status) ||
         db.projects.some((p) => p.run)
       )
         return {
           ok: false,
           error: 'Select a current completed review and wait for any running review.',
         };
-      const open = availablePulls(db, project.repository).some(
-        (pr) => pr.number === row.number && pr.head === row.head,
-      );
+      const open = openPulls.some((pr) => pr.number === row.number && pr.head === row.head);
       project.error = open ? '' : 'Choose an open PR targeting release/next.';
       const ci = row.result.ci;
       ci.checked = Date.now() / 1000;
       ci.state = open ? 'passed' : 'unknown';
       ci.summary = project.error || 'All reported GitHub checks passed.';
       ci.checks = open ? ci.checks?.map((c) => ({ ...c, state: 'passed' })) : [];
-      if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
+      if (row.result.status !== 'findings')
+        row.result.status = !open ? 'ci' : row.result.severity?.low ? 'suggestions' : 'ready';
       return { ok: true, run: 'demo' };
     },
-    test_failure_reported: (db, { review, evidence }) => {
-      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
-      const row = project?.reviews.find((r) => r.id === review);
-      if (typeof evidence !== 'string' || !evidence.trim() || evidence.length > 2000)
-        return {
-          ok: false,
-          error: 'Describe the test failure without secrets in 2,000 characters or fewer.',
-        };
-      if (!row || !project || db.projects.some((p) => p.run))
-        return {
-          ok: false,
-          error: 'Select a current completed review and wait for any running review.',
-        };
-      if (!project.reviews.some((r) => r.result.fix === row.head && !r.result.verification))
-        return { ok: false, error: 'Choose an unverified Ship commit.' };
-      return { ok: true, run: 'demo' };
-    },
+    paco_request_prepared: (db, input) => fixRequest(db, input.review, 'prepare'),
+    paco_request_confirmed: (db, input) => fixRequest(db, input.review, 'confirm'),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

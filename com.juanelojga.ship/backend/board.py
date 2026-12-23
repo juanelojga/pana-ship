@@ -57,6 +57,10 @@ def ticket_key(prefix: str, pr: Data) -> str:
 BOARD_VIEWS = 2
 
 
+class MissingRequirements(Fail):
+    """Board responded but no longer has requirements for this ticket."""
+
+
 class Tickets:
     def __init__(self, project: str) -> None:
         self.project = project
@@ -85,9 +89,9 @@ class Tickets:
             for child in parent.get("children") or []:
                 self.ids[child["key"]] = str(child["id"])
         if key not in self.ids:
-            raise Fail("Ticket missing from Board.")
+            raise MissingRequirements("Ticket missing from Board.")
         card = query("card", id=self.ids[key])
         if card.get("key") != key or not (card.get("description") or card.get("checklist")):
-            raise Fail("Board returned no matching requirements.")
+            raise MissingRequirements("Board returned no matching requirements.")
         self.cards[key] = {k: card.get(k) for k in ("key", "title", "description", "checklist")}
         return self.cards[key]

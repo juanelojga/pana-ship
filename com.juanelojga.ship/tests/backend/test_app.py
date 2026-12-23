@@ -1,16 +1,15 @@
-import base64
-import gzip
 import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
-from urllib.parse import quote
 
 import worker
 from app import trick
+from pana_trick import Fail
 
 BOARDS = {
     "boards": [
@@ -53,7 +52,6 @@ class Ship(unittest.TestCase):
             "projects_synced",
             "project_saved",
             "pr_review_started",
-            "pr_squash_merged",
             "open_pulls",
             "ci_refreshed",
             "dashboard",
@@ -62,6 +60,334 @@ class Ship(unittest.TestCase):
             self.assertFalse(
                 trick.call(name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "guest"})["ok"]
             )
+
+    def test_low_findings_are_suggestions_without_a_fix_request(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.scan()
+        host.scan()
+        self.assertEqual(host.jobs, 2)
+        self.assertEqual(len(host.writes), 1)
+        body = host.writes[0][1]["body"]
+        self.assertIn("Verdict: Ready with suggestions", body)
+        self.assertIn("1 low", body)
+        self.assertIn("Missing y", body)
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "suggestions")
+        self.assertEqual(result["severity"], {"low": 1})
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+
+    def test_saved_low_review_respects_ci_without_reposting(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.ci = "missing"
+        host.scan()
+        self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
+        )
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": "1"},
+        )
+        self.assertEqual(history["reviews"][0]["result"]["status"], "ci")
+        host.ci = "success"
+        host.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "suggestions"
+        )
+        host.ci = "failure"
+        host.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
+        )
+        self.assertEqual((host.jobs, len(host.writes)), (2, 1))
+
+    def test_failed_ci_recheck_invalidates_legacy_low_only_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.scan()
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "suggestions"
+        )
+        with (
+            patch("worker.github", side_effect=Fail("Offline")),
+            patch("subprocess.Popen") as start,
+        ):
+            start.side_effect = lambda args, **kw: worker.run(
+                args[-3], int(args[-2]), False, ci_only=True
+            )
+            self.assertTrue(self.call("ci_refreshed", review=1)["ok"])
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "ci")
+        self.assertEqual(row["result"]["ci"]["state"], "unknown")
+
+    def test_mixed_severities_keep_a_blocking_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.performance = [dict(host.findings[0], severity="low", evidence="Minor")]
+        for severity in ("medium", "high", "critical"):
+            host.findings[0]["severity"] = severity
+            host.requirement = severity
+            host.scan()
+            body = host.writes[-1][1]["body"]
+            self.assertIn("Verdict: Needs fixes", body)
+            self.assertIn("1 " + severity, body)
+            self.assertIn("1 low", body)
+
+    def test_upgrade_keeps_saved_reviews_when_the_request_table_is_missing(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("DROP TABLE paco_requests")
+            db.execute("PRAGMA user_version=8")
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["comment_id"], 123)
+        with patch("services.github", side_effect=host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=row["id"])["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=row["id"])["ok"])
+
+    def test_an_older_draft_needs_a_new_slack_confirmation(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            # Simulate upgrading an installation with an unconfirmed session draft.
+            with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+                db.execute("PRAGMA user_version=8")
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "pending")
+            self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
+
+    def test_paco_prepares_one_request_for_a_posted_review_with_findings(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        host.calls.clear()
+        with patch("services.github", side_effect=host.github):
+            self.assertEqual(
+                self.call("paco_request_prepared", review=1),
+                {
+                    "ok": True,
+                    "repository": "acme/app",
+                    "number": 7,
+                    "head": "a" * 40,
+                    "comment_id": 123,
+                },
+            )
+            self.assertEqual(host.calls, ["/repos/acme/app/pulls/7"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+        review = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(review["paco"], "pending")
+        self.assertEqual(len(host.writes), 1)
+
+    def test_paco_rejects_stale_or_unposted_reviews_and_guests(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+            host.bug()
+            host.pr["head"]["sha"] = "b" * 40
+            host.reject_comment = True
+            host.scan(
+                error="Comment unconfirmed. Check the PR and GitHub comment permissions "
+                "before retrying."
+            )
+            self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            host.reject_comment = False
+            host.scan()
+            self.assertEqual(
+                trick.call(
+                    "paco_request_prepared",
+                    app_support=self.folder,
+                    env={"TRICK_CALLER_ROLE": "guest"},
+                    payload={"review": 2},
+                )["error"],
+                "Only the owner can use Ship.",
+            )
+            for field, value in (("state", "closed"), ("title", "Other"), ("draft", True)):
+                with patch.dict(host.pr, {field: value}):
+                    self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            for ref in ("head", "base"):
+                with patch.dict(host.pr[ref], {"sha": "f" * 40}):
+                    self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=2)["ok"])
+
+    def test_paco_confirms_pending_request_once_only_on_the_reviewed_commit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            with patch.dict(host.pr["head"], {"sha": "f" * 40}):
+                self.assertEqual(
+                    self.call("paco_request_confirmed", review=1)["error"],
+                    "PR changed. Refresh PRs and review the changes.",
+                )
+            self.assertEqual(self.call("paco_request_confirmed", review=1), {"ok": True})
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertEqual(
+                self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "confirmed"
+            )
+            self.assertEqual(len(host.writes), 1)
+            host.requirement = "New requirement"
+            host.scan()
+            self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            host.pr["head"]["sha"] = "e" * 40
+            host.scan()
+            self.assertTrue(self.call("paco_request_prepared", review=3)["ok"])
+
+    def test_review_only_comments_on_selected_pr(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan(number=9)
+        self.assertEqual([path for path, _ in host.writes], ["/repos/acme/app/issues/9/comments"])
+        payload = host.writes[0][1]
+        self.assertEqual(set(payload), {"body"})
+        body = payload["body"]
+        for value in (
+            "Verdict: Needs fixes",
+            "a" * 40,
+            "src/app.py",
+            "medium",
+            "Empty input",
+            "1 of 1",
+            "All reported GitHub checks passed",
+            "Board requirements",
+        ):
+            self.assertIn(value, body)
+        self.assertEqual(body.count("Missing y"), 1)
+        self.assertEqual(host.jobs, 2)
+        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_comment_failure_preserves_report_without_retry(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.reject_comment = True
+        host.scan(
+            error="Comment unconfirmed. Check the PR and GitHub comment permissions "
+            "before retrying."
+        )
+        self.assertEqual(len(host.writes), 1)
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn("comment_id", result)
+        host.reject_comment = False
+        host.scan()
+        self.assertEqual(host.jobs, 2)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["comment_id"], 123
+        )
+
+    def test_no_comment_if_pr_changes_before_publication(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.move_head = True
+        host.scan(error="PR changed during review. Review this PR again.")
+        self.assertEqual(host.writes, [])
+
+    def test_review_requires_only_selected_pr_and_refresh(self) -> None:
+        self.setup_project()
+        with patch("subprocess.Popen") as start:
+            result = self.call(
+                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
+            )
+            self.assertTrue(result["ok"])
+            start.assert_called_once()
+
+    def test_partial_review_posts_one_bounded_comment_even_with_oversized_findings(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["evidence"] = "x" * 70000
+        host.pr["changed_files"] = 3
+        host.files.append({"filename": "large.py", "changes": 0})
+        host.scan()
+        self.assertEqual(len(host.writes), 1)
+        body = host.writes[0][1]["body"]
+        self.assertLess(len(body), 65536)
+        for value in (
+            "Verdict: Partial review",
+            "incomplete file list",
+            "1 medium",
+            "full review",
+            "large.py",
+        ):
+            self.assertIn(value, body)
+
+    def test_comment_keeps_untrusted_text_inert_and_omits_secrets(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0].update(
+            evidence="```\n@team ![image](https://example.net) <img>\n# heading",
+            test='password = "private-value"',
+        )
+        host.scan()
+        body = host.writes[0][1]["body"]
+        for unwanted in (
+            "private-value",
+            "@team",
+            "![image]",
+            "<img>",
+            "\n# heading",
+            host.requirement,
+        ):
+            self.assertNotIn(unwanted, body)
+        self.assertIn("sensitive text omitted", body)
+
+    def test_missing_ticket_after_ready_posts_blocked_instead_of_old_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.requirement = ""
+        host.scan()
+        self.assertEqual(len(host.writes), 2)
+        self.assertIn("Verdict: Blocked", host.writes[-1][1]["body"])
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+
+    def test_legacy_private_summary_is_never_republished_from_cache(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        # Recreate a pre-comment installation with an otherwise reusable assessment.
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute(
+                """UPDATE reviews SET result=json_set(
+                json_remove(result,'$.comment_id','$.comment_version'),
+                '$.requirements.summary',?)""",
+                ("Old private summary",),
+            )
+        host.scan()
+        self.assertEqual(host.jobs, 4)
+        self.assertNotIn("Old private summary", host.writes[-1][1]["body"])
 
     def test_review_cache(self) -> None:
         self.setup_project()
@@ -74,12 +400,15 @@ class Ship(unittest.TestCase):
         self.assertEqual(row["number"], 7)
         host.scan()
         self.assertEqual((host.diffs, host.jobs), (1, 2))
+        self.assertEqual(len(host.writes), 1)
+        self.assertEqual(host.writes[0][0], "/repos/acme/app/issues/7/comments")
+        self.assertIn("Verdict: Ready for review", host.writes[0][1]["body"])
         host.pr["head"]["sha"] = "b" * 40
         host.scan()
         self.assertEqual(self.call("overview")["count"], 2)
         self.assertEqual((host.diffs, host.jobs), (2, 4))
         host.scan(refresh=True)
-        self.assertEqual(host.diffs, 3)
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
 
     def test_ready_requires_passing_ci_for_selected_head_even_on_cache_hit(self) -> None:
         self.setup_project()
@@ -91,13 +420,15 @@ class Ship(unittest.TestCase):
             ("pending", "ci"),
         ):
             host.ci = outcome
-            host.scan()
+            host.scan(refresh=True)
             row = self.call("dashboard")["projects"][0]["reviews"][0]
             self.assertEqual(row["result"]["status"], expected)
+            self.assertEqual(len(host.writes), 1)
+            self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
             self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
             self.assertEqual(host.jobs, 2)
 
-    def test_ci_only_recheck_never_calls_claude_or_pushes(self) -> None:
+    def test_ci_only_recheck_never_calls_claude_or_comments(self) -> None:
         self.setup_project()
         host = Host(self)
         host.ci = "pending"
@@ -135,12 +466,12 @@ class Ship(unittest.TestCase):
                 self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
             )
             connector.assert_not_called()
-            self.assertNotIn("/graphql", host.calls)
+            self.assertEqual(len(host.writes), 1)
 
     def test_specialist_findings_and_severity_survive_history(self) -> None:
         self.setup_project()
         host = Host(self)
-        host.pr["draft"] = True  # Inspect the report without a follow-up fix.
+        host.pr["draft"] = True
         host.performance = [
             {
                 "path": "src/app.py",
@@ -163,6 +494,7 @@ class Ship(unittest.TestCase):
         for key in ("security", "coverage", "ux"):
             self.assertTrue(detail[key]["summary"])
         host.performance[0]["severity"] = "fine"
+        host.pr["head"]["sha"] = "d" * 40
         host.scan(refresh=True)
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
@@ -180,191 +512,7 @@ class Ship(unittest.TestCase):
             env={"TRICK_CALLER_ROLE": "owner"},
             params={"review": str(row["id"])},
         )
-        self.assertEqual(history["reviews"][1]["result"]["severity"], {"medium": 1})
-
-    def test_no_workflow_pushes_one_fix_and_rechecks_head_without_claiming_ci(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.workflow = False
-        host.ci = "missing"
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertFalse(any(p.endswith("/dispatches") for p in host.calls))
-        latest = self.call("dashboard")["projects"][0]["reviews"][0]
-        self.assertEqual(latest["head"], "d" * 40)
-        self.assertEqual(latest["result"]["ci"]["state"], "missing")
-        self.assertEqual(latest["result"]["status"], "ci")
-        self.assertEqual(host.jobs, 5)
-
-    def large_fix(self) -> "Host":
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        path = "src/Panel.jsx"
-        host.files[0]["filename"] = path
-        host.findings[0]["path"] = path
-        host.sources[path] = "// selección\r\n" * 5500 + "export const enabled = false;\n"
-        proposal = {
-            "edits": [{"path": path, "before": "= false", "after": "= true"}],
-            "test_path": "src/__tests__/ship_panel.test.jsx",
-            "test": "import {enabled} from '../Panel'; test('on',()=>expect(enabled).toBe(true));",
-        }
-        host.proposals = [proposal, proposal]
-        return host
-
-    def test_small_edit_in_large_file_pushes_first_proposal_and_rechecks(self) -> None:
-        host = self.large_fix()
-        host.workflow = False
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(host.jobs, 5)
-        self.assertEqual(
-            host.pushed["src/Panel.jsx"], host.sources["src/Panel.jsx"].replace("false", "true")
-        )
-        self.assertIn("src/__tests__/ship_panel.test.jsx", host.pushed)
-        self.assertFalse(host.dispatched)
-
-    def test_ship_repairs_its_own_jest_setup_without_replacing_assertions(self) -> None:
-        self.setup_project()
-        first = Host(self)
-        first.bug()
-        first.workflow = False
-        first.scan()
-        path = "web/src/__tests__/ship_dialog.test.jsx"
-        original = """import {render} from "@testing-library/react";
-import Form from "../Form";
-jest.mock("next/navigation");
-test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
-        retry = Host(self)
-        retry.pr = first.pr
-        retry.next_commit = "e" * 40
-        retry.workflow = False
-        retry.files[0].update(filename=path, status="added")
-        retry.sources = {
-            path: original,
-            "web/src/Form.jsx": 'import ConfirmDialog from "./ConfirmDialog";',
-            "web/package.json": json.dumps(
-                {
-                    "devDependencies": {"jest": "1", "@testing-library/jest-dom": "1"},
-                    "dependencies": {
-                        "@radix-ui/react-alert-dialog": "1",
-                        "@radix-ui/react-dialog": "1",
-                    },
-                }
-            ),
-            "web/__mocks__/@radix-ui/react-dialog.js": "module.exports = {Root: () => null};",
-        }
-        retry.ci = "missing"
-        retry.scan(refresh=True)
-        self.assertFalse(retry.pushed, "Existing user tests must stay unchanged")
-        retry.absent.add((path, "a" * 40))
-        retry.ci = "success"
-        retry.scan(refresh=True)
-        self.assertFalse(retry.pushed, "Leave passing tests alone")
-        retry.ci = "failure"
-        retry.bug()
-        retry.findings[0]["path"] = path
-        retry.scan()
-        self.assertEqual(
-            retry.pushed,
-            {
-                path: 'import "@testing-library/jest-dom";\n'
-                'jest.unmock("@radix-ui/react-dialog");\n' + original
-            },
-        )
-        self.assertEqual(retry.jobs, 8)
-        self.assertEqual(retry.calls.count("/graphql"), 1)
-
-    def test_new_jest_test_gets_matcher_setup_before_push(self) -> None:
-        host = self.large_fix()
-        host.workflow = False
-        host.sources["package.json"] = (
-            '{"devDependencies":{"jest":"1","@testing-library/jest-dom":"1"}}'
-        )
-        host.proposals[0]["test"] = (
-            'import {render} from "@testing-library/react"; jest.mock("x"); '
-            'test("on",()=>expect(button).toBeDisabled());'
-        )
-        host.scan()
-        self.assertTrue(
-            host.pushed["src/__tests__/ship_panel.test.jsx"].startswith(
-                'import "@testing-library/jest-dom";'
-            )
-        )
-
-    def test_jest_setup_keeps_the_environment_docblock_first(self) -> None:
-        host = self.large_fix()
-        host.workflow = False
-        host.sources["package.json"] = (
-            '{"devDependencies":{"jest":"1","@testing-library/jest-dom":"1"}}'
-        )
-        path = "tests/test_ship_panel.jsx"
-        directive = "/** @jest-environment jsdom */\n"
-        host.proposals[0].update(
-            test_path=path,
-            test=directive + 'import {render} from "@testing-library/react"; '
-            'test("on",()=>expect(button).toBeDisabled());',
-        )
-        host.scan()
-        self.assertTrue(
-            host.pushed[path].startswith(directive + 'import "@testing-library/jest-dom";')
-        )
-
-    def test_large_verified_fix_sends_exact_commit_in_compact_form(self) -> None:
-        host = self.large_fix()
-        host.verifier = (
-            Path(__file__).resolve().parents[2].joinpath("verification/ship-verify.yml").read_text()
-        )
-        host.scan()
-        self.assertTrue(host.dispatched.startswith("gzip:"))
-        self.assertLess(len(host.dispatched), 65535)
-        files = json.loads(gzip.decompress(base64.b64decode(host.dispatched.removeprefix("gzip:"))))
-        self.assertEqual(len(files), 2)
-        self.assertEqual(
-            {f["path"]: base64.b64decode(f["contents"]).decode() for f in files}, host.pushed
-        )
-
-    def test_large_fix_cannot_bypass_legacy_verifier(self) -> None:
-        host = self.large_fix()
-        host.scan()
-        self.assertFalse(host.dispatched)
-        self.assertFalse(host.pushed)
-        self.assertEqual(host.jobs, 3)
-        self.assertIn(
-            "ship-verify.yml",
-            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["reason"],
-        )
-
-    def test_repairs_rejected_proposal_and_pushes_multiple_jsx_edits_with_test(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.workflow = False
-        host.bug()
-        path = "frontend/src/context/Portal.jsx"
-        test = "frontend/src/context/__tests__/ship_unread.test.jsx"
-        host.files[0]["filename"] = path
-        host.findings[0]["path"] = path
-        host.sources[path] = "let count = -1;\nreturn <Badge>{count}</Badge>;"
-        host.proposals = [
-            {},
-            {
-                "edits": [
-                    {"path": path, "before": "let count = -1", "after": "const count = 0"},
-                    {"path": path, "before": "{count}", "after": "{count || null}"},
-                ],
-                "test_path": test,
-                "test": "it('hides zero', () => expect(renderBadge(0)).toBeEmptyDOMElement());",
-            },
-        ]
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(
-            host.pushed[path], "const count = 0;\nreturn <Badge>{count || null}</Badge>;"
-        )
-        self.assertIn(test, host.pushed)
-        self.assertEqual(host.jobs, 6)
-        self.assertIn("test", host.inputs[3]["validation_error"])
+        self.assertEqual(history["reviews"][0]["result"]["severity"], {"medium": 1})
 
     def test_large_mixed_diff_keeps_the_last_source_in_both_passes(self) -> None:
         self.setup_project()
@@ -425,10 +573,10 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         host.files.append({"filename": name, "status": "added", "patch": snippet, "changes": 3})
         host.pr["changed_files"] = 2
         host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertEqual(host.jobs, 2)
         self.assertNotIn("private-test-value", json.dumps(host.inputs))
         for request in host.inputs:
-            diff = request.get("diff", request.get("example_test_diffs", {}))
+            diff = request["diff"]
             self.assertIn("test_timeout", diff[name]["patch"])
             self.assertIn("masked", diff[name]["patch"])
         row = self.call("dashboard")["projects"][0]["reviews"][0]
@@ -464,287 +612,15 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["scope"]["reviewed"], 1
         )
 
-    def test_python_regression_uses_local_test_package_on_first_attempt(self) -> None:
-        self.setup_project()
-        for folder, proposed in (
-            ("test", "backend/api/mail/test/test_window.py"),
-            ("tests", "tests/test_ship_window.py"),
-        ):
-            with self.subTest(folder=folder):
-                host = Host(self)
-                host.workflow = False
-                host.bug()
-                src = "backend/api/mail/schedule.py"
-                host.files[0]["filename"] = src
-                host.findings[0]["path"] = src
-                host.sources[src] = "def due():\n    return False"
-                path = f"backend/api/mail/{folder}/test_existing.py"
-                host.files.append({**host.files[0], "filename": path})
-                host.pr["changed_files"] = 2
-                test = "from api.mail.schedule import due\ndef test_window():\n    assert due()"
-                host.proposals = [
-                    {
-                        "edits": [{"path": src, "before": "return False", "after": "return True"}],
-                        "test_path": proposed,
-                        "test": test,
-                    }
-                ]
-                host.scan(refresh=True)
-                self.assertEqual(
-                    host.pushed.get(f"backend/api/mail/{folder}/test_ship_window.py"), test
-                )
-                self.assertEqual(host.calls.count("/graphql"), 1)
-                self.assertEqual(host.jobs, 5)
-
-    def test_python_regression_uses_surviving_examples_and_respects_root_verifier(self) -> None:
-        self.setup_project()
-        for root_only in (False, True):
-            with self.subTest(root_only=root_only):
-                host = Host(self)
-                host.workflow = root_only
-                host.verifier = (
-                    Path(__file__)
-                    .resolve()
-                    .parents[2]
-                    .joinpath("verification/ship-verify.yml")
-                    .read_text()
-                )
-                host.bug()
-                host.files.extend(
-                    [
-                        dict(host.files[0], filename="src/test/test_old.py", status="removed"),
-                        dict(host.files[0], filename="src/tests/test_new.py", status="added"),
-                    ]
-                )
-                host.pr["changed_files"] = len(host.files)
-                host.scan(refresh=True)
-                self.assertIn(
-                    ("tests/" if root_only else "src/tests/") + "test_ship_missing.py", host.pushed
-                )
-                self.assertNotIn("src/test/test_old.py", host.inputs[2]["example_test_diffs"])
-
-    def test_invalid_proposals_never_push_without_a_verifier(self) -> None:
-        self.setup_project()
-        for invalid in ("overlap", "traversal", "existing", "outside", "empty", "wrong_language"):
-            with self.subTest(invalid=invalid):
-                host = Host(self)
-                host.bug()
-                host.workflow = False
-                edit = {"path": "src/app.py", "before": "return y", "after": "return x"}
-                proposal: dict[str, Any] = {
-                    "edits": [edit],
-                    "test_path": "tests/test_ship_x.py",
-                    "test": "assert x()",
-                }
-                if invalid == "empty":
-                    proposal["test"] = "# TODO: add coverage"
-                elif invalid == "wrong_language":
-                    proposal["test_path"] = "src/__tests__/ship_example.test.jsx"
-                elif invalid == "overlap":
-                    proposal["edits"].append({**edit, "before": "y", "after": "x"})
-                elif invalid == "traversal":
-                    proposal["test_path"] = "../tests/test_ship_x.py"
-                elif invalid == "existing":
-                    host.sources[proposal["test_path"]] = "real test"
-                else:
-                    edit["path"] = "src/other.py"
-                host.proposals = [proposal, proposal]
-                host.scan(refresh=True)
-                self.assertNotIn("/graphql", host.calls)
-                self.assertEqual(
-                    self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"],
-                    "blocked",
-                )
-
-    def test_dashboard_tracks_pushes_to_the_reviewed_head_across_follow_ups(self) -> None:
-        self.setup_project()
-        first = Host(self)
-        first.bug()
-        first.scan()
-        second = Host(self)
-        second.pr = first.pr
-        second.sources["src/app.py"] = "return y"
-        second.next_commit = "e" * 40
-        second.bug()
-        second.workflow = False
-        second.ci = "missing"
-        second.unresolved = True
-        second.scan(refresh=True)
-        latest = self.call("dashboard")["projects"][0]["reviews"][0]
-        self.assertEqual(latest["pushes"], ["e" * 40, "d" * 40])
-        self.assertEqual(latest["result"]["status"], "findings")
-        self.assertEqual(latest["result"]["ci"]["state"], "missing")
-
-        # Reviewing the same head again must neither erase nor double count a push.
-        repeat = Host(self)
-        repeat.pr = second.pr
-        for _ in range(6):
-            repeat.scan(refresh=True)
-        self.assertFalse(self.call("dashboard")["projects"][0]["reviews"][0]["push_verified"])
-        self.assertEqual(
-            self.call("dashboard")["projects"][0]["reviews"][0]["pushes"], ["e" * 40, "d" * 40]
-        )
-        repeat.pr["head"]["sha"] = "f" * 40
-        repeat.scan(refresh=True)
-        self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["pushes"], [])
-
-    def test_progress_tracks_selected_pr_until_follow_up_completes(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.scan()
-        self.assertEqual(
-            host.progress,
-            [
-                (7, "reviewing"),
-                (7, "requirements"),
-                (7, "preparing"),
-                (7, "verifying"),
-                (7, "pushing"),
-                (7, "follow_up"),
-                (7, "follow_up"),
-            ],
-        )
-        project = self.call("dashboard")["projects"][0]
-        self.assertIsNone(project["active_pr"])
-        self.assertIsNone(project["phase"])
-
-    def test_verified_commit_and_second_review(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.pr["head"]["ref"] = "bugfix/app-1-new-branch"
-        host.scan()
-        self.assertEqual(host.commit_branch, "bugfix/app-1-new-branch")
-        current = self.call("dashboard")["projects"][0]["reviews"][0]
-        self.assertNotIn("standards", current["result"])
-        rows = trick.call(
-            "review_history",
-            app_support=self.folder,
-            env={"TRICK_CALLER_ROLE": "owner"},
-            params={"review": current["id"]},
-        )["reviews"]
-        self.assertEqual([r["head"] for r in rows], ["d" * 40, "a" * 40])
-        self.assertEqual(rows[1]["result"]["fix"], "d" * 40)
-        self.assertEqual(rows[0]["result"]["status"], "ready")
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(host.jobs, 5)
-
-    def test_board_mapping_needs_no_settings_save_before_an_automatic_fix(self) -> None:
-        with patch("subprocess.run") as tool:
-            tool.return_value.stdout = json.dumps(
-                {"boards": [{"id": "a", "prefix": "APP", "github_sync": {"repo": "acme/app"}}]}
-            )
-            self.assertTrue(self.call("projects_synced")["ok"])
-        host = Host(self)
-        host.bug()
-        host.scan()
-        self.assertEqual(host.commit_branch, "feature/app-1")
-        self.assertEqual(host.calls.count("/graphql"), 1)
-
-    def test_legacy_review_only_findings_do_not_suppress_an_automatic_fix(self) -> None:
-        self.setup_project()
-        previous = Host(self)
-        previous.pr["draft"] = True
-        previous.bug()
-        previous.scan()
-        review = self.call("dashboard")["projects"][0]["reviews"][0]["id"]
-        # Recreate the saved report for an open, non-draft PR under the old opt-out.
-        with sqlite3.connect(Path(self.folder) / "data.db") as db:
-            db.execute(
-                """UPDATE reviews SET result=json_set(
-                   json_remove(result,'$.scope.includes_text'),
-                   '$.draft',json('false'),'$.push_fixes',json('false')) WHERE id=?""",
-                (review,),
-            )
-        host = Host(self)
-        host.bug()
-        with (
-            patch("subprocess.Popen") as start,
-            patch("worker.github", side_effect=host.github),
-            patch("services.github", side_effect=host.github),
-            patch("board.query", side_effect=host.board),
-            patch("worker.connector") as connector,
-        ):
-            start.side_effect = lambda args, **kw: worker.run(
-                args[-3], int(args[-2]), False, ci_only=args[-1] == "ci"
-            )
-            self.assertTrue(self.call("ci_refreshed", review=review)["ok"])
-            connector.assert_not_called()
-            self.assertNotIn("/graphql", host.calls)
-            self.assertIn("Review inputs changed", self.call("dashboard")["projects"][0]["error"])
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-
-    def test_no_unsafe_push(self) -> None:
-        self.setup_project()
-        for scenario in (
-            "draft",
-            "fork",
-            "protected",
-            "failed",
-            "moved",
-            "release",
-            "default",
-            "main",
-            "master",
-            "no_ticket",
-            "ambiguous",
-        ):
-            with self.subTest(scenario=scenario):
-                host = Host(self)
-                host.bug()
-                host.protected = scenario == "protected"
-                host.pr["draft"] = scenario == "draft"
-                host.verified = scenario != "failed"
-                host.moved = scenario == "moved"
-                if scenario in {"release", "default", "main", "master"}:
-                    host.pr["title"] = "APP-1"
-                    host.pr["head"]["ref"] = {
-                        "release": "release/stable",
-                        "default": "trunk",
-                    }.get(scenario, scenario)
-                if scenario == "fork":
-                    host.pr["head"]["repo"]["full_name"] = "fork/app"
-                if scenario == "no_ticket":
-                    host.pr["head"]["ref"] = "unknown"
-                if scenario == "ambiguous":
-                    host.pr["title"] = "APP-2"
-                host.scan(refresh=True)
-                self.assertNotIn("/graphql", host.calls)
-                review = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-                self.assertNotEqual(review["status"], "ready")
-                if scenario in {"failed", "moved"}:
-                    self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
-
     def test_remapping_requires_the_new_repository(self) -> None:
         self.setup_project()
         self.assertTrue(self.call("project_saved", project="a", repository="other/app")["ok"])
         with patch("subprocess.Popen") as start:
-            args = {"project": "a", "repository": "other/app", "number": 7, "refresh": False}
-            self.assertFalse(
-                self.call("pr_review_started", **args, fix_repository="acme/app")["ok"]
-            )
+            args = {"project": "a", "number": 7, "refresh": False}
+            self.assertFalse(self.call("pr_review_started", **args, repository="acme/app")["ok"])
             start.assert_not_called()
-            self.assertTrue(
-                self.call("pr_review_started", **args, fix_repository="other/app")["ok"]
-            )
+            self.assertTrue(self.call("pr_review_started", **args, repository="other/app")["ok"])
             start.assert_called_once()
-
-    def test_write_scan_requires_current_repository(self) -> None:
-        self.setup_project()
-        with patch("subprocess.Popen") as start:
-            for repo in ("", "other/app"):
-                reply = self.call(
-                    "pr_review_started",
-                    project="a",
-                    repository="acme/app",
-                    number=7,
-                    refresh=False,
-                    fix_repository=repo,
-                )
-                self.assertFalse(reply["ok"])
-            start.assert_not_called()
 
     def test_one_review_at_a_time_across_projects(self) -> None:
         self.setup_project()
@@ -760,7 +636,6 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
                     repository=repo,
                     number=number,
                     refresh=False,
-                    fix_repository=repo,
                 )
                 self.assertEqual(reply["ok"], accepted)
             self.assertEqual(start.call_count, 1)
@@ -769,68 +644,81 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.setup_project()
         host = Host(self)
         host.scan()
+        original = host.requirement
         host.requirement = "Also handle duplicate input."
         host.scan()
-        self.assertEqual(host.jobs, 4)
+        self.assertEqual((host.jobs, len(host.writes)), (4, 2))
+        host.requirement = original
+        host.scan(refresh=True)
+        self.assertEqual((host.jobs, len(host.writes)), (4, 2))
 
-    def test_new_request_retries_a_blocked_fix_even_without_refresh(self) -> None:
+    def test_board_unavailable_does_not_trigger_a_duplicate_review(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        host.board_offline = True
+        host.scan(error="Board is unavailable. Check your Board share and try again.")
+        self.assertEqual((host.jobs, len(host.writes)), (2, 1))
+        self.assertEqual(self.call("overview")["count"], 1)
+
+    def test_blocked_review_can_be_retried_on_the_same_commit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.stop = "max_tokens"
+        host.scan()
+        host.stop = "end_turn"
+        host.scan()
+        host.scan(refresh=True)
+        self.assertEqual((host.jobs, len(host.writes)), (3, 2))
+        self.assertIn("Verdict: Ready for review", host.writes[-1][1]["body"])
+
+    def test_same_head_with_findings_reuses_review_and_comment(self) -> None:
         self.setup_project()
         host = Host(self)
         host.bug()
-        host.verified = False
         host.scan()
-        self.assertFalse(host.pushed)
-        retry = Host(self)
-        retry.bug()
-        retry.scan()
-        self.assertEqual(retry.calls.count("/graphql"), 1)
-        self.assertEqual(retry.jobs, 5)
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (1, 2, 1))
+        self.assertEqual(self.call("overview")["count"], 1)
+        saved = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(saved["head"], host.pr["head"]["sha"])
+        self.assertEqual(saved["result"]["comment_id"], 123)
 
-    def test_stale_after_push_stops_without_reviewing_other_prs(self) -> None:
+    def test_partial_and_no_code_reports_are_reused_until_inputs_change(self) -> None:
         self.setup_project()
         host = Host(self)
-        host.bug()
-        host.after_push_changed = True
+        host.pr["changed_files"] = 2
         host.scan()
-        rows = self.call("dashboard")["projects"][0]["reviews"]
-        self.assertEqual([r["number"] for r in rows], [7])
-        self.assertEqual(rows[0]["result"]["status"], "blocked")
-        self.assertEqual(host.diffs, 1)
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (1, 2, 1))
+        host.pr["head"]["sha"] = "d" * 40
+        host.pr["changed_files"] = 1
+        host.files[0]["filename"] = "image.png"
+        host.scan()
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 2, 2))
+        self.assertEqual(self.call("overview")["count"], 2)
 
-    def test_changed_ticket_during_verification_blocks_commit(self) -> None:
+    def test_returning_to_an_earlier_head_restores_its_review_and_history(self) -> None:
         self.setup_project()
         host = Host(self)
-        host.bug()
-        host.change_during_verification = True
         host.scan()
-        self.assertIn("/repos/acme/app/actions/runs/42", host.calls)
-        self.assertNotIn("/graphql", host.calls)
-
-    def test_no_second_attempt_on_unresolved_findings(self) -> None:
-        self.setup_project()
-        host = Host(self)
+        host.pr["head"]["sha"] = "d" * 40
         host.bug()
-        host.unresolved = True
         host.scan()
-        self.assertEqual(
-            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "findings"
+        host.pr["head"]["sha"] = "a" * 40
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
+        latest = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(latest["head"], "a" * 40)
+        self.assertEqual(latest["result"]["status"], "ready")
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": str(latest["id"])},
         )
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(host.jobs, 5)
-
-    def test_new_request_retries_unresolved_findings_on_the_same_head(self) -> None:
-        self.setup_project()
-        first = Host(self)
-        first.bug()
-        first.unresolved = True
-        first.scan()
-        retry = Host(self)
-        retry.pr = first.pr
-        retry.sources["src/app.py"] = "return y"
-        retry.next_commit = "e" * 40
-        retry.bug()
-        retry.scan()
-        self.assertEqual(retry.calls.count("/graphql"), 1)
+        self.assertEqual([r["head"] for r in history["reviews"]], ["a" * 40, "d" * 40])
 
     def test_non_code_changes_do_not_consume_recoveries(self) -> None:
         self.setup_project()
@@ -849,98 +737,6 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(result["scope"]["excluded"], 32)
         self.assertEqual(result["scope"]["total"], 1)
         self.assertEqual(result["status"], "ready")
-
-    def test_excluded_changes_do_not_prevent_a_verified_fix(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.files.append({"filename": "logo.png", "status": "added", "changes": 0})
-        host.pr["changed_files"] = 2
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(host.jobs, 5)
-
-    def test_partial_review_fixes_reviewed_code_once_and_still_withholds_ready(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.files.append({"filename": "src/unreadable.py", "changes": 0, "status": "added"})
-        host.pr["changed_files"] = 2
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(host.jobs, 5)
-        for data in host.inputs[:2]:
-            self.assertEqual(list(data["diff"]), ["src/app.py"])
-            self.assertIn("return y", data["repository"]["files"]["src/app.py"]["head"])
-        self.assertEqual(host.inputs[2]["files"], {"src/app.py": "return y\n"})
-        row = self.call("dashboard")["projects"][0]["reviews"][0]
-        latest, original = trick.call(
-            "review_history",
-            app_support=self.folder,
-            env={"TRICK_CALLER_ROLE": "owner"},
-            params={"review": str(row["id"])},
-        )["reviews"]
-        self.assertEqual(original["result"]["fix"], latest["head"])
-        self.assertEqual(original["result"]["verification"], 42)
-        self.assertEqual(latest["result"]["status"], "partial")
-        self.assertFalse(latest["result"]["severity"])
-        for review in (original, latest):
-            result = review["result"]
-            self.assertFalse(result.get("complete"))
-            self.assertEqual(result["scope"]["skipped"][0]["path"], "src/unreadable.py")
-
-    def test_saved_partial_review_explains_how_to_retry_with_fixes(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.pr["changed_files"] = 2
-        host.scan()
-        with sqlite3.connect(Path(self.folder) / "data.db") as db:
-            db.execute(
-                "UPDATE reviews SET result=json_set(result,'$.reason',?)",
-                ("Some files need manual review. Automatic fixes are off.",),
-            )
-        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertIn("Review and fix again", result["reason"])
-        self.assertNotIn("Automatic fixes are off", result["reason"])
-
-    def test_incomplete_file_list_allows_only_one_verified_fix(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.unresolved = True
-        host.pr["changed_files"] = 2
-        host.scan()
-        self.assertEqual(host.calls.count("/graphql"), 1)
-        self.assertEqual(sum(path.endswith("/dispatches") for path in host.calls), 1)
-        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertEqual(result["status"], "partial")
-        self.assertTrue(result["scope"]["list_incomplete"])
-        self.assertEqual(result["severity"], {"medium": 1})
-
-    def test_partial_review_keeps_failed_verification_and_coverage_visible(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.verified = False
-        host.pr["changed_files"] = 2
-        host.scan()
-        self.assertNotIn("/graphql", host.calls)
-        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertEqual(result["status"], "blocked")
-        self.assertTrue(result["scope"]["incomplete"])
-        self.assertIn("Verification failed", result["reason"])
-
-    def test_partial_review_cannot_restore_a_skipped_test_as_the_regression_test(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.files.append({"filename": "tests/test_ship_missing.py", "status": "removed"})
-        host.pr["changed_files"] = 2
-        host.scan()
-        self.assertNotIn("/graphql", host.calls)
-        self.assertFalse(any(path.endswith("/dispatches") for path in host.calls))
-        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
-        self.assertIn("skipped", result["reason"])
 
     def test_recovers_missing_patch_using_merge_base(self) -> None:
         self.setup_project()
@@ -985,6 +781,7 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         host.scan()
         result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
         self.assertEqual(result["status"], "no_code")
+        self.assertIn("Verdict: No reviewable changes", host.writes[-1][1]["body"])
         self.assertEqual(result["scope"]["total"], 0)
         self.assertEqual(result["scope"]["excluded"], len(host.files))
         self.assertFalse(result["scope"]["incomplete"])
@@ -996,169 +793,6 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertTrue(result["scope"]["incomplete"])
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
-
-    def test_django_flag_uses_next_migration_without_rewriting_history(self) -> None:
-        self.setup_project()
-        for newer in (True, False):
-            with self.subTest(newer=newer):
-                host = Host(self)
-                host.workflow = False
-                host.bug()
-                path = "backend/mail/models.py"
-                host.files[0]["filename"] = path
-                host.findings[0]["path"] = path
-                old = "backend/mail/migrations/0004_letter.py"
-                host.files.append(dict(host.files[0], filename=old, status="added"))
-                host.pr["changed_files"] = 2
-                host.migrations = ["0004_letter.py", "__init__.py"]
-                if newer:
-                    host.migrations.append("0005_later.py")
-                host.sources[path] = (
-                    "from django.db import models\nclass Letter(models.Model):\n    pass\n"
-                )
-                host.proposals = [
-                    {
-                        "edits": [
-                            {
-                                "path": path,
-                                "before": "    pass",
-                                "after": (
-                                    "    pending = models.BooleanField("
-                                    "default=False, db_index=True)"
-                                ),
-                            }
-                        ],
-                        "test_path": "tests/test_ship_flag.py",
-                        "test": "def test_flag(): assert not Letter().pending",
-                    }
-                ]
-                host.scan(refresh=True)
-                if newer:
-                    self.assertFalse(host.pushed)
-                    continue
-                self.assertNotIn(old, host.pushed)
-                generated = host.pushed["backend/mail/migrations/0005_letter_pending.py"]
-                self.assertIn("migrations.AddField(", generated)
-                self.assertIn("0004_letter", generated)
-                self.assertIn("db_index=True", generated)
-                self.assertIn("default=False", generated)
-
-    def test_observed_failure_fixes_only_selected_reviewed_sources(self) -> None:
-        self.setup_project()
-        first = Host(self)
-        first.workflow = False
-        first.bug()
-        first.scan()
-        row = self.call("dashboard")["projects"][0]["reviews"][0]
-        for target in ("src/outside.py", "src/app.py ../other.py", "src/app.py"):
-            with self.subTest(target=target):
-                repair = Host(self)
-                repair.pr = first.pr
-                repair.next_commit = "e" * 40
-                repair.workflow = False
-                repair.sources["src/app.py"] = "return x"
-                repair.proposals = [
-                    {
-                        "edits": [
-                            {"path": "src/app.py", "before": "return x", "after": "return x or 0"}
-                        ],
-                        "test_path": "tests/test_ship_empty.py",
-                        "test": "def test_empty(): assert value(None) == 0",
-                    }
-                ]
-                repair.scan(
-                    failure=(
-                        row["id"],
-                        f"Fix source {target}\nEmpty input returned None instead of zero.",
-                    )
-                )
-                if target != "src/app.py":
-                    self.assertFalse(repair.inputs)
-                    self.assertFalse(repair.pushed)
-                    continue
-                self.assertEqual(repair.pushed.get("src/app.py"), "return x or 0")
-                self.assertIn("tests/test_ship_empty.py", repair.pushed)
-                self.assertIn("Empty input returned None", str(repair.inputs[0]["findings"]))
-                self.assertEqual(repair.calls.count("/graphql"), 1)
-                self.assertEqual(repair.jobs, 3)
-
-    def test_reported_failure_corrects_only_own_test_input_and_rechecks(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.workflow = False
-        host.bug()
-        host.scan()
-        row = self.call("dashboard")["projects"][0]["reviews"][0]
-        repair = Host(self)
-        repair.pr = host.pr
-        repair.next_commit = "e" * 40
-        repair.workflow = False
-        path = "src/__tests__/ship_form.test.jsx"
-        original = (
-            'test("submit", () => {\n  const form = renderForm(data());\n'
-            "  expect(form).toBeEnabled();\n});"
-        )
-        repair.sources[path] = original
-        repair.absent.add((path, "a" * 40))
-        repair.files[0].update(filename=path, status="added")
-        repair.proposals = [
-            {"line": "expect(form).toBeEnabled();", "call": "toBeEnabled", "inputs": {"items": []}},
-            {"line": "const form = renderForm(data());", "call": "data", "inputs": {"items": []}},
-        ]
-        repair.scan(failure=(row["id"], "The fixture needs an empty list."))
-        self.assertEqual(repair.pushed, {path: original.replace("data()", 'data({"items": []})')})
-        self.assertEqual(repair.calls.count("/graphql"), 1)
-        self.assertEqual(repair.jobs, 4)
-        self.assertFalse(
-            self.call("test_failure_reported", review=row["id"], evidence="retry")["ok"]
-        )
-
-    def test_documentation_findings_get_context_and_preserve_recorded_results(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.workflow = False
-        host.bug()
-        path = ".issues/APP-1/qa-report.md"
-        notes = "## QA\nObserved the old behavior on Monday.\nResults: 2 passed\n"
-        host.sources[path] = notes
-        host.files.append(dict(host.files[0], filename=path))
-        host.pr["changed_files"] = 2
-        host.findings[0]["path"] = path
-        correction = "The old observation predates the fix. Empty inputs now show a warning."
-        update = {"path": path, "anchor": "old behavior", "note": correction}
-        host.proposals = [
-            {"notes": [{**update, "anchor": "nonexistent text"}]},
-            {"notes": [update]},
-        ]
-        host.scan()
-        self.assertEqual(
-            host.pushed, {path: notes.replace("Monday.", "Monday.\n\n" + correction + "\n")}
-        )
-        self.assertIn("src/app.py", host.inputs[2]["changes"])
-        self.assertEqual(host.jobs, 6)
-        self.assertEqual(host.calls.count("/graphql"), 1)
-
-    def test_prose_corrections_cannot_modify_instructions_or_configuration(self) -> None:
-        self.setup_project()
-        for path in [
-            "AGENTS.md",
-            "docs/SKILL.md",
-            "requirements.txt",
-            "docs/requirements.txt",
-            "app.mdx",
-        ]:
-            host = Host(self)
-            host.bug()
-            host.workflow = False
-            host.sources[path] = "Original instructions"
-            host.files[0]["filename"] = path
-            host.findings[0]["path"] = path
-            host.proposals = [
-                {"notes": [{"path": path, "anchor": "Original", "note": "Changed"}]}
-            ] * 2
-            host.scan(refresh=True)
-            self.assertFalse(host.pushed)
-            self.assertEqual(host.jobs, 2)
 
     def test_source_and_documentation_in_both_passes(self) -> None:
         self.setup_project()
@@ -1197,6 +831,8 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
             ("notes.svg", "src/app.py", "added"),
         ):
             host = Host(self)
+            if status == "removed":
+                host.pr["head"]["sha"] = "d" * 40
             host.files[0].update(filename=new, previous_filename=old, status="renamed")
             host.scan(refresh=True)
             change = host.inputs[0]["diff"]["src/app.py"]
@@ -1230,6 +866,7 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         host.stop = "max_tokens"
         host.scan()
         self.assertEqual(host.jobs, 3)
+        self.assertIn("Verdict: Blocked", host.writes[-1][1]["body"])
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
@@ -1269,71 +906,6 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(len(host.calls), 2)
         self.assertEqual(self.call("overview")["count"], 0)
 
-    def test_squash_only_selected_pr_at_confirmed_revision(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.scan()
-        with (
-            patch("services.credentials", return_value={}),
-            patch("services.HTTPSConnection") as https,
-        ):
-            conn = https.return_value
-            response = conn.getresponse.return_value
-            response.status = 200
-            response.read.side_effect = [
-                json.dumps(host.pr).encode(),
-                json.dumps({"merged": True, "sha": "b" * 40}).encode(),
-            ]
-            reply = self.call(
-                "pr_squash_merged",
-                project="a",
-                repository="acme/app",
-                number=7,
-                head="a" * 40,
-                base="c" * 40,
-            )
-            self.assertEqual(reply, {"ok": True, "sha": "b" * 40})
-            get, put = conn.request.call_args_list
-            self.assertEqual(get.args[:2], ("GET", "/repos/acme/app/pulls/7"))
-            self.assertEqual(put.args[:2], ("PUT", "/repos/acme/app/pulls/7/merge"))
-            self.assertEqual(json.loads(put.args[2]), {"merge_method": "squash", "sha": "a" * 40})
-        self.assertEqual(self.call("overview")["count"], 1)
-
-    def test_no_merge_if_selection_or_live_pr_changed(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.scan()
-        args = {
-            "project": "a",
-            "repository": "acme/app",
-            "number": 7,
-            "head": "a" * 40,
-            "base": "c" * 40,
-        }
-        with patch("services.github") as github:
-            for change in (
-                {"repository": "elsewhere/app"},
-                {"number": 0},
-                {"head": ""},
-                {"base": "?"},
-            ):
-                self.assertFalse(self.call("pr_squash_merged", **(args | change))["ok"])
-            github.assert_not_called()
-            for live_change in (
-                {"draft": True},
-                {"state": "closed"},
-                {"number": 9},
-                {"base": {"ref": "main", "sha": "c" * 40}},
-                {"base": {"ref": "release/next", "sha": "b" * 40}},
-                {"head": {"sha": "d" * 40}},
-            ):
-                github.reset_mock()
-                github.return_value = host.pr | live_change
-                self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
-                self.assertEqual(github.call_count, 1)
-            github.side_effect = [host.pr, {"merged": False}]
-            self.assertFalse(self.call("pr_squash_merged", **args)["ok"])
-
     def test_only_selected_pr_is_read_and_other_results_survive(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1348,7 +920,7 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
     def test_no_bulk_fallback_or_stale_repository(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            args = {"project": "a", "refresh": False, "fix_repository": "acme/app"}
+            args = {"project": "a", "refresh": False}
             self.assertFalse(self.call("review_started", **args)["ok"])
             for fields in (
                 {},
@@ -1390,8 +962,6 @@ class Host:
                 "status": "modified",
             }
         ]
-        self.commit_branch = ""
-        self.next_commit = "d" * 40
         self.progress: list[tuple[int, str]] = []
         self.pr: dict[str, Any] = {
             "number": 7,
@@ -1402,25 +972,15 @@ class Host:
             "draft": False,
             "changed_files": 1,
         }
+        self.board_offline = False
+        self.move_head = False
+        self.reject_comment = False
+        self.writes: list[tuple[str, dict[str, Any]]] = []
         self.calls: list[str] = []
         self.findings: list[dict[str, str]] = []
         self.performance: list[dict[str, str]] = []
         self.ci = "success"
-        self.proposals: list[dict[str, Any]] = []
-        self.sources: dict[str, str] = {}
-        self.absent: set[tuple[str, str]] = set()
-        self.pushed: dict[str, str] = {}
-        self.migrations: list[str] = []
-        self.workflow = True
-        self.verifier = ""
-        self.dispatched = ""
-        self.verified = True
-        self.moved = False
-        self.protected = False
         self.requirement = "Handle missing data."
-        self.after_push_changed = False
-        self.change_during_verification = False
-        self.unresolved = False
         self.stop = "end_turn"
         self.paged = False
 
@@ -1440,6 +1000,13 @@ class Host:
 
     def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
+        if body is not None:
+            self.writes.append((path, body))
+            if path.endswith("/comments"):
+                self.record_progress()
+                if self.reject_comment:
+                    raise Fail("GitHub returned HTTP 403.")
+                return {"id": 123}
         if "/check-runs?" in path:
             runs = (
                 []
@@ -1456,6 +1023,8 @@ class Host:
             )
             return {"total_count": len(runs), "check_runs": runs}
         if "/status?" in path:
+            if self.move_head:
+                self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "f" * 40}}
             return {
                 "sha": self.pr["head"]["sha"],
                 "state": "pending",
@@ -1465,8 +1034,6 @@ class Host:
         if "/pulls?" in path:
             if self.paged and path.endswith("page=1"):
                 return [{**self.pr, "state": "closed"}] * 100
-            if self.after_push_changed:
-                return [self.pr, {**self.pr, "number": 9}]
             return [self.pr, {**self.pr, "number": 8, "base": {"ref": "main"}}]
         if path.endswith("/pulls/9"):
             return {**self.pr, "number": 9, "head": {**self.pr["head"], "sha": "a" * 40}}
@@ -1481,62 +1048,8 @@ class Host:
             return {"merge_base_commit": {"sha": "b" * 40}}
         if path.endswith("/contents/src/app.py?ref=" + "b" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHgK"}
-        if "/branches/" in path:
-            return {"protected": self.protected, "commit": {"sha": self.pr["head"]["sha"]}}
-        if "/contents/backend/mail/migrations?ref=" in path:
-            return [{"name": name} for name in self.migrations]
-        if path == "/repos/acme/app":
-            return {"default_branch": "trunk"}
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHkK"}
-        if "/contents/.github/workflows/ship-verify.yml" in path:
-            return (
-                {
-                    "type": "file",
-                    "encoding": "base64",
-                    "content": base64.b64encode(self.verifier.encode()).decode(),
-                }
-                if self.workflow
-                else None
-            )
-        for name, content in self.sources.items():
-            if "/contents/" + quote(name) + "?ref=" in path:
-                if (name, path.split("?ref=")[1]) in self.absent:
-                    return None
-                return {
-                    "encoding": "base64",
-                    "content": base64.b64encode(content.encode()).decode(),
-                }
-        if path.endswith("/dispatches"):
-            self.record_progress()
-            assert body and body["ref"] == "release/next"
-            self.dispatched = body["inputs"]["files"]
-            return {"workflow_run_id": 42}
-        if path.endswith("/actions/runs/42"):
-            if self.moved:
-                self.pr = {**self.pr, "head": {**self.pr["head"], "sha": "f" * 40}}
-            return {
-                "id": 42,
-                "head_sha": "c" * 40,
-                "event": "workflow_dispatch",
-                "status": "completed",
-                "conclusion": "success" if self.verified else "failure",
-            }
-        if path == "/graphql":
-            self.record_progress()
-            assert body
-            self.pushed = {
-                file["path"]: base64.b64decode(file["contents"]).decode()
-                for file in body["variables"]["input"]["fileChanges"]["additions"]
-            }
-            self.commit_branch = body["variables"]["input"]["branch"]["branchName"]
-            assert body["variables"]["input"]["expectedHeadOid"] == self.pr["head"]["sha"]
-            self.pr = {**self.pr, "head": {**self.pr["head"], "sha": self.next_commit}}
-            if self.after_push_changed:
-                self.pr["head"]["sha"] = "e" * 40
-            if not self.unresolved:
-                self.findings = []
-            return {"data": {"createCommitOnBranch": {"commit": {"oid": self.next_commit}}}}
         if "/contents/" in path:
             return None
         raise AssertionError(path)
@@ -1555,27 +1068,6 @@ class Host:
             self.inputs.append(json.loads(message))
             self.jobs += 1
             return {"job_id": str(self.jobs)}
-        if "files" in self.inputs[-1] and self.proposals:
-            return {
-                "status": "done",
-                "stop_reason": self.stop,
-                "text": json.dumps(self.proposals.pop(0)),
-            }
-        if self.jobs == 3 and self.findings:
-            return {
-                "status": "done",
-                "model": "claude-latest",
-                "text": json.dumps(
-                    {
-                        "edits": [
-                            {"path": "src/app.py", "before": "return y", "after": "return x"}
-                        ],
-                        "test_path": "tests/test_ship_missing.py",
-                        "test": "assert x() == 1",
-                    }
-                ),
-                "stop_reason": self.stop,
-            }
         report: dict[str, Any] = {"summary": "Checked", "findings": self.findings}
         if "ticket" not in self.inputs[-1]:
             report = {
@@ -1592,20 +1084,18 @@ class Host:
         }
 
     def board(self, name: str, **params: str) -> dict[str, Any]:
+        if self.board_offline:
+            raise Fail("Board is unavailable. Check your Board share and try again.")
         if name == "board":
             return {"lanes": [{"cards": [{"key": "APP-1", "id": "1"}]}]}
         assert name == "card" and params["id"] == "1"
-        changed = (
-            self.change_during_verification and "/repos/acme/app/actions/runs/42" in self.calls
-        )
-        return {"key": "APP-1", "description": "New goal" if changed else self.requirement}
+        return {"key": "APP-1", "description": self.requirement}
 
     def scan(
         self,
         refresh: bool = False,
         number: int = 7,
         error: str = "",
-        failure: tuple[int, str] | None = None,
     ) -> None:
 
         with (
@@ -1616,25 +1106,15 @@ class Host:
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),
         ):
-            if failure:
-                start.side_effect = lambda args, **kw: worker.run(
-                    args[-3], int(args[-2]), True, feedback=kw["env"]["SHIP_FAILURE"]
-                )
-                assert self.test.call(
-                    "test_failure_reported", review=failure[0], evidence=failure[1]
-                )["ok"]
-                return
             start.side_effect = lambda args, **kw: worker.run(
                 args[-3], int(args[-2]), bool(int(args[-1]))
             )
-            project = self.test.call("dashboard")["projects"][0]
             assert self.test.call(
                 "pr_review_started",
                 project="a",
                 repository="acme/app",
                 number=number,
                 refresh=refresh,
-                fix_repository=project["repository"],
             )["ok"]
             project = self.test.call("dashboard")["projects"][0]
             assert project["error"] == error, project

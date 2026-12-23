@@ -66,16 +66,13 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
 **Review**:
-Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. A new commit needs a fresh assessment. Each request covers one pull request, even when an **Automatic fix** triggers another review of that same pull request.
+Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review.
 
-**Automatic fix**:
-A change with a regression test that Ship prepares for findings in reviewed code. Starting a **Review** authorizes Ship to push one validated change to the selected pull request’s eligible source branch and review the new revision. A configured verifier must pass before the push.
-
-**Verified fix**:
-An **Automatic fix** whose regression test failed before the change and passed afterward along with the project’s required tests. Without a verifier, the fix is untested at push time.
-
-**Squash and merge**:
-The owner's decision to combine one pull request’s changes into a single commit on the target branch and close the pull request. A **Review** never makes this decision.
+**Verdict**:
+Ship’s conclusion for a reviewed revision. A complete review needs fixes for Medium, High or Critical findings. With passing GitHub checks on that revision, Low findings alone mean Ready with suggestions and no findings mean Ready for review.
 
 **Partial review**:
-A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. Findings in reviewed code can trigger an **Automatic fix**, but the pull request still needs manual inspection and cannot be marked ready on that assessment.
+A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It requires manual inspection and cannot receive a Ready verdict.
+
+**Paco fix request**:
+A Slack message asking Paco to address Medium, High and Critical findings from a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.

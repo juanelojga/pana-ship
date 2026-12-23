@@ -46,6 +46,16 @@ class Handlers(unittest.TestCase):
     def test_overview_counts(self) -> None:
         self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
 
+    def test_install_and_uninstall_ignore_another_tricks_support_folder(self) -> None:
+        foreign = self.data.parent / "com.pana.backstage"
+        foreign.mkdir()
+        marker = foreign / "keep"
+        marker.touch()
+        env = {**self.env, "TRICK_APP_SUPPORT": str(foreign)}
+        for script in ["install.sh", "uninstall.sh"]:
+            subprocess.run(["bash", ROOT / script], env=env, check=True, timeout=30)
+            self.assertEqual(list(foreign.iterdir()), [marker])
+
     def test_uninstall_removes_the_data(self) -> None:
         self.assertTrue(self.data.is_dir())
         subprocess.run(["bash", ROOT / "uninstall.sh"], env=self.env, check=True, timeout=30)
@@ -81,24 +91,10 @@ class Handlers(unittest.TestCase):
             repository="acme/app",
             number=7,
             refresh=False,
-            fix_repository="acme/app",
         )
         self.assertEqual(
             reply, {"ok": False, "error": "Choose a connected project with no review running."}
         )
-
-    def test_pr_squash_merged_replies(self) -> None:
-        self.env["TRICK_CALLER_ROLE"] = "guest"
-        reply = self.run_handler(
-            "EVENT",
-            "pr_squash_merged",
-            project="a",
-            repository="acme/app",
-            number=7,
-            head="a" * 40,
-            base="c" * 40,
-        )
-        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
 
     def test_ci_refreshed_replies(self) -> None:
         reply = self.run_handler("EVENT", "ci_refreshed", review=1)
@@ -110,10 +106,25 @@ class Handlers(unittest.TestCase):
             },
         )
 
-    def test_test_failure_reported_replies(self) -> None:
-        self.env["TRICK_CALLER_ROLE"] = "guest"
-        reply = self.run_handler("EVENT", "test_failure_reported", review=1, evidence="failed")
-        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
+    def test_paco_request_prepared_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_request_prepared", review=1)
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Choose a posted review with Medium or higher findings.",
+            },
+        )
+
+    def test_paco_request_confirmed_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_request_confirmed", review=1)
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Choose a posted review with Medium or higher findings.",
+            },
+        )
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

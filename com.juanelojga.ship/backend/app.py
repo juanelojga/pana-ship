@@ -1,7 +1,6 @@
 """Owner-only Ship handlers. Network work runs outside SQLite transactions."""
 
 import json
-import re
 import subprocess
 import sys
 import time
@@ -11,9 +10,9 @@ from pathlib import Path
 from sqlite3 import Connection, Row
 
 import board
+import review_comment
 import services
 from pana_trick import Fail, Result, Trick
-from repository_context import SECRET
 
 MIGRATIONS = [
     """
@@ -46,12 +45,34 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX review_pushes ON reviews(project,repository,id)
     WHERE json_type(result,'$.fix')='text';
     """,
+    "DROP INDEX IF EXISTS review_pushes;",
+    """
+    CREATE TABLE paco_requests(
+        repository TEXT COLLATE NOCASE, number INTEGER, head TEXT,
+        review INTEGER REFERENCES reviews(id), state TEXT NOT NULL,
+        PRIMARY KEY(repository,number,head)
+    );
+    """,
+    """
+    ALTER TABLE paco_requests ADD COLUMN ticket_id INTEGER;
+    ALTER TABLE paco_requests ADD COLUMN ticket_key TEXT;
+    """,
+    # Earlier drafts asked for a different delivery channel. Require a new Slack preview.
+    """
+    CREATE TABLE IF NOT EXISTS paco_requests(
+        repository TEXT COLLATE NOCASE, number INTEGER, head TEXT,
+        review INTEGER REFERENCES reviews(id), state TEXT NOT NULL,
+        ticket_id INTEGER, ticket_key TEXT,
+        PRIMARY KEY(repository,number,head)
+    );
+    UPDATE paco_requests SET state='earlier_draft' WHERE state='pending';
+    UPDATE projects SET error='' WHERE error='Board requires intake. Check the new card in Board.';
+    """,
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
 BASE = "release/next"
 PAGE = 100
-MAX_EVIDENCE = 2000
 
 
 def owner() -> None:
@@ -106,12 +127,20 @@ def project_saved() -> Result:
 
 def saved_review(row: Row) -> board.Data:
     result = json.loads(row["result"])
-    if result.get("reason") == "Some files need manual review. Automatic fixes are off.":
-        result["reason"] = (
-            "This review skipped automatic fixes. Choose Review and fix again to try them."
-        )
+    # Historical reports remain readable, without obsolete actions or retry instructions.
+    result.pop("fix", None)
+    result.pop("verification", None)
+    if result["status"] == "fixed":
+        result["status"] = "historical"
+    if result.get("reason") and any(
+        term in result["reason"].lower() for term in ("fix", "push", "verifier")
+    ):
+        result["reason"] = "Earlier review. Review this PR again for a current verdict."
+    # Apply today's threshold to saved assessments without editing posted comments.
+    if result["status"] == "findings" and result.get("complete") and result.get("severity"):
+        result["status"] = review_comment.complete_verdict(result, row["head"])
     ci = result.get("ci") or {}
-    if result["status"] == "ready" and (
+    if result["status"] in ("ready", "suggestions") and (
         ci.get("state") != "passed" or ci.get("head") != row["head"]
     ):
         result.update(
@@ -129,28 +158,6 @@ def dashboard_review(row: Row) -> board.Data:
     return review
 
 
-def attach_pushes(conn: Connection, project: board.Data) -> None:
-    """Walk Ship commits backwards from each reviewed head, including saved reviews."""
-    reviews = {r["number"]: r for r in project["reviews"]}
-    heads = {}
-    for number, review in reviews.items():
-        review["pushes"] = []
-        heads[number] = review["head"]
-    for row in conn.execute(
-        """SELECT number,head,json_extract(result,'$.fix') AS pushed,
-           json_extract(result,'$.verification') AS verification
-           FROM reviews WHERE project=? AND repository=? AND json_type(result,'$.fix')='text'
-           ORDER BY id DESC""",
-        (project["id"], project["repository"]),
-    ):
-        number = row["number"]
-        if heads.get(number) == row["pushed"]:
-            if not reviews[number]["pushes"]:
-                reviews[number]["push_verified"] = bool(row["verification"])
-            reviews[number]["pushes"].append(row["pushed"])
-            heads[number] = row["head"]
-
-
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -163,20 +170,28 @@ def dashboard() -> Result:
                     run="",
                     active_pr=None,
                     phase=None,
-                    error="Review interrupted. Start again to resume.",
+                    error=(
+                        "Ticket interrupted. Check Board for the reviewed commit."
+                        if project["phase"] == "ticket"
+                        else "Review interrupted. Start again to resume."
+                    ),
                 )
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
+                CASE WHEN f.review!=r.id AND f.state='pending' THEN 'earlier_draft'
+                     ELSE f.state END AS paco,
+                f.ticket_key,
                 json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
+                LEFT JOIN paco_requests f ON f.repository=r.repository AND f.number=r.number
+                AND f.head=r.head
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
             project["reviews"] = [dashboard_review(r) for r in rows]
-            attach_pushes(conn, project)
             projects.append(project)
     return {"projects": projects}
 
@@ -191,7 +206,7 @@ def review_history() -> Result:
         json_remove(r.result,'$.trusted','$.push_fixes','$.fingerprint') AS result
         FROM queue q JOIN reviews r USING(project,repository,number)
         JOIN projects p ON p.id=q.project AND p.repository=q.repository
-        WHERE p.active=1 AND q.review=? ORDER BY r.id DESC LIMIT 6""",
+        WHERE p.active=1 AND q.review=? ORDER BY current DESC, r.id DESC LIMIT 6""",
             (review,),
         ).fetchall()
     if not rows:
@@ -241,7 +256,6 @@ def pr_review_started() -> Result:
     repository = trick.payload("repository")
     number = trick.payload("number", int)
     refresh = trick.payload("refresh", bool)
-    fix_repository = trick.payload("fix_repository")
     if number < 1:
         raise Fail("Choose a positive PR number.")
     run = uuid.uuid4().hex
@@ -254,12 +268,10 @@ def pr_review_started() -> Result:
             (run, now, number, project, repository, now - LEASE),
         ).rowcount:
             raise Fail("Choose a connected project with no review running.")
-        if fix_repository != repository:
-            raise Fail("The fix must target the selected repository.")
     return launch(run, number, str(int(refresh)))
 
 
-def launch(run: str, number: int, mode: str, *, feedback: str = "") -> Result:
+def launch(run: str, number: int, mode: str) -> Result:
     host_python = "/opt/mano/system/.venv/bin/python"
     try:
         subprocess.Popen(  # noqa: S603
@@ -270,10 +282,7 @@ def launch(run: str, number: int, mode: str, *, feedback: str = "") -> Result:
                 str(number),
                 mode,
             ],
-            env={
-                **{k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
-                "SHIP_FAILURE": feedback,
-            },
+            env={k: v for k, v in trick.env.items() if not k.startswith("TRICK_PAYLOAD_")},
             start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -286,87 +295,21 @@ def launch(run: str, number: int, mode: str, *, feedback: str = "") -> Result:
     return {"run": run}
 
 
-@trick.handler("pr_squash_merged")
-def pr_squash_merged() -> Result:
-    owner()
-    project = trick.payload("project")
-    repository = trick.payload("repository")
-    number = trick.payload("number", int)
-    head = trick.payload("head")
-    base = trick.payload("base")
-    if number < 1 or not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (head, base)):
-        raise Fail("Refresh open PRs and select a valid revision.")
-    with trick.db() as conn:
-        available = conn.execute(
-            """SELECT 1 FROM projects WHERE id=? AND active=1 AND repository=? AND repository!=''
-            AND (run='' OR updated<=?)""",
-            (project, repository, time.time() - LEASE),
-        ).fetchone()
-    if not available:
-        raise Fail("Check the repository and wait for any review to finish.")
-    path = f"/repos/{repository}/pulls/{number}"
-    pr = services.github(path, timeout=10)
-    if (
-        pr["number"] != number
-        or pr["state"] != "open"
-        or pr["draft"] is not False
-        or pr["base"]["ref"] != BASE
-        or pr["base"]["sha"] != base
-        or pr["head"]["sha"] != head
-    ):
-        raise Fail("PR or target changed. Refresh open PRs and check the revision.")
-    try:
-        reply = services.github(
-            path + "/merge", {"merge_method": "squash", "sha": head}, method="PUT", timeout=12
-        )
-    except Fail as exc:
-        raise Fail(
-            "Merge unconfirmed. Check the PR and required checks on GitHub before retrying."
-        ) from exc
-    if not isinstance(reply, dict) or reply.get("merged") is not True or not reply.get("sha"):
-        raise Fail("GitHub did not confirm the merge. Check the PR on GitHub.")
-    return {"sha": reply["sha"]}
-
-
 @trick.handler("ci_refreshed")
 def ci_refreshed() -> Result:
     owner()
     review = trick.payload("review", int)
-    return restart(review)
-
-
-@trick.handler("test_failure_reported")
-def test_failure_reported() -> Result:
-    owner()
-    evidence = trick.payload("evidence").strip()
-    if not evidence or len(evidence) > MAX_EVIDENCE or SECRET.search(evidence):
-        raise Fail("Describe the test failure without secrets in 2,000 characters or fewer.")
-    return restart(trick.payload("review", int), evidence)
-
-
-def restart(review: int, evidence: str = "") -> Result:
     run = uuid.uuid4().hex
     now = int(time.time())
     with trick.db() as conn:
         selected = conn.execute(
-            """SELECT q.project,q.repository,q.number,r.head FROM queue q
+            """SELECT q.project,q.repository,q.number FROM queue q
             JOIN reviews r ON r.id=q.review
             WHERE q.review=? AND json_extract(r.result,'$.complete')=1
-            AND json_extract(r.result,'$.status') IN ('ci','ready','findings')
+            AND json_extract(r.result,'$.status') IN ('ci','ready','findings','suggestions')
             AND json_type(r.result,'$.ci')='object'""",
             (review,),
         ).fetchone()
-        if (
-            evidence
-            and selected
-            and not conn.execute(
-                """SELECT 1 FROM reviews WHERE project=? AND repository=? AND number=?
-               AND json_type(result,'$.fix')='text' AND json_extract(result,'$.fix')=?
-               AND json_extract(result,'$.verification') IS NULL""",
-                (selected["project"], selected["repository"], selected["number"], selected["head"]),
-            ).fetchone()
-        ):
-            raise Fail("Choose an unverified Ship commit.")
         if (
             not selected
             or not conn.execute(
@@ -377,7 +320,7 @@ def restart(review: int, evidence: str = "") -> Result:
                     run,
                     now,
                     selected["number"],
-                    "preparing" if evidence else "ci",
+                    "ci",
                     selected["project"],
                     selected["repository"],
                     now - LEASE,
@@ -385,14 +328,97 @@ def restart(review: int, evidence: str = "") -> Result:
             ).rowcount
         ):
             raise Fail("Select a current completed review and wait for any running review.")
-    if evidence:
-        return launch(
-            run,
-            selected["number"],
-            "repair",
-            feedback=json.dumps({"review": review, "evidence": evidence}),
-        )
     return launch(run, selected["number"], "ci")
+
+
+def fix_review(conn: Connection, review: int) -> Row:
+    row: Row | None = conn.execute(
+        """SELECT r.*,p.prefix FROM reviews r JOIN queue q ON q.review=r.id
+        JOIN projects p ON p.id=r.project AND p.repository=r.repository
+        WHERE r.id=? AND p.active=1 AND (p.run='' OR p.updated<=?)""",
+        (review, time.time() - LEASE),
+    ).fetchone()
+    if row:
+        result = json.loads(row["result"])
+        if (
+            result.get("status") in ("findings", "partial")
+            and review_comment.needs_fixes(result)
+            and result.get("comment_id")
+            and result.get("ticket")
+        ):
+            return row
+    raise Fail("Choose a posted review with Medium or higher findings.")
+
+
+def revision(pr: board.Data) -> tuple[str, str, str, str, bool]:
+    return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
+
+
+def matches_revision(
+    pr: board.Data, number: int, expected: tuple[str, str, str, str, bool]
+) -> bool:
+    return (
+        pr["state"] == "open"
+        and pr["number"] == number
+        and pr["base"]["ref"] == BASE
+        and revision(pr) == expected
+    )
+
+
+def check_fix_revision(row: Row) -> None:
+    result = json.loads(row["result"])
+    pr = services.github(f"/repos/{row['repository']}/pulls/{row['number']}")
+    expected = (row["head"], row["base"], result["branch"], result["title"], result["draft"])
+    if not matches_revision(pr, row["number"], expected) or (
+        board.ticket_key(row["prefix"], pr) != result["ticket"]
+    ):
+        raise Fail("PR changed. Refresh PRs and review the changes.")
+
+
+def live_fix_review() -> Row:
+    owner()
+    review = trick.payload("review", int)
+    with trick.db() as conn:
+        row = fix_review(conn, review)
+    check_fix_revision(row)
+    return row
+
+
+@trick.handler("paco_request_prepared")
+def paco_request_prepared() -> Result:
+    row = live_fix_review()
+    review = row["id"]
+    repo, number, head = row["repository"], row["number"], row["head"]
+    with trick.db() as conn:
+        fix_review(conn, review)
+        if not conn.execute(
+            """INSERT INTO paco_requests(repository,number,head,review,state)
+            VALUES (?,?,?,?,'pending')
+            ON CONFLICT(repository,number,head) DO UPDATE SET review=excluded.review,state='pending'
+            WHERE state='earlier_draft' OR (state='pending' AND review!=excluded.review)""",
+            (repo, number, head, review),
+        ).rowcount:
+            raise Fail("A Paco request already exists for this commit. Check Pana chat.")
+    return {
+        "repository": repo,
+        "number": number,
+        "head": head,
+        "comment_id": json.loads(row["result"])["comment_id"],
+    }
+
+
+@trick.handler("paco_request_confirmed")
+def paco_request_confirmed() -> Result:
+    row = live_fix_review()
+    with trick.db() as conn:
+        fix_review(conn, row["id"])
+        if not conn.execute(
+            """UPDATE paco_requests SET state='confirmed'
+            WHERE repository=? AND number=? AND head=? AND review=? AND state='pending'""",
+            (row["repository"], row["number"], row["head"], row["id"]),
+        ).rowcount:
+            raise Fail("No pending Paco request for this review. Check Pana chat.")
+    return None
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

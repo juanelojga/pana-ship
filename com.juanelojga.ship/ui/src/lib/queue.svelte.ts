@@ -73,11 +73,12 @@ export class Queue {
     this.error = '';
     try {
       await action();
-      this.#generation++;
-      await this.refresh();
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Please try again.';
     } finally {
+      // An event may have persisted even when opening Pana chat failed.
+      this.#generation++;
+      await this.refresh();
       this.busy = false;
     }
   }

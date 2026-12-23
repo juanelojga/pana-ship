@@ -1,6 +1,6 @@
 # Browser and coverage checks for a reviewed repository
 
-Install [ship-browser.yml](ship-browser.yml) in the **target repository** to run its own tests on PRs to `release/next`. Ship reads GitHub check results. Test code runs on GitHub-hosted Ubuntu runners against the PR head. This example is independent of [verified fixes](ship-verify.yml) and requires no push permission.
+Install [ship-browser.yml](ship-browser.yml) in the **target repository** to run its own tests on PRs to `release/next`. Ship reads GitHub check results. Test code runs on GitHub-hosted Ubuntu runners against the PR head.
 
 | Check name | What a pass means |
 | --- | --- |

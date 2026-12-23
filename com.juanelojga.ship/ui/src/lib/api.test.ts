@@ -23,31 +23,25 @@ describe('call', () => {
   });
 });
 
-it('sends typed parameters for a forced review', async () => {
+it('sends typed parameters for a review with a CI refresh', async () => {
   const sendEvent = vi.fn().mockResolvedValue({ ok: true, run: '1' });
   await createApi(stub({ sendEvent })).prReviewStarted({
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
     refresh: true,
-    fix_repository: 'example/workspace',
   });
   expect(sendEvent).toHaveBeenCalledWith('pr_review_started', {
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
     refresh: true,
-    fix_repository: 'example/workspace',
   });
 });
 
-it('binds fixes to the selected repository', async () => {
+it('binds the review to the selected repository', async () => {
   const api = createApi(Trick({ id: 'com.test' }));
-  const mapping = { project: 'demo', repository: 'example/workspace' };
-  await api.projectSaved(mapping);
-  for (const fix_repository of ['', 'other/app']) {
-    await expect(
-      api.prReviewStarted({ ...mapping, number: 211, refresh: false, fix_repository }),
-    ).rejects.toThrow('The fix must target the selected repository.');
-  }
+  await expect(
+    api.prReviewStarted({ project: 'demo', repository: 'other/app', number: 211, refresh: false }),
+  ).rejects.toThrow('Choose a connected project with no review running.');
 });
