@@ -9,7 +9,6 @@ from http.client import HTTPException
 from urllib.parse import quote
 
 import checks
-import fix_ticket
 import patches
 import repository_context
 import review_comment
@@ -36,7 +35,11 @@ test results as independently verified. Mention any context limits."""
 REPORT = """Each report must be {"summary":"short coverage and any uncertainty","findings":[
 {"path":"exact changed filename","severity":"high","evidence":"location, cause and impact",
 "test":"regression check"}]}. Severity must be critical (data loss or outage), high (major
-broken behavior), medium (limited impact) or low (minor defect). Use [] for no findings.
+broken behavior), medium (a concrete but limited functional, data or access-control defect)
+or low (a minor nonblocking observation, such as inaccurate notes or a misleading test name).
+Judge impact, not frequency alone. A user-visible failure of a core acceptance criterion
+or a realistic path to unintended privileged access warrants at least medium. Do not inflate
+speculative risks. Use [] for no findings.
 Do not duplicate findings across sections. Do not claim runtime evidence from source alone."""
 SECTIONS = ("standards", "security", "performance", "coverage", "ux")
 TECHNICAL = (
@@ -133,7 +136,7 @@ def validate_report(data: Data, context: Data) -> Data:
     }
 
 
-def distinct_findings(result: Data) -> list[Data]:
+def distinct_findings(result: Data) -> None:
     issues: list[Data] = []
     for name in (*SECTIONS, "requirements"):
         unique: list[Data] = []
@@ -143,7 +146,6 @@ def distinct_findings(result: Data) -> list[Data]:
                 unique.append(issue)
         result[name]["findings"] = unique
     result["severity"] = dict(Counter(issue["severity"] for issue in issues))
-    return issues
 
 
 def current(root: str, pr: Data) -> Data:
@@ -205,7 +207,7 @@ def matching_review(
                AND json_extract(r.result,'$.branch')=? AND json_extract(r.result,'$.title')=?
                AND json_extract(r.result,'$.draft')=? AND (?=0 OR q.review=r.id)
                AND json_extract(r.result,'$.status') IN
-                   ('ready','ci','findings','partial','no_code')
+                   ('ready','ci','findings','suggestions','partial','no_code')
                ORDER BY r.id DESC""",
             (project["id"], project["repository"], pr["number"], *revision(pr), ci_only),
         ).fetchall()
@@ -234,8 +236,8 @@ def cached(
     root = "/repos/" + project["repository"]
     if old.get("ci") and (ci_only or refresh or not old.get("comment_id")):
         old["ci"] = checks.collect(root, pr["head"]["sha"])
-        if old["status"] in ("ready", "ci"):
-            old["status"] = "ready" if old["ci"]["state"] == "passed" else "ci"
+    if old.get("complete") and "severity" in old:
+        old["status"] = review_comment.complete_verdict(old, pr["head"]["sha"])
     current(root, pr)
     # A force-push can return a PR to a previously assessed revision.
     with trick.db() as db:
@@ -322,18 +324,14 @@ class Scan:
                 {**context, "ticket": card},
             )
             result["requirements"] = validate_report(requirements, context)
-            issues = distinct_findings(result)
+            distinct_findings(result)
             result["ci"] = checks.collect(self.root, pr["head"]["sha"])
             current(self.root, pr)
             if scope["incomplete"]:
                 result["status"] = "partial"
             else:
                 result["complete"] = True
-                result["status"] = (
-                    "findings"
-                    if issues
-                    else ("ready" if result["ci"]["state"] == "passed" else "ci")
-                )
+                result["status"] = review_comment.complete_verdict(result, pr["head"]["sha"])
         except Fail as exc:
             result.update(status="blocked", reason=exc.message)
         except Exception:
@@ -377,33 +375,27 @@ class Scan:
             )
 
 
-def run(
-    run_id: str, number: int, refresh: bool, *, ci_only: bool = False, ticket: str = ""
-) -> None:
+def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> None:
     with trick.db() as db:
         row = db.execute("SELECT * FROM projects WHERE run=?", (run_id,)).fetchone()
     if not row:
         return
     error = ""
     try:
-        if ticket:
-            fix_ticket.create(run_id, number, replace=ticket == "replace")
-        else:
-            Scan(dict(row)).start(number, refresh, ci_only=ci_only)
+        Scan(dict(row)).start(number, refresh, ci_only=ci_only)
     except Fail as exc:
         error = exc.message
     except Exception:
-        error = (
-            "Ticket interrupted. Check Board before taking further action."
-            if ticket
-            else "Review interrupted. Check GitHub and retry."
-        )
+        error = "Review interrupted. Check GitHub and retry."
     with trick.db() as db:
         if error and ci_only:
             db.execute(
-                """UPDATE reviews SET result=json_set(result,'$.status','ci',
+                """UPDATE reviews SET result=json_set(result,'$.status',
+                  CASE WHEN json_extract(result,'$.status')='findings'
+                       THEN 'findings' ELSE 'ci' END,
                   '$.ci.state','unknown','$.ci.summary',?,'$.ci.checks',json('[]'),'$.ci.checked',?)
-                  WHERE json_extract(result,'$.status') IN ('ready','ci') AND id IN
+                  WHERE json_extract(result,'$.status') IN ('ready','ci','suggestions','findings')
+                  AND id IN
                   (SELECT q.review FROM queue q JOIN projects p ON q.project=p.id
                    WHERE p.run=? AND q.repository=p.repository AND q.number=?)""",
                 (error, time.time(), run_id, number),
@@ -421,5 +413,4 @@ if __name__ == "__main__":
         int(sys.argv[2]),
         sys.argv[3] == "1",
         ci_only=sys.argv[3] == "ci",
-        ticket=sys.argv[3] if sys.argv[3] in ("ticket", "replace") else "",
     )

@@ -22,7 +22,15 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'historical' | 'partial' | 'no_code' | 'ci';
+    status:
+      | 'ready'
+      | 'suggestions'
+      | 'findings'
+      | 'blocked'
+      | 'historical'
+      | 'partial'
+      | 'no_code'
+      | 'ci';
     scope?: {
       reviewed: number;
       total: number;
@@ -61,7 +69,7 @@ export interface Project {
   repository: string;
   run: string;
   active_pr?: number | null;
-  phase?: 'reviewing' | 'requirements' | 'commenting' | 'ticket' | 'ci' | null;
+  phase?: 'reviewing' | 'requirements' | 'commenting' | 'ci' | null;
   scanned: number;
   error: string;
   reviews: Review[];
@@ -79,8 +87,6 @@ export type Pull = {
   draft: boolean;
 };
 export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more: boolean };
-
-export type FixTicketPreviewReply = Result & { title: string; description: string };
 
 // pana:types (npm run trick:add inserts reply types above this line)
 
@@ -111,13 +117,14 @@ export function createApi(trick: TrickSdk) {
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
     pacoRequestPrepared: async (input: { review: number }) => {
-      const { repository, number, head } = await call(
-        trick.sendEvent<Result & { repository: string; number: number; head: string }>(
-          'paco_request_prepared',
-          input,
-        ),
+      const { repository, number, head, comment_id } = await call(
+        trick.sendEvent<
+          Result & { repository: string; number: number; head: string; comment_id: number }
+        >('paco_request_prepared', input),
       );
-      const message = `Prepare Paco fixes for Ship review ${input.review}, ${repository} #${number}, head ${head}. Use ${trick.id} SKILL.md and review_history. Ask me to confirm. Relay to the existing session only after my yes and paco_request_confirmed succeeds. Stop if SHA changed. No new PR or merge.`;
+      const url = `https://github.com/${repository}/pull/${number}#issuecomment-${comment_id}`;
+      const prompt = `Draft a Slack request to @Paco for Ship review ${input.review}, PR #${number}, head ${head}. Use ${trick.id} SKILL.md and review_history. Medium, High and Critical only, same branch. Stop if SHA changed. No new PR or merge. Show channel and text. Ask me to confirm. Send only after my yes and paco_request_confirmed succeeds.`;
+      const message = prompt.length + url.length < 500 ? prompt + ' ' + url : prompt;
       try {
         await trick.notify(message, { spawnSession: true, showChat: true });
       } catch {
@@ -126,10 +133,6 @@ export function createApi(trick: TrickSdk) {
         );
       }
     },
-    fixTicketPreview: (input: { review: string }) =>
-      call(trick.query<FixTicketPreviewReply>('fix_ticket_preview', input)),
-    fixTicketStarted: (input: { review: number; replace_pending: boolean }) =>
-      call(trick.sendEvent<Result & { run: string }>('fix_ticket_started', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

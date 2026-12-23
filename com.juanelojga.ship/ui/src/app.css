@@ -188,11 +188,3 @@ summary {
 #review-description {
   overflow-wrap: anywhere;
 }
-.ticket-preview {
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-}
-.ticket-body {
-  white-space: pre-wrap;
-  font-size: var(--pana-font-size-secondary);
-}

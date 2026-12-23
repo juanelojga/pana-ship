@@ -162,7 +162,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review changes PR #208' });
   expect(screen.getByText('Earlier revision')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Request fixes from Paco/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Draft Slack request for Paco/ })).toBeNull();
   const dialog = reviewDialog();
   await fireEvent.click(review);
   expect(start).not.toHaveBeenCalled();
@@ -419,12 +419,47 @@ it('shows a newly confirmed comment while review details stay open', async () =>
   expect(link.getAttribute('href')).toContain('/pull/208#issuecomment-987');
 });
 
+it('shows Low suggestions without a Slack request, including partial reviews', async () => {
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const r = projects[0].reviews.find((row) => row.id === 4)!;
+  r.result.severity = { low: 4 };
+  r.result.status = 'suggestions';
+  r.result.scope = undefined;
+  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  render(App, { api });
+  expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
+  expect(screen.getByText('4 low')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Draft Slack/ })).toBeNull();
+  cleanup();
+  r.result.status = 'partial';
+  localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
+  render(App, { api });
+  expect(await screen.findByText('Partial review')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Draft Slack/ })).toBeNull();
+  await expect(api.pacoRequestPrepared({ review: 4 })).rejects.toThrow(/Medium/);
+});
+
+it('requires a Slack draft before confirming an older request', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const api = createApi(sdk);
+  const { projects } = await api.dashboard();
+  const key = 'example/workspace:208:' + 'a2d28c3'.padEnd(40, '0');
+  localStorage.setItem(
+    'mock-com.juanelojga.ship-v5',
+    JSON.stringify({ projects, requests: { [key]: { state: 'pending', review: 4 } } }),
+  );
+  expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toMatchObject({ ok: false });
+  expect(await sdk.sendEvent('paco_request_prepared', { review: 4 })).toMatchObject({ ok: true });
+  expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toEqual({ ok: true });
+});
+
 it('opens Pana for Paco request owner confirmation once per posted review with findings', async () => {
   const sdk = Trick({ id: 'com.test' });
   const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
   const api = createApi(sdk);
   render(App, { api });
-  const name = /Request fixes from Paco/;
+  const name = /Draft Slack request for Paco/;
   const button = await screen.findByRole('button', { name });
   expect(screen.getAllByRole('button', { name })).toHaveLength(1);
   expect(notify).not.toHaveBeenCalled();
@@ -436,6 +471,12 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
   expect(options).toEqual({ spawnSession: true, showChat: true });
   for (const text of [
     'review 4',
+    'Slack',
+    '@Paco',
+    'Medium, High and Critical',
+    'https://github.com/example/workspace/pull/208#issuecomment-104',
+    'same branch',
+    'paco_request_confirmed',
     'example/workspace',
     '#208',
     'a2d28c3'.padEnd(40, '0'),
@@ -444,6 +485,8 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
     expect(message).toContain(text);
   expect(message.length).toBeLessThanOrEqual(500);
   expect(message).not.toContain('invoice');
+  expect(message).not.toMatch(/Engineering Loop|existing session|reply_to_ask/i);
+  expect(screen.queryByText('Create fix ticket')).toBeNull();
   cleanup();
   render(App, { api: setup() });
   expect(await screen.findByText(/Continue in Pana chat/)).toBeTruthy();
@@ -454,9 +497,11 @@ it('keeps the pending Paco request recoverable if chat cannot open', async () =>
   const sdk = Trick({ id: 'com.test' });
   const notify = vi.spyOn(sdk, 'notify').mockRejectedValue(new Error('offline'));
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(await screen.findByRole('button', { name: /Request fixes from Paco/ }));
+  await fireEvent.click(
+    await screen.findByRole('button', { name: /Draft Slack request for Paco/ }),
+  );
   expect(await screen.findByText(/Continue in Pana chat.*review 4/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Request fixes from Paco/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Draft Slack request for Paco/ })).toBeNull();
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
@@ -468,7 +513,9 @@ it('does not notify Pana when the live PR changes before a Paco request', async 
     error: 'PR changed. Refresh PRs and review the changes.',
   });
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(await screen.findByRole('button', { name: /Request fixes from Paco/ }));
+  await fireEvent.click(
+    await screen.findByRole('button', { name: /Draft Slack request for Paco/ }),
+  );
   expect(await screen.findByText(/PR changed. Refresh PRs/)).toBeTruthy();
   expect(notify).not.toHaveBeenCalled();
 });
@@ -487,81 +534,5 @@ it('keeps one confirmed Paco request across reviews of the same repository, PR a
   expect((await api.dashboard()).projects[1].reviews[0].paco).toBe('confirmed');
   await expect(api.pacoRequestPrepared({ review: 5 })).rejects.toThrow(
     'A Paco request already exists',
-  );
-});
-
-it('previews a Board ticket and creates one only after explicit confirmation', async () => {
-  const sdk = Trick({ id: 'com.test' });
-  const notify = vi.spyOn(sdk, 'notify');
-  const send = vi.spyOn(sdk, 'sendEvent');
-  const api = createApi(sdk);
-  render(App, { api });
-  const dialog = reviewDialog();
-  const btn = await screen.findByRole('button', { name: 'Create fix ticket for PR #208' });
-  await fireEvent.click(btn);
-  await waitFor(() => expect(dialog.open).toBe(true));
-  for (const text of [
-    'APP-84',
-    'example/workspace',
-    'Removing the final item',
-    'Acceptance criteria',
-    'To Do',
-    'assigned to you',
-    'separate PR',
-  ])
-    expect(dialog.textContent).toContain(text);
-  await closeDialog(dialog, 'cancel');
-  expect(send).not.toHaveBeenCalled();
-  await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
-  await fireEvent.click(btn);
-  await waitFor(() => expect(dialog.open).toBe(true));
-  await closeDialog(dialog, 'confirm');
-  expect(await screen.findByText(/APP-209.*To Do/)).toBeTruthy();
-  expect(send).toHaveBeenCalledExactlyOnceWith('fix_ticket_started', {
-    review: 4,
-    replace_pending: false,
-  });
-  expect(notify).not.toHaveBeenCalled();
-  expect(
-    screen.queryByRole('button', { name: /Request fixes from Paco|Create fix ticket/ }),
-  ).toBeNull();
-});
-
-it('warns before replacing a Paco draft with a Board ticket and blocks a late relay', async () => {
-  const sdk = Trick({ id: 'com.test' });
-  await sdk.sendEvent('paco_request_prepared', { review: 4 });
-  const api = createApi(sdk);
-  const start = vi.spyOn(api, 'fixTicketStarted');
-  render(App, { api });
-  const dialog = reviewDialog();
-  await fireEvent.click(
-    await screen.findByRole('button', { name: 'Create fix ticket for PR #208' }),
-  );
-  await waitFor(() => expect(dialog.open).toBe(true));
-  expect(dialog.textContent).toContain('replaces your pending Paco draft');
-  await closeDialog(dialog, 'confirm');
-  expect(start).toHaveBeenCalledExactlyOnceWith({ review: 4, replace_pending: true });
-  expect(await screen.findByText(/APP-209.*To Do/)).toBeTruthy();
-  expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toMatchObject({ ok: false });
-});
-
-it('blocks empty and oversized fix ticket previews', async () => {
-  const api = setup();
-  const { projects } = await api.dashboard();
-  const row = projects[0].reviews.find((r) => r.id === 4)!;
-  const key = 'mock-com.juanelojga.ship-v5';
-  localStorage.setItem(key, JSON.stringify({ projects }));
-  await expect(api.fixTicketPreview({ review: '4' })).rejects.toThrow(
-    'Choose a review with findings.',
-  );
-  row.result.standards = {
-    summary: 'Review',
-    findings: [
-      { severity: 'high', path: 'src/app.py', evidence: 'x'.repeat(20000), test: 'Check' },
-    ],
-  };
-  localStorage.setItem(key, JSON.stringify({ projects }));
-  await expect(api.fixTicketPreview({ review: '4' })).rejects.toThrow(
-    'The findings are too long for one Board ticket.',
   );
 });

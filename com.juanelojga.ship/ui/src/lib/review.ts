@@ -36,6 +36,9 @@ export function hasFixes({ result }: Review) {
     (result.status === 'findings' || result.status === 'partial') &&
     !!result.ticket &&
     !!result.comment_id &&
-    Object.values(result.severity ?? {}).some((count) => count > 0)
+    (result.severity?.critical ?? 0) +
+      (result.severity?.high ?? 0) +
+      (result.severity?.medium ?? 0) >
+      0
   );
 }

@@ -14,17 +14,13 @@ The list shows the short SHA of the last reviewed commit. Ship stores the full S
 
 Choose **Review changes** for a new revision or **Retry review** after a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
 
-## Request fixes from Paco
+## Request fixes on Slack
 
-Choose **Request fixes from Paco** on a current posted review with findings, including partial reviews. Ship checks the PR on GitHub and opens Pana chat with the review ID, repository, PR number and commit. If chat doesn't open, ask Pana to “Continue the Paco request for Ship review 42” using the ID shown on the row.
+Choose **Draft Slack request for Paco** on a current, posted review with Medium, High or Critical findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
 
-Pana checks for an existing Engineering Loop build session on the active ticket and asks you to confirm. Ship checks the PR again before Pana can relay the fixes. A confirmed request prevents a second relay through Ship for the same repository, PR and head SHA. Check chat for delivery, especially if the relay fails. Confirmation alone does not mean Paco received the request or finished the work. Choose **Refresh PRs** after a push, then **Review changes**.
+Pana shows the Slack destination and exact message for your confirmation. The draft links the specific GitHub comment and asks @Paco to address only Medium and higher findings on the same branch, stop if the reviewed SHA changed, and report the pushed commit without opening a new PR or merging. Ship checks the revision again before Pana can send. Only one confirmation is allowed per repository, PR and head. Check Pana chat for delivery. A confirmed request does not prove that Slack received it or that Paco finished the work.
 
-## Create a fix ticket
-
-For separate work, choose **Create fix ticket** on a posted review with findings. Check the title, findings, acceptance criteria, PR link and reviewed commit before confirming **Create ticket**. The shared Board needs edit access, a matching member and one active cycle. Ship creates the card in Backlog, assigns it to your Board account, checks the card and PR again, then moves it to To Do. Engineering Loop can pick up eligible tickets on a configured project and open a separate PR without another approval.
-
-Ship allows one route per repository, PR and commit. You can explicitly replace a pending Paco draft with a ticket. A confirmed Paco request blocks ticket creation. If Board delivery is uncertain, Ship blocks another request. Check Board for the displayed key or the preview title and full commit before taking further action. A card left in Backlog may need manual attention.
+Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review changes**.
 
 ## What Ship reviewed
 
@@ -37,6 +33,8 @@ If a patch is missing or incomplete, Ship tries to compare full text at the merg
 ## Findings and GitHub checks
 
 The first Claude call reviews code and conventions visible in the source, defensive coding practices, performance, test coverage and visual design or UX. The second checks Board requirements independently. Each finding includes severity (critical, high, medium or low), a changed path, evidence and a regression check. These are source assessments. Ship does not run tests, measure performance or inspect browser screenshots on the host.
+
+Only Medium, High or Critical findings trigger **Needs fixes** on a complete review. Low findings remain visible as suggestions. With only Low findings, complete coverage and passing CI, the verdict is **Ready with suggestions**. Otherwise Ship keeps the applicable CI, partial review or blocked warning. The threshold applies locally to saved reviews without posting a replacement comment.
 
 **Ready for review** requires all reviewable changes to be readable, no findings and at least one successful GitHub check run or commit status for the exact head. All reported checks must pass. Missing, pending, failed, cancelled, skipped, neutral or unreadable results withhold Ready. The GitHub connection needs read access to Checks and Commit statuses. Ship reads up to 1,000 results per source and treats incomplete responses as unknown. It cannot infer which required jobs should have been created. GitHub still enforces its own merge rules.
 

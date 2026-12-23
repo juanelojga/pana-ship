@@ -69,13 +69,10 @@ The work item in Board that describes what a pull request should deliver. Its ac
 Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review.
 
 **Verdict**:
-Ship’s conclusion for a reviewed revision. Ready for review requires complete review coverage, no findings and passing GitHub checks on that revision.
+Ship’s conclusion for a reviewed revision. A complete review needs fixes for Medium, High or Critical findings. With passing GitHub checks on that revision, Low findings alone mean Ready with suggestions and no findings mean Ready for review.
 
 **Partial review**:
 A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It requires manual inspection and cannot receive a Ready verdict.
 
 **Paco fix request**:
-An owner’s request for Paco to address the findings of a **Review** on the existing pull request branch. The owner confirms it in **Pana** before it goes to the build session for the **Board ticket**.
-
-**Fix ticket**:
-A separate **Board ticket** for findings from one reviewed pull request revision. It can lead to its own branch and pull request. A confirmed **Paco fix request** and a fix ticket are mutually exclusive for that revision.
+A Slack message asking Paco to address Medium, High and Critical findings from a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.

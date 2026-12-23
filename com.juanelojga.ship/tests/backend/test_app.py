@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 import json
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -64,6 +61,109 @@ class Ship(unittest.TestCase):
                 trick.call(name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "guest"})["ok"]
             )
 
+    def test_low_findings_are_suggestions_without_a_fix_request(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.scan()
+        host.scan()
+        self.assertEqual(host.jobs, 2)
+        self.assertEqual(len(host.writes), 1)
+        body = host.writes[0][1]["body"]
+        self.assertIn("Verdict: Ready with suggestions", body)
+        self.assertIn("1 low", body)
+        self.assertIn("Missing y", body)
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "suggestions")
+        self.assertEqual(result["severity"], {"low": 1})
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+
+    def test_saved_low_review_respects_ci_without_reposting(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.ci = "missing"
+        host.scan()
+        self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
+        )
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": "1"},
+        )
+        self.assertEqual(history["reviews"][0]["result"]["status"], "ci")
+        host.ci = "success"
+        host.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "suggestions"
+        )
+        host.ci = "failure"
+        host.scan(refresh=True)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
+        )
+        self.assertEqual((host.jobs, len(host.writes)), (2, 1))
+
+    def test_failed_ci_recheck_invalidates_legacy_low_only_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.findings[0]["severity"] = "low"
+        host.scan()
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+            db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "suggestions"
+        )
+        with (
+            patch("worker.github", side_effect=Fail("Offline")),
+            patch("subprocess.Popen") as start,
+        ):
+            start.side_effect = lambda args, **kw: worker.run(
+                args[-3], int(args[-2]), False, ci_only=True
+            )
+            self.assertTrue(self.call("ci_refreshed", review=1)["ok"])
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["status"], "ci")
+        self.assertEqual(row["result"]["ci"]["state"], "unknown")
+
+    def test_mixed_severities_keep_a_blocking_verdict(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.performance = [dict(host.findings[0], severity="low", evidence="Minor")]
+        for severity in ("medium", "high", "critical"):
+            host.findings[0]["severity"] = severity
+            host.requirement = severity
+            host.scan()
+            body = host.writes[-1][1]["body"]
+            self.assertIn("Verdict: Needs fixes", body)
+            self.assertIn("1 " + severity, body)
+            self.assertIn("1 low", body)
+
+    def test_an_older_draft_needs_a_new_slack_confirmation(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            # Simulate upgrading an installation with an unconfirmed session draft.
+            with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
+                db.execute("PRAGMA user_version=8")
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "pending")
+            self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
+
     def test_paco_prepares_one_request_for_a_posted_review_with_findings(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -73,7 +173,13 @@ class Ship(unittest.TestCase):
         with patch("services.github", side_effect=host.github):
             self.assertEqual(
                 self.call("paco_request_prepared", review=1),
-                {"ok": True, "repository": "acme/app", "number": 7, "head": "a" * 40},
+                {
+                    "ok": True,
+                    "repository": "acme/app",
+                    "number": 7,
+                    "head": "a" * 40,
+                    "comment_id": 123,
+                },
             )
             self.assertEqual(host.calls, ["/repos/acme/app/pulls/7"])
             self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
@@ -140,160 +246,6 @@ class Ship(unittest.TestCase):
             host.pr["head"]["sha"] = "e" * 40
             host.scan()
             self.assertTrue(self.call("paco_request_prepared", review=3)["ok"])
-
-    def test_fix_ticket_preview_contains_the_review_and_no_writes(self) -> None:
-        self.setup_project()
-        host = Host(self)
-        host.bug()
-        host.findings[0]["test"] = 'password = "private-value"'
-        host.scan()
-        with patch("subprocess.run") as command:
-            preview = trick.call(
-                "fix_ticket_preview",
-                app_support=self.folder,
-                env={"TRICK_CALLER_ROLE": "owner"},
-                params={"review": "1"},
-            )
-            command.assert_not_called()
-        self.assertTrue(preview["ok"], preview)
-        self.assertIn("APP-1", preview["description"])
-        for detail in (
-            "https://github.com/acme/app/pull/7",
-            "a" * 40,
-            "src/app.py",
-            "Missing y",
-            "Acceptance criteria",
-            "sensitive text omitted",
-        ):
-            self.assertIn(detail, preview["description"])
-        self.assertNotIn("private-value", preview["description"])
-        self.assertIsNone(self.call("dashboard")["projects"][0]["reviews"][0]["paco"])
-
-    def test_fix_ticket_assigns_active_cycle_in_backlog_then_moves_to_todo(self) -> None:
-        board = TicketBoard(self)
-        self.assertTrue(board.start()["ok"])
-        self.assertEqual(board.project()["error"], "")
-        self.assertEqual(board.events, ["card_added", "card_updated", "card_moved"])
-        self.assertEqual(board.card["lane_key"], "todo")
-        self.assertEqual(board.card["board_id"], 13)
-        self.assertEqual(board.card["cycle_id"], 101)
-        self.assertEqual(board.card["assignees"], ["member"])
-        self.assertIn("Empty input", board.card["description"])
-        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-123")
-        self.assertEqual(len(board.host.writes), 1)
-        self.assertFalse(board.start()["ok"])
-        with patch("services.github", side_effect=board.host.github):
-            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
-        self.assertEqual(board.events.count("card_added"), 1)
-
-    def test_fix_ticket_reconciles_lost_reply_without_creating_a_second_card(self) -> None:
-        board = TicketBoard(self)
-        board.lost_reply = True
-        self.assertTrue(board.start()["ok"])
-        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-123")
-        self.assertEqual(board.card["lane_key"], "backlog")
-        self.assertTrue(board.project()["error"])
-        self.assertFalse(board.start()["ok"])
-        self.assertEqual(board.events, ["card_added"])
-
-    def test_fix_ticket_never_promotes_a_wrong_card(self) -> None:
-        board = TicketBoard(self)
-        board.wrong_card = {"board_id": 19}
-        self.assertTrue(board.start()["ok"])
-        self.assertTrue(board.project()["error"])
-        self.assertNotIn("card_moved", board.events)
-        self.assertEqual(board.project()["reviews"][0]["paco"], "board_pending")
-
-    def test_fix_ticket_sets_cycle_if_board_did_not_apply_it_at_creation(self) -> None:
-        board = TicketBoard(self)
-        board.ignore_cycle = True
-        board.start()
-        self.assertEqual(board.project()["error"], "")
-        self.assertEqual(board.card["cycle_id"], 101)
-        self.assertEqual(board.events[-2:], ["card_cycle_set", "card_moved"])
-
-    def test_fix_ticket_stops_before_todo_if_active_cycle_changes(self) -> None:
-        board = TicketBoard(self)
-        board.move_cycle = True
-        board.start()
-        self.assertEqual(board.card["lane_key"], "backlog")
-        self.assertTrue(board.project()["error"])
-
-    def test_fix_ticket_requires_explicit_switch_and_blocks_late_paco_confirmation(self) -> None:
-        board = TicketBoard(self)
-        with patch("services.github", side_effect=board.host.github):
-            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
-            self.assertFalse(board.start()["ok"])
-            self.assertEqual(board.events, [])
-            self.assertTrue(board.start(replace=True)["ok"])
-            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
-            self.assertEqual(board.events.count("card_added"), 1)
-
-    def test_fix_ticket_cannot_replace_confirmed_paco_request(self) -> None:
-        board = TicketBoard(self)
-        with patch("services.github", side_effect=board.host.github):
-            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
-            self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
-        self.assertFalse(board.start(replace=True)["ok"])
-        self.assertEqual(board.events, [])
-
-    def test_fix_ticket_stops_on_new_head_before_creation_or_promotion(self) -> None:
-        board = TicketBoard(self)
-        with patch.dict(board.host.pr["head"], {"sha": "b" * 40}):
-            board.start()
-            self.assertIn("PR changed", board.project()["error"])
-            self.assertEqual(board.events, [])
-        board.move_head = True
-        board.start()
-        self.assertIn("PR changed", board.project()["error"])
-        self.assertEqual(board.card["lane_key"], "backlog")
-        self.assertFalse(board.start()["ok"])
-
-    def test_fix_ticket_needs_a_single_active_cycle_and_member(self) -> None:
-        board = TicketBoard(self)
-        change: dict[str, Any]
-        for change in ({"cycles": []}, {"cycles": board.view["cycles"] * 2}, {"members": []}):
-            with patch.dict(board.view, change):
-                board.start()
-                self.assertTrue(board.project()["error"])
-                self.assertEqual(board.events, [])
-        board.start()
-        self.assertEqual(board.card["lane_key"], "todo")
-
-    def test_fix_ticket_can_replace_a_draft_from_an_earlier_review_of_the_same_head(self) -> None:
-        board = TicketBoard(self)
-        with patch("services.github", side_effect=board.host.github):
-            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
-        board.host.requirement = "New requirements"
-        board.host.scan(project_id="13")
-        self.assertEqual(board.project()["reviews"][0]["paco"], "earlier_draft")
-        self.assertFalse(board.start(review=2)["ok"])
-        self.assertTrue(board.start(review=2, replace=True)["ok"])
-        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-123")
-
-    def test_fix_ticket_recognizes_an_existing_card_and_prevents_paco_dispatch(self) -> None:
-        board = TicketBoard(self)
-        draft = trick.call(
-            "fix_ticket_preview",
-            app_support=self.folder,
-            env={"TRICK_CALLER_ROLE": "owner"},
-            params={"review": "1"},
-        )
-        board.card = {
-            **draft,
-            "id": 500,
-            "key": "APP-43",
-            "board_id": 13,
-            "lane_key": "todo",
-            "cycle_id": 101,
-            "assignees": ["member"],
-        }
-        board.view["lanes"][1]["cards"].append({"id": 500, "title": draft["title"]})
-        board.start()
-        self.assertEqual(board.events, [])
-        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-43")
-        with patch("services.github", side_effect=board.host.github):
-            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
 
     def test_review_only_comments_on_selected_pr(self) -> None:
         self.setup_project()
@@ -1130,7 +1082,6 @@ class Host:
         refresh: bool = False,
         number: int = 7,
         error: str = "",
-        project_id: str = "a",
     ) -> None:
 
         with (
@@ -1146,83 +1097,10 @@ class Host:
             )
             assert self.test.call(
                 "pr_review_started",
-                project=project_id,
+                project="a",
                 repository="acme/app",
                 number=number,
                 refresh=refresh,
             )["ok"]
             project = self.test.call("dashboard")["projects"][0]
             assert project["error"] == error, project
-
-
-class TicketBoard:
-    def __init__(self, test: Ship) -> None:
-        self.test = test
-        with patch("subprocess.run") as command:
-            command.return_value.stdout = json.dumps(
-                {"boards": [{"id": 13, "prefix": "APP", "github_sync": {"repo": "acme/app"}}]}
-            )
-            assert test.call("projects_synced")["ok"]
-        self.host = Host(test)
-        self.host.bug()
-        self.host.scan(project_id="13")
-        self.card: dict[str, Any] = {}
-        self.events: list[str] = []
-        self.lost_reply = False
-        self.wrong_card: dict[str, Any] = {}
-        self.move_head = False
-        self.ignore_cycle = False
-        self.move_cycle = False
-        self.view: dict[str, Any] = {
-            "board": {"id": 13, "me_id": "member", "my_role": "edit"},
-            "members": [{"id": "member"}],
-            "cycles": [{"id": 101, "is_active": True}],
-            "lanes": [{"key": "backlog", "cards": []}, {"key": "todo", "cards": []}],
-        }
-
-    def command(self, args: list[str], **kwargs: object) -> Any:  # noqa: ANN401
-
-        assert args[2] == "com.camila.board"
-        name = args[3]
-        if args[1] == "query":
-            assert args[4] == ("board_id=13" if name == "board" else "id=500")
-            return SimpleNamespace(
-                stdout=json.dumps(
-                    self.view if name == "board" else {**self.card, **self.wrong_card}
-                )
-            )
-        payload = json.loads(args[4])
-        self.events.append(name)
-        assert payload.pop("via") == "Ship"
-        if name == "card_added":
-            self.card = {**payload, "id": 500, "key": "APP-123"}
-            if self.ignore_cycle:
-                self.card.pop("cycle_id")
-            if self.move_cycle:
-                self.view["cycles"][0]["id"] = 102
-            self.view["lanes"][0]["cards"].append(
-                {"id": 500, "key": "APP-123", "title": payload["title"]}
-            )
-            if self.lost_reply:
-                raise OSError
-            if self.move_head:
-                self.host.pr["head"]["sha"] = "f" * 40
-            return SimpleNamespace(stdout=json.dumps({"id": 500, "key": "APP-123"}))
-        assert payload["id"] == 500
-        self.card.update(payload)
-        return SimpleNamespace(stdout='{"ok":true}')
-
-    def start(self, *, replace: bool = False, review: int = 1) -> dict[str, Any]:
-        with (
-            patch("subprocess.Popen") as launch,
-            patch("subprocess.run", side_effect=self.command),
-            patch("services.github", side_effect=self.host.github),
-        ):
-            launch.side_effect = lambda args, **kw: worker.run(
-                args[-3], int(args[-2]), False, ticket=args[-1]
-            )
-            return self.test.call("fix_ticket_started", review=review, replace_pending=replace)
-
-    def project(self) -> dict[str, Any]:
-        result: dict[str, Any] = self.test.call("dashboard")["projects"][0]
-        return result

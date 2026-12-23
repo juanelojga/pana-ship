@@ -23,8 +23,7 @@
   let reviews = $derived(project?.reviews.filter((r) => r.current) ?? []);
   let running = $derived(store.projects.find((p) => p.run));
   $effect(() => store.watch(running ? 2000 : 10000));
-  let loadingTicket = $state(false);
-  let busy = $derived(store.busy || !!running || loadingTicket);
+  let busy = $derived(store.busy || !!running);
   let listing = $state<{
     project: string;
     repository: string;
@@ -89,6 +88,7 @@
     });
   const states = {
     ready: ['Ready for review', 'success'],
+    suggestions: ['Ready with suggestions', 'success'],
     ci: ['CI unverified', 'warning'],
     blocked: ['Blocked', 'warning'],
     partial: ['Partial review', 'warning'],
@@ -101,7 +101,6 @@
     requirements: 'Checking ticket requirements',
     commenting: 'Posting comment',
     ci: 'Checking CI',
-    ticket: 'Creating Board ticket',
   };
   const ciKinds = [
     { kind: 'security', label: 'Security' },
@@ -138,43 +137,7 @@
     dialog.returnValue = '';
     dialog.showModal();
   }
-  let ticket = $state<{
-    review: number;
-    replace_pending: boolean;
-    prefix: string;
-    title: string;
-    description: string;
-  } | null>(null);
-  async function previewTicket(saved: Review) {
-    if (busy) return;
-    const selectedProject = project.id;
-    loadingTicket = true;
-    store.error = '';
-    try {
-      const preview = await api.fixTicketPreview({ review: String(saved.id) });
-      if (project.id !== selectedProject || !reviews.some((r) => r.id === saved.id)) return;
-      ticket = {
-        ...preview,
-        review: saved.id,
-        replace_pending: saved.paco === 'pending' || saved.paco === 'earlier_draft',
-        prefix: project.prefix,
-      };
-      dialog.returnValue = '';
-      dialog.showModal();
-    } catch (error) {
-      store.error = error instanceof Error ? error.message : 'Could not preview the ticket.';
-    } finally {
-      loadingTicket = false;
-    }
-  }
-  function confirmAction() {
-    if (ticket) {
-      const { review, replace_pending } = ticket;
-      ticket = null;
-      if (dialog.returnValue === 'confirm' && !busy)
-        void store.act(() => api.fixTicketStarted({ review, replace_pending }));
-      return;
-    }
+  function confirmReview() {
     const request = pending;
     pending = null;
     if (dialog.returnValue === 'confirm' && request && !busy)
@@ -426,7 +389,7 @@
         </div>
         <p>{ci.summary}</p>
         {#if ci.checked}<p class="meta">CI checked · {when(ci.checked)}</p>{/if}
-        {#if r.current && ['ci', 'ready', 'findings'].includes(r.result.status)}
+        {#if r.current && ['ci', 'ready', 'findings', 'suggestions'].includes(r.result.status)}
           <div class="row">
             <button
               class="pana-button pana-button--secondary pana-button--sm"
@@ -725,32 +688,26 @@
                           </button>
                         </div>
                       </div>
-                      {#if saved && !outdated(saved, pr) && hasFixes(saved)}
+                      {#if saved && !outdated(saved, pr) && (saved.paco === 'board_done' || saved.paco === 'board_pending')}
+                        <span class="meta" role="status">
+                          {saved.ticket_key || 'Earlier Board request'} · Check Board before requesting
+                          more work.
+                        </span>
+                      {:else if saved && !outdated(saved, pr) && hasFixes(saved)}
                         <div class="row paco">
-                          {#if saved.paco === 'board_done'}
-                            <span class="meta" role="status">
-                              {saved.ticket_key} · Added to To Do and assigned to you
-                            </span>
-                          {:else if saved.paco === 'board_pending'}
-                            <span class="meta" role="status">
-                              {progress ||
-                                'Check Board for ' +
-                                  (saved.ticket_key || 'this ticket') +
-                                  '. To Do not confirmed.'}
-                            </span>
-                          {:else if saved.paco === 'confirmed'}
+                          {#if saved.paco === 'confirmed'}
                             <span class="meta" role="status">
                               Paco request confirmed. Check Pana chat for delivery.
                             </span>
                           {:else if saved.paco === 'pending'}
                             <span class="meta" role="status">
-                              Continue in Pana chat. Ask about Paco fixes for Ship review {saved.id}.
+                              Continue in Pana chat. Ask for the Slack draft for Ship review {saved.id}.
                             </span>
                           {:else}
                             <button
                               type="button"
                               class="pana-button pana-button--primary pana-button--sm"
-                              aria-label="Request fixes from Paco for PR #{pr.number}"
+                              aria-label="Draft Slack request for Paco for PR #{pr.number}"
                               disabled={busy ||
                                 currentList.loading ||
                                 currentList.failed ||
@@ -758,26 +715,10 @@
                               onclick={() =>
                                 store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
                             >
-                              Request fixes from Paco
-                            </button>
-                          {/if}
-                          {#if !saved.paco || saved.paco === 'pending' || saved.paco === 'earlier_draft'}
-                            <button
-                              type="button"
-                              class="pana-button pana-button--secondary pana-button--sm"
-                              aria-label="Create fix ticket for PR #{pr.number}"
-                              disabled={busy ||
-                                currentList.loading ||
-                                currentList.failed ||
-                                store.stale}
-                              onclick={() => previewTicket(saved)}
-                            >
-                              Create fix ticket
+                              Draft Slack request for Paco
                             </button>
                             <span class="meta">
-                              {saved.paco === 'pending' || saved.paco === 'earlier_draft'
-                                ? 'A ticket replaces the pending draft.'
-                                : 'Paco works on this PR. A ticket is separate work.'}
+                              Medium and above only. Confirm the channel and message in Pana chat.
                             </span>
                           {/if}
                         </div>
@@ -842,7 +783,7 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmAction}
+  onclose={confirmReview}
   class="pana-dialog pana-dialog--alert"
   id="review-confirm"
   role="alertdialog"
@@ -854,42 +795,26 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="review-title">
-          {#if ticket}Create fix ticket in {ticket.prefix}?{:else}Review and post to PR #{pending?.number}?{/if}
+          Review and post to PR #{pending?.number}?
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
-      {#if ticket}
-        <div class="stack ticket-preview">
-          <p id="review-description">
-            This ticket will be assigned to you in the active cycle and moved to To Do. Engineering
-            Loop may start work on a separate PR without further approval.
-            {#if ticket.replace_pending}<strong>This replaces your pending Paco draft.</strong>{/if}
-          </p>
-          <strong>{ticket.title}</strong>
-          <p class="ticket-body">{ticket.description}</p>
-        </div>
-      {:else}
-        <span id="review-description">
-          Ship posts a new comment for each new review on <strong>
-            {pending?.repository} #{pending?.number}
-          </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
-          CI results.
-          {#if pending?.refresh}
-            If the inputs are unchanged, Ship reuses the report and any confirmed comment.
-          {/if}
-        </span>
-      {/if}
+      <span id="review-description">
+        Ship posts a new comment for each new review on <strong>
+          {pending?.repository} #{pending?.number}
+        </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
+        CI results.
+        {#if pending?.refresh}
+          If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+        {/if}
+      </span>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button
-        class="pana-button pana-button--primary"
-        value="confirm"
-        disabled={(!pending && !ticket) || busy}
-      >
-        {ticket ? 'Create ticket' : 'Review and post'}
+      <button class="pana-button pana-button--primary" value="confirm" disabled={!pending || busy}>
+        Review and post
       </button>
     </div>
   </form>

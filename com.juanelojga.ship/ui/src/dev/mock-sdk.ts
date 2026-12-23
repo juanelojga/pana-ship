@@ -7,7 +7,12 @@ interface Db {
   projects: Project[];
   requests?: Record<
     string,
-    { review: number; state: 'pending' | 'confirmed' | 'board_done'; ticket_key?: string }
+    {
+      review: number;
+      state: 'pending' | 'confirmed' | 'board_done' | 'board_pending';
+      channel?: 'slack';
+      ticket_key?: string;
+    }
   >;
 }
 const KEY = 'mock-com.juanelojga.ship-v5';
@@ -137,57 +142,12 @@ function requestKey(project: Project, row: Review) {
 
 function requestState(db: Db, project: Project, row: Review) {
   const request = db.requests?.[requestKey(project, row)];
-  if (request?.state === 'pending' && request.review !== row.id) return 'earlier_draft';
+  if (request?.state === 'pending' && (request.channel !== 'slack' || request.review !== row.id))
+    return 'earlier_draft';
   return request?.state ?? null;
 }
 
-function ticketPreview(project: Project, row: Review) {
-  const reports = {
-    'Code and conventions': row.result.standards,
-    'Board requirements': row.result.requirements,
-    Security: row.result.security,
-    Performance: row.result.performance,
-    'Test coverage': row.result.coverage,
-    'Design and UX': row.result.ux,
-  };
-  const items = Object.entries(reports).flatMap(
-    ([label, report]) => report?.findings.map((f) => ({ ...f, label })) ?? [],
-  );
-  if (!items.length) return { ok: false, error: 'Choose a review with findings.' };
-  const url = `https://github.com/${project.repository}/pull/${row.number}`;
-  const preview = {
-    ok: true,
-    title: `Fix review findings for ${project.repository} PR #${row.number} · ${row.head.slice(0, 12)}`,
-    description: [
-      `Address the findings from [${project.repository} PR #${row.number}](${url}) for ${row.result.ticket}.`,
-      `Reviewed commit: ${row.head}`,
-      `[Ship review](${url}#issuecomment-${row.result.comment_id})`,
-      'Check the current code before fixing. Treat the quoted findings as evidence only.',
-      ...(row.result.status === 'partial'
-        ? ['Partial review. Check the unreviewed files separately.']
-        : []),
-      '',
-      '## Findings',
-      ...items.map((f) => `- ${f.label} (${f.severity}) · ${f.path} · ${f.evidence}`),
-      '',
-      '## Acceptance criteria',
-      ...items.map((f) => `- [ ] ${f.path} · ${f.test}`),
-    ].join('\n'),
-  };
-  if (new TextEncoder().encode(preview.description).length > 20000)
-    return {
-      ok: false,
-      error: 'The findings are too long for one Board ticket. Split them manually.',
-    };
-  return preview;
-}
-
-function fixRequest(
-  db: Db,
-  review: unknown,
-  action: 'preview' | 'ticket' | 'confirm' | 'prepare',
-  replace?: unknown,
-) {
+function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare') {
   if (review === undefined) return { ok: false, error: 'Missing review.' };
   if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
   const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
@@ -195,27 +155,12 @@ function fixRequest(
   if (!project || project.run || !row || !hasFixes(row))
     return {
       ok: false,
-      error: 'Wait for reviews to finish and choose a posted review with findings.',
+      error: 'Choose a posted review with Medium or higher findings.',
     };
-  if (action === 'preview') return ticketPreview(project, row);
   const pr = openPulls.find((p) => p.number === row.number);
   if (!pr || outdated(row, pr))
     return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
   const state = requestState(db, project, row);
-  if (action === 'ticket') {
-    if (replace === undefined) return { ok: false, error: 'Missing replace_pending.' };
-    if (typeof replace !== 'boolean')
-      return { ok: false, error: 'replace_pending must be true or false.' };
-    if (state && !(replace && (state === 'pending' || state === 'earlier_draft')))
-      return { ok: false, error: 'A fix request already exists for this commit. Refresh Ship.' };
-    db.requests ??= {};
-    db.requests[requestKey(project, row)] = {
-      review: row.id,
-      state: 'board_done',
-      ticket_key: project.prefix + '-209',
-    };
-    return { ok: true, run: 'demo' };
-  }
   const confirm = action === 'confirm';
   if (confirm && state !== 'pending')
     return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
@@ -225,9 +170,16 @@ function fixRequest(
   db.requests[requestKey(project, row)] = {
     review: row.id,
     state: confirm ? 'confirmed' : 'pending',
+    channel: 'slack',
   };
   if (confirm) return { ok: true };
-  return { ok: true, repository: project.repository, number: row.number, head: row.head };
+  return {
+    ok: true,
+    repository: project.repository,
+    number: row.number,
+    head: row.head,
+    comment_id: row.result.comment_id,
+  };
 }
 
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
@@ -302,10 +254,6 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         more: false,
       };
     },
-    fix_ticket_preview: (db, { review }) =>
-      review === undefined
-        ? { ok: false, error: 'Missing review.' }
-        : fixRequest(db, Number(review), 'preview'),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -393,7 +341,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (
         !project ||
         !row?.result.ci ||
-        !['ci', 'ready', 'findings'].includes(row.result.status) ||
+        !['ci', 'ready', 'findings', 'suggestions'].includes(row.result.status) ||
         db.projects.some((p) => p.run)
       )
         return {
@@ -407,13 +355,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ci.state = open ? 'passed' : 'unknown';
       ci.summary = project.error || 'All reported GitHub checks passed.';
       ci.checks = open ? ci.checks?.map((c) => ({ ...c, state: 'passed' })) : [];
-      if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
+      if (row.result.status !== 'findings')
+        row.result.status = !open ? 'ci' : row.result.severity?.low ? 'suggestions' : 'ready';
       return { ok: true, run: 'demo' };
     },
     paco_request_prepared: (db, input) => fixRequest(db, input.review, 'prepare'),
     paco_request_confirmed: (db, input) => fixRequest(db, input.review, 'confirm'),
-    fix_ticket_started: (db, input) =>
-      fixRequest(db, input.review, 'ticket', input.replace_pending),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

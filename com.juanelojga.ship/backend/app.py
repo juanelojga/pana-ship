@@ -57,6 +57,11 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE paco_requests ADD COLUMN ticket_id INTEGER;
     ALTER TABLE paco_requests ADD COLUMN ticket_key TEXT;
     """,
+    # Earlier drafts asked for a different delivery channel. Require a new Slack preview.
+    """
+    UPDATE paco_requests SET state='earlier_draft' WHERE state='pending';
+    UPDATE projects SET error='' WHERE error='Board requires intake. Check the new card in Board.';
+    """,
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -125,8 +130,11 @@ def saved_review(row: Row) -> board.Data:
         term in result["reason"].lower() for term in ("fix", "push", "verifier")
     ):
         result["reason"] = "Earlier review. Review this PR again for a current verdict."
+    # Apply today's threshold to saved assessments without editing posted comments.
+    if result["status"] == "findings" and result.get("complete") and result.get("severity"):
+        result["status"] = review_comment.complete_verdict(result, row["head"])
     ci = result.get("ci") or {}
-    if result["status"] == "ready" and (
+    if result["status"] in ("ready", "suggestions") and (
         ci.get("state") != "passed" or ci.get("head") != row["head"]
     ):
         result.update(
@@ -292,7 +300,7 @@ def ci_refreshed() -> Result:
             """SELECT q.project,q.repository,q.number FROM queue q
             JOIN reviews r ON r.id=q.review
             WHERE q.review=? AND json_extract(r.result,'$.complete')=1
-            AND json_extract(r.result,'$.status') IN ('ci','ready','findings')
+            AND json_extract(r.result,'$.status') IN ('ci','ready','findings','suggestions')
             AND json_type(r.result,'$.ci')='object'""",
             (review,),
         ).fetchone()
@@ -328,12 +336,12 @@ def fix_review(conn: Connection, review: int) -> Row:
         result = json.loads(row["result"])
         if (
             result.get("status") in ("findings", "partial")
-            and result.get("severity")
+            and review_comment.needs_fixes(result)
             and result.get("comment_id")
             and result.get("ticket")
         ):
             return row
-    raise Fail("Wait for reviews to finish and choose a posted review with findings.")
+    raise Fail("Choose a posted review with Medium or higher findings.")
 
 
 def revision(pr: board.Data) -> tuple[str, str, str, str, bool]:
@@ -380,12 +388,17 @@ def paco_request_prepared() -> Result:
         if not conn.execute(
             """INSERT INTO paco_requests(repository,number,head,review,state)
             VALUES (?,?,?,?,'pending')
-            ON CONFLICT(repository,number,head) DO UPDATE SET review=excluded.review
-            WHERE state='pending' AND review!=excluded.review""",
+            ON CONFLICT(repository,number,head) DO UPDATE SET review=excluded.review,state='pending'
+            WHERE state='earlier_draft' OR (state='pending' AND review!=excluded.review)""",
             (repo, number, head, review),
         ).rowcount:
             raise Fail("A Paco request already exists for this commit. Check Pana chat.")
-    return {"repository": repo, "number": number, "head": head}
+    return {
+        "repository": repo,
+        "number": number,
+        "head": head,
+        "comment_id": json.loads(row["result"])["comment_id"],
+    }
 
 
 @trick.handler("paco_request_confirmed")
@@ -400,42 +413,6 @@ def paco_request_confirmed() -> Result:
         ).rowcount:
             raise Fail("No pending Paco request for this review. Check Pana chat.")
     return None
-
-
-@trick.handler("fix_ticket_preview")
-def fix_ticket_preview() -> Result:
-    owner()
-    review = trick.param("review", int)
-    with trick.db() as conn:
-        row = fix_review(conn, review)
-    return review_comment.fix_ticket(
-        row["repository"], row["number"], row["head"], json.loads(row["result"])
-    )
-
-
-@trick.handler("fix_ticket_started")
-def fix_ticket_started() -> Result:
-    owner()
-    review = trick.payload("review", int)
-    replace = trick.payload("replace_pending", bool)
-    run = uuid.uuid4().hex
-    now = int(time.time())
-    with trick.db() as conn:
-        row = fix_review(conn, review)
-        prior = conn.execute(
-            """SELECT state FROM paco_requests
-            WHERE repository=? AND number=? AND head=?""",
-            (row["repository"], row["number"], row["head"]),
-        ).fetchone()
-        if prior and (prior["state"] != "pending" or not replace):
-            raise Fail("A fix request already exists for this commit. Refresh Ship.")
-        if not conn.execute(
-            """UPDATE projects SET run=?,updated=?,active_pr=?,phase='ticket',error=''
-            WHERE id=? AND NOT EXISTS (SELECT 1 FROM projects WHERE run!='' AND updated>?)""",
-            (run, now, row["number"], row["project"], now - LEASE),
-        ).rowcount:
-            raise Fail("Wait for the current job to finish.")
-    return launch(run, row["number"], "replace" if replace else "ticket")
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)
