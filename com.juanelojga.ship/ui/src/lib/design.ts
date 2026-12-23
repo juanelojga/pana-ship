@@ -37,11 +37,21 @@ export function pana(
     if (!text || typeof text !== 'string') return;
     const tooltip = window.PanaTooltip?.attach(node, text);
     if (!tooltip) return;
+    // Reserve the action column when the tooltip opens on a narrow screen.
+    const fitHint = () => {
+      tooltip.el.style.maxWidth = `calc(${node.getBoundingClientRect().left}px - var(--pana-space-4))`;
+    };
+    if (node.dataset.placement === 'start') {
+      node.addEventListener('pointerenter', fitHint, true);
+      node.addEventListener('focusin', fitHint, true);
+    }
     // Opt into tap-to-toggle after attachment so the trigger keeps its button role.
     if (node.getAttribute('aria-disabled') === 'true')
       node.setAttribute('data-pana-tooltip-focus', '');
     return {
       destroy() {
+        node.removeEventListener('pointerenter', fitHint, true);
+        node.removeEventListener('focusin', fitHint, true);
         tooltip.hide();
         tooltip.el.remove();
       },

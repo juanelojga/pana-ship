@@ -810,6 +810,7 @@
                               aria-disabled={!!disabledReason}
                               aria-describedby={disabledReason ? undefined : 'slack-info'}
                               data-pana-tooltip={disabledReason || undefined}
+                              data-placement="start"
                               use:pana={['PanaTooltip', disabledReason]}
                               onclick={() => {
                                 if (disabledReason || !current) return;
