@@ -13,13 +13,26 @@ from repository_context import SECRET, is_code, sensitive
 # Mask only a single-line token keyword argument in a Python test diff.
 # A second secret, a compound expression or a private path still excludes the file.
 TEST_TOKEN = re.compile(
-    r"""^([+ -][ \t]*[A-Z][A-Z0-9_]*_TOKEN[ \t]*=[ \t]*)(["'])[a-zA-Z0-9._-]+\2,[ \t]*(?:#.*)?$""",
-    re.M,
+    r"""^([+ -][ \t]*[A-Z][A-Z0-9_]*_TOKEN[ \t]*=[ \t]*)(["'])([\w.-]+)\2,[ \t]*(?:#.*)?$""",
+    re.M | re.ASCII,
 )
 
 MAX_RECOVERIES = 12
 DIFF_BUDGET = 400_000
 FILE_BUDGET = 120_000
+
+
+def mask_test_settings(patch: str) -> str:
+    values: set[str] = set()
+
+    def mask(match: re.Match[str]) -> str:
+        values.add(match[3])
+        return match[1] + "...,  # masked test setting"
+
+    masked = TEST_TOKEN.sub(mask, patch)
+    if any(value in masked for value in values):
+        raise Fail("Repeated test credential excluded")
+    return masked
 
 
 def snapshot(root: str, path: str, ref: str) -> str:
@@ -85,12 +98,11 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     refs: Data = {}
     remaining = DIFF_BUDGET
     attempts = 0
-    for change in changes:
-        item = reviewable_change(change)
-        if item is None:
-            scope["excluded"] += 1
-            continue
-        scope["total"] += 1
+    items = [(c, item) for c in changes if (item := reviewable_change(c)) is not None]
+    scope["excluded"] = len(changes) - len(items)
+    scope["total"] = len(items)
+    # Reserve space and recovery requests for source first, retaining PR order in the prompt.
+    for change, item in sorted(items, key=lambda pair: not is_code(pair[1]["filename"])):
         name = item["filename"]
         previous = item.get("previous_filename")
         patch = item.get("patch") or ""
@@ -101,7 +113,7 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
             ):
                 raise Fail("Sensitive path excluded")
             if re.search(r"(?:^|/)test_[\w-]+\.py$", name):
-                patch = TEST_TOKEN.sub(r"\1...,  # masked test setting", patch)
+                patch = mask_test_settings(patch)
             if SECRET.search(patch):
                 raise Fail("Potentially sensitive content excluded")
             if (
@@ -111,6 +123,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 and lines == item.get("changes")
             ):
                 entry = {"patch": patch, "from": previous}
+                if item.get("status") == "removed":
+                    entry["status"] = "removed"
             else:
                 if attempts >= MAX_RECOVERIES:
                     raise Fail("Missing patch and recovery limit reached")
@@ -132,4 +146,4 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     scope["incomplete"] = (
         scope["list_incomplete"] or len(diff) != scope["total"] or bool(scope["skipped"])
     )
-    return diff, scope
+    return {name: diff[name] for _, item in items if (name := item["filename"]) in diff}, scope

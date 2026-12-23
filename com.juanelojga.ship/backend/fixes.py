@@ -74,10 +74,9 @@ def python_test_path(path: str, sources: set[str], examples: set[str]) -> str:
     }
     root = PurePosixPath("tests")
     folder = proposed.parent
-    if folder in (root, PurePosixPath(".")):
-        folder = min(local, key=lambda p: (-len(p.parts), str(p)), default=root)
-    elif folder not in local:
+    if folder not in (root, PurePosixPath(".")) and folder not in local:
         raise Fail("Use the test package shown in the examples or tests/test_ship_<name>.py.")
+    folder = min(local, key=lambda p: (-len(p.parts), p != folder, str(p)), default=root)
     name = proposed.name.removeprefix("test_").removeprefix("ship_")
     return str(folder / ("test_ship_" + name))
 

@@ -334,6 +334,20 @@ class Scan:
                 raise Fail("The verifier is missing on release/next. No fix pushed.")
             # No configured verifier. Only the new head's CI can establish readiness.
             return
+        # The shipped unittest verifier only discovers regression tests in root tests/.
+        path = files[0]["path"]
+        if (
+            path.endswith(".py")
+            and not path.startswith("tests/test_ship_")
+            and b're.fullmatch(r"tests/test_ship_' in base64.b64decode(verifier.get("content", ""))
+        ):
+            root_path = "tests/" + path.rsplit("/", 1)[-1]
+            if (
+                any(item["path"] == root_path for item in result["scope"]["skipped"])
+                or source(self.root, root_path, pr["head"]["sha"]) is not None
+            ):
+                raise Fail("The verifier needs a new test under tests/. No fix pushed.")
+            files[0]["path"] = root_path
         self.progress("verifying")
         dispatch = github(
             self.root + "/actions/workflows/ship-verify.yml/dispatches",
@@ -407,7 +421,11 @@ class Scan:
             return self.propose(
                 {"findings": issues, "files": originals, "changes": changes}, sha, documents=True
             )
-        tests = {p: change for p, change in diff.items() if is_test(p)}
+        tests = {
+            p: change
+            for p, change in diff.items()
+            if is_test(p) and change.get("status") != "removed"
+        }
         files = self.propose(
             {"ticket": card, "findings": issues, "files": originals, "example_test_diffs": tests},
             sha,

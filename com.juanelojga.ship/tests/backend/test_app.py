@@ -384,6 +384,24 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
             self.assertEqual(len(request["diff"]), 4)
             self.assertIn("file_3.js", request["diff"])
 
+    def test_oversized_notes_leave_room_for_source(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [
+            {
+                "filename": path,
+                "status": "added",
+                "patch": "@@ -0,0 +1 @@\n+" + "x" * 90000,
+                "changes": 1,
+            }
+            for path in ("a.md", "b.txt", "c.md", "d.md", "src/app.py")
+        ]
+        host.pr["changed_files"] = len(host.files)
+        host.scan()
+        for request in host.inputs:
+            self.assertIn("src/app.py", request["diff"])
+            self.assertEqual(len(request["diff"]), 4)
+
     def test_documentation_does_not_displace_changed_code_in_context(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -430,9 +448,15 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
                     "patch": snippet + '\n+password = "hidden"',
                     "changes": 2,
                 },
+                {
+                    "filename": "src/test/test_repeat.py",
+                    "status": "added",
+                    "patch": snippet + '\n+assert header == "private-test-value"',
+                    "changes": 2,
+                },
             ]
         )
-        host.pr["changed_files"] = 3
+        host.pr["changed_files"] = len(host.files)
         host.scan()
         self.assertNotIn("private-test-value", json.dumps(host.inputs))
         self.assertNotIn("hidden", json.dumps(host.inputs))
@@ -471,6 +495,33 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
                 )
                 self.assertEqual(host.calls.count("/graphql"), 1)
                 self.assertEqual(host.jobs, 5)
+
+    def test_python_regression_uses_surviving_examples_and_respects_root_verifier(self) -> None:
+        self.setup_project()
+        for root_only in (False, True):
+            with self.subTest(root_only=root_only):
+                host = Host(self)
+                host.workflow = root_only
+                host.verifier = (
+                    Path(__file__)
+                    .resolve()
+                    .parents[2]
+                    .joinpath("verification/ship-verify.yml")
+                    .read_text()
+                )
+                host.bug()
+                host.files.extend(
+                    [
+                        dict(host.files[0], filename="src/test/test_old.py", status="removed"),
+                        dict(host.files[0], filename="src/tests/test_new.py", status="added"),
+                    ]
+                )
+                host.pr["changed_files"] = len(host.files)
+                host.scan(refresh=True)
+                self.assertIn(
+                    ("tests/" if root_only else "src/tests/") + "test_ship_missing.py", host.pushed
+                )
+                self.assertNotIn("src/test/test_old.py", host.inputs[2]["example_test_diffs"])
 
     def test_invalid_proposals_never_push_without_a_verifier(self) -> None:
         self.setup_project()
