@@ -1,0 +1,85 @@
+"""Render a single PR conversation comment from the validated review fields."""
+
+from board import Data
+from repository_context import SECRET
+
+MAX_BYTES = 60_000
+VERDICTS = {
+    "ready": "Ready for review",
+    "findings": "Needs fixes",
+    "ci": "CI unverified",
+    "partial": "Partial review",
+    "no_code": "No reviewable changes",
+    "blocked": "Blocked",
+}
+LABELS = {
+    "standards": "Code and conventions",
+    "requirements": "Board requirements",
+    "security": "Security",
+    "performance": "Performance",
+    "coverage": "Test coverage",
+    "ux": "Design and UX",
+}
+
+
+# Numeric entities render as ordinary text, even for Markdown and GitHub mentions.
+ESCAPES = str.maketrans({c: f"&#{ord(c)};" for c in r"&<>@#*[]`!~|\$:"})
+
+
+def literal(value: str) -> str:
+    """Keep untrusted report text on one line and out of Markdown syntax."""
+    if SECRET.search(value):
+        return "[sensitive text omitted]"
+    return " ".join(value.split()).translate(ESCAPES)
+
+
+def render(head: str, result: Data) -> str:
+    lines = [
+        "## Ship review",
+        f"**Verdict: {VERDICTS[result['status']]}**",
+        f"Revision `{head}`",
+    ]
+    if scope := result.get("scope"):
+        lines.append(
+            f"**Scope** · {scope['reviewed']} of {scope['total']} reviewable files"
+            f" · {scope.get('excluded', 0)} excluded"
+        )
+        if scope.get("list_incomplete"):
+            lines.append(
+                "GitHub returned an incomplete file list. Check the remaining changes manually."
+            )
+    if counts := result.get("severity"):
+        lines.append(
+            "**Findings** · "
+            + " · ".join(
+                f"{counts[level]} {level}"
+                for level in ("critical", "high", "medium", "low")
+                if level in counts
+            )
+        )
+    lines.append("**CI** · " + result.get("ci", {}).get("summary", "Not checked."))
+    if reason := result.get("reason"):
+        lines.append(literal(reason))
+    for key, label in LABELS.items():
+        if report := result.get(key):
+            lines.append(f"### {label}\n{literal(report['summary'])}")
+            for finding in report["findings"]:
+                lines.append(
+                    f"- **{finding['severity']}** · {literal(finding['path'])}  \n"
+                    f"  {literal(finding['evidence'])}  \n"
+                    f"  Regression check · {literal(finding['test'])}"
+                )
+    if scope and scope["skipped"]:
+        lines.append("### Manual review")
+        lines.extend(f"- {literal(s['path'])} · {literal(s['reason'])}" for s in scope["skipped"])
+    # Omit whole blocks so a long report cannot leave untrusted Markdown exposed.
+    remaining = MAX_BYTES
+    included = []
+    for line in lines:
+        size = len(line.encode()) + 2
+        if size <= remaining:
+            included.append(line)
+            remaining -= size
+    if len(included) < len(lines):
+        included.append("Some details were omitted for length. See the full review in Ship.")
+    return "\n\n".join(included)

@@ -28,12 +28,9 @@
     project: string;
     repository: string;
     page: number;
-    lastReviewId: number;
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
-    merging?: number;
-    mergeError?: string;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
@@ -53,29 +50,12 @@
     else if (!currentList) void listPulls(1);
   });
 
-  // A follow-up can finish while this list still shows the pre-push head.
-  $effect(() => {
-    const list = currentList;
-    if (!list?.data || list.loading || list.merging || list.mergeError || project.run) return;
-    if (
-      reviews.some(
-        (r) =>
-          r.id > list.lastReviewId &&
-          r.pushes?.length &&
-          list.data?.pulls.some((pr) => pr.number === r.number && pr.head !== r.head),
-      )
-    ) {
-      void listPulls(list.page);
-    }
-  });
-
   async function listPulls(page: number) {
     if (currentList?.loading) return;
     listing = {
       project: project.id,
       repository: project.repository,
       page: currentList?.page ?? 1,
-      lastReviewId: reviews.reduce((id, r) => Math.max(id, r.id), 0),
       data: currentList?.data,
       loading: true,
       failed: currentList?.failed ?? false,
@@ -113,29 +93,14 @@
     partial: ['Partial review', 'warning'],
     no_code: ['No reviewable changes', 'info'],
     findings: ['Needs fixes', 'error'],
-    fixed: ['Fix pushed', 'info'],
+    historical: ['Earlier review', 'info'],
   };
   const phases = {
     reviewing: 'Reviewing changes',
     requirements: 'Checking ticket requirements',
-    preparing: 'Preparing fix',
-    verifying: 'Verifying fix',
-    pushing: 'Pushing fix',
-    follow_up: 'Reviewing pushed fix',
+    commenting: 'Posting comment',
     ci: 'Checking CI',
   };
-  function pushLabel(count: number) {
-    return count === 1 ? 'Fix pushed' : count + ' fixes pushed';
-  }
-  function verdict(r: Review) {
-    const status = r.result.status;
-    const count = r.pushes?.length ?? 0;
-    if (!count || status === 'fixed') return states[status][0];
-    const action = pushLabel(count);
-    if (status === 'findings') return action + ' · findings remain';
-    if (status === 'ci') return action + ' · CI ' + (r.result.ci?.state ?? 'unknown');
-    return action + ' · ' + states[status][0].toLowerCase();
-  }
   const ciKinds = [
     { kind: 'security', label: 'Security' },
     { kind: 'coverage', label: 'Coverage' },
@@ -145,7 +110,6 @@
   const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
   const expanded = new SvelteSet<number>();
-  const sourceFix = new SvelteMap<number, boolean>();
   const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
@@ -157,18 +121,9 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
-    merged = null;
     selected = value;
     store.error = '';
   }
-  let dialog: HTMLDialogElement;
-  let merge = $state<{
-    request: Parameters<Api['prSquashMerged']>[0];
-    title: string;
-    status: string;
-  } | null>(null);
-  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
-
   function outdated(saved: Review, pr: Pull) {
     return (
       saved.head !== pr.head ||
@@ -178,67 +133,14 @@
       saved.result.ticket !== pr.ticket
     );
   }
-  function askMerge(pr: Pull, saved?: Review) {
-    const { number, head, base, title } = pr;
-    merge = {
-      request: { project: project.id, repository: project.repository, number, head, base },
-      title,
-      status: !saved
-        ? 'No Ship review'
-        : outdated(saved, pr)
-          ? 'Ship reviewed an earlier revision'
-          : verdict(saved),
-    };
-    dialog.returnValue = '';
-    dialog.showModal();
-  }
-
-  async function squash(request: Parameters<Api['prSquashMerged']>[0]) {
-    const list = currentList;
-    if (
-      !list?.data ||
-      list.project !== request.project ||
-      list.repository !== request.repository ||
-      list.failed ||
-      list.loading ||
-      project.run
-    )
-      throw new Error('Refresh open PRs and confirm the merge again.');
-    merged = null;
-    list.merging = request.number;
-    let sha: string;
-    try {
-      ({ sha } = await api.prSquashMerged(request));
-    } catch {
-      list.mergeError =
-        'Could not confirm the merge of PR #' +
-        request.number +
-        '. Check GitHub, then refresh open PRs before trying again.';
-      return;
-    } finally {
-      list.merging = undefined;
-    }
-    list.data.pulls = list.data.pulls.filter((pr) => pr.number !== request.number);
-    merged = { repository: request.repository, number: request.number, sha };
-    if (currentList === list) await listPulls(list.page);
-  }
-
   function review(number: number, refresh: boolean) {
     const request = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
-      fix_repository: project.repository,
     };
     void store.act(() => api.prReviewStarted(request));
-  }
-
-  function confirmMerge() {
-    const selectedMerge = merge;
-    merge = null;
-    if (dialog.returnValue === 'confirm' && selectedMerge)
-      void store.act(() => squash(selectedMerge.request));
   }
 
   function save(e: SubmitEvent) {
@@ -254,7 +156,6 @@
 
 {#snippet savedReview(r: Review, pr: Pull, progress: string)}
   {@const earlier = outdated(r, pr)}
-  {@const pushes = r.pushes ?? []}
   {@const historyRequest = histories[r.id]}
   {@const scope = r.result.scope}
   <details
@@ -269,21 +170,13 @@
   >
     <summary>
       <span class="summary">
-        {#if (progress || earlier) && pushes.length && pr.head === r.head}
-          <span class="pana-badge pana-badge--info">{pushLabel(pushes.length)}</span>
-        {/if}
         {#if progress}
           <span class="pana-badge pana-badge--info">{progress}</span>
         {:else if earlier}
           <strong>Earlier revision</strong>
         {:else}
-          <span
-            class={'pana-badge pana-badge--' +
-              (pushes.length && r.result.status === 'findings'
-                ? 'warning'
-                : states[r.result.status][1])}
-          >
-            {verdict(r)}
+          <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
+            {states[r.result.status][0]}
           </span>
           {#if scope?.list_incomplete}
             <span>Incomplete GitHub file list</span>
@@ -303,7 +196,7 @@
                 .join(' · ')}
             </strong>
           {/if}
-          {#if pushes.length && r.result.ci && r.result.status !== 'ci' && r.result.ci.state !== 'passed'}
+          {#if r.result.ci && r.result.status !== 'ci' && r.result.ci.state !== 'passed'}
             <span class="meta">CI {r.result.ci.state}</span>
           {/if}
         {/if}
@@ -332,77 +225,6 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {@const pushed = history.find((h) => h.result.fix === r.head)}
-        {#if pushes.length}
-          <div class="row">
-            <strong>Ship commits</strong>
-            {#each pushes as sha (sha)}
-              <a
-                class="pana-link"
-                href={'https://github.com/' + project.repository + '/commit/' + sha}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <code>{sha.slice(0, 8)}</code>
-              </a>
-            {/each}
-          </div>
-        {/if}
-        {#if pushed || r.push_verified !== undefined}
-          {#if r.push_verified ?? pushed?.result.verification}
-            <p>Ship pushed a verified fix in this revision.</p>
-          {:else}
-            <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
-            {#if pr.head === r.head && !pr.draft && ['ready', 'ci', 'findings'].includes(r.result.status)}
-              <details>
-                <summary>Report a failing Ship test</summary>
-                <form
-                  class="stack"
-                  onsubmit={(event) => {
-                    event.preventDefault();
-                    const evidence = String(
-                      new FormData(event.currentTarget).get('failure') ?? '',
-                    ).trim();
-                    if (evidence)
-                      void store.act(() => api.testFailureReported({ review: r.id, evidence }));
-                  }}
-                >
-                  <div class="pana-field">
-                    <label class="pana-field__label" for="failure-{r.id}">Test failure</label>
-                    <div class="pana-text-area">
-                      <textarea
-                        class="pana-text-area__control"
-                        id="failure-{r.id}"
-                        name="failure"
-                        oninput={(event) =>
-                          sourceFix.set(
-                            r.id,
-                            event.currentTarget.value.trimStart().startsWith('Fix source '),
-                          )}
-                        rows="4"
-                        required
-                        maxlength="2000"
-                        aria-describedby="failure-info-{r.id}"></textarea>
-                    </div>
-                  </div>
-                  <p class="meta" id="failure-info-{r.id}">
-                    Describe the failure without secrets. To fix code, start with
-                    <code>Fix source src/app.py</code> using the reviewed paths separated by spaces. Put
-                    the failure on the next line. Otherwise Ship repairs test inputs and related notes.
-                    Ship uses Claude credits, pushes one fix and reviews it again.
-                  </p>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    class="pana-button pana-button--secondary pana-button--sm"
-                  >
-                    {sourceFix.get(r.id) ? 'Fix source and add test' : 'Repair test'}
-                  </button>
-                </form>
-              </details>
-            {/if}
-          {/if}
-        {/if}
         {@render evidence(data.reviews[0])}
         {#if history.length}
           <div class="history">
@@ -485,9 +307,7 @@
             <div class="pana-banner__title">Manual review needed</div>
             <div class="pana-banner__description">
               {#if r.result.scope?.reviewed === 0}
-                Ship skipped Claude and made no fixes.
-              {:else if r.result.status === 'partial' && !r.result.reason}
-                Ship can fix findings in reviewed files.
+                Ship skipped Claude.
               {/if}
               Ship cannot mark this PR ready until all included changes are reviewed.
               <a
@@ -578,7 +398,7 @@
             >
               Recheck CI
             </button>
-            <span class="meta">No Claude credits</span>
+            <span class="meta">Updates Ship only · No Claude credits</span>
           </div>
         {/if}
         <details>
@@ -622,18 +442,21 @@
       >
         Open PR #{r.number} ↗
       </a>
-      {#if r.result.verification}<a
+      {#if r.result.comment_id}
+        <a
           class="pana-link"
           href={'https://github.com/' +
             project.repository +
-            '/actions/runs/' +
-            r.result.verification}
+            '/pull/' +
+            r.number +
+            '#issuecomment-' +
+            r.result.comment_id}
           target="_blank"
           rel="noopener noreferrer"
         >
-          Verification ↗
-        </a>{/if}
-      {#if r.result.fix}<span>Fix <code>{r.result.fix.slice(0, 8)}</code></span>{/if}
+          View PR comment ↗
+        </a>
+      {/if}
     </div>
   </div>
 {/snippet}
@@ -786,14 +609,7 @@
               : ''}
           </p>
         {/if}
-        {#if merged && merged.repository === project.repository}
-          <p role="status">
-            Squash merged PR #{merged.number} into <code>release/next</code> ·
-            <code>{merged.sha.slice(0, 8)}</code>
-          </p>
-        {/if}
         {#if currentList}
-          {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
           {#if currentList.loading}
             <div aria-busy="true" aria-label="Loading open PRs" class="stack">
               <div
@@ -813,15 +629,14 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Ship sends code, Markdown, TXT, paths and ticket details to Claude using your
-                  credits. It can push one fix with a regression test and review the new commit.
-                  Drafts stay read-only. A configured GitHub Actions verifier receives the files and
-                  must pass. Otherwise Ship pushes without running tests.
+                  Ship sends changes, source context and ticket details to Claude using your
+                  credits. Each review posts a new comment with the findings and verdict on the
+                  selected PR.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const reviewLabel = saved ? 'Review and fix again' : 'Review and fix'}
+                    {@const reviewLabel = saved ? 'Review again' : 'Review'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
@@ -846,22 +661,6 @@
                             onclick={() => review(pr.number, !!saved)}
                           >
                             {reviewLabel}
-                          </button>
-                          <button
-                            type="button"
-                            class="pana-button pana-button--secondary pana-button--sm"
-                            aria-label="Squash and merge PR #{pr.number}"
-                            aria-busy={currentList.merging === pr.number}
-                            aria-disabled={currentList.merging === pr.number || undefined}
-                            disabled={store.busy ||
-                              !!project.run ||
-                              currentList.loading ||
-                              currentList.failed ||
-                              !!currentList.mergeError ||
-                              pr.draft}
-                            onclick={() => askMerge(pr, saved)}
-                          >
-                            {currentList.merging === pr.number ? 'Merging…' : 'Squash and merge'}
                           </button>
                         </div>
                       </div>
@@ -922,51 +721,3 @@
     {/if}
   {/if}
 </main>
-
-<dialog
-  bind:this={dialog}
-  onclose={confirmMerge}
-  class="pana-dialog pana-dialog--alert"
-  id="confirm-action"
-  role="alertdialog"
-  aria-labelledby="confirm-title"
-  aria-describedby="confirm-text"
-  style="--pana-dialog-width: 400px"
->
-  <form method="dialog" class="pana-dialog__form">
-    <div class="pana-dialog__header">
-      <div class="pana-dialog__titles">
-        <h2 class="pana-dialog__title" id="confirm-title">
-          {#if merge}Squash and merge PR #{merge.request.number}?{/if}
-        </h2>
-      </div>
-    </div>
-    <div class="pana-dialog__content">
-      <span id="confirm-text">
-        {#if merge}
-          <span class="stack merge-summary">
-            <strong>{merge.title}</strong>
-            <span>
-              This will combine all changes through <code>{merge.request.head.slice(0, 8)}</code>
-              into one commit on <strong>{merge.request.repository}</strong> ·
-              <code>release/next</code>
-              and close PR #{merge.request.number}.
-            </span>
-            <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
-          </span>
-        {/if}
-      </span>
-    </div>
-    <div class="pana-dialog__footer">
-      <!-- svelte-ignore a11y_autofocus -->
-      <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button
-        class="pana-button pana-button--primary"
-        value="confirm"
-        disabled={!merge || store.busy || !!project?.run}
-      >
-        Squash and merge
-      </button>
-    </div>
-  </form>
-</dialog>

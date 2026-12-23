@@ -81,24 +81,10 @@ class Handlers(unittest.TestCase):
             repository="acme/app",
             number=7,
             refresh=False,
-            fix_repository="acme/app",
         )
         self.assertEqual(
             reply, {"ok": False, "error": "Choose a connected project with no review running."}
         )
-
-    def test_pr_squash_merged_replies(self) -> None:
-        self.env["TRICK_CALLER_ROLE"] = "guest"
-        reply = self.run_handler(
-            "EVENT",
-            "pr_squash_merged",
-            project="a",
-            repository="acme/app",
-            number=7,
-            head="a" * 40,
-            base="c" * 40,
-        )
-        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
 
     def test_ci_refreshed_replies(self) -> None:
         reply = self.run_handler("EVENT", "ci_refreshed", review=1)
@@ -109,11 +95,6 @@ class Handlers(unittest.TestCase):
                 "error": "Select a current completed review and wait for any running review.",
             },
         )
-
-    def test_test_failure_reported_replies(self) -> None:
-        self.env["TRICK_CALLER_ROLE"] = "guest"
-        reply = self.run_handler("EVENT", "test_failure_reported", review=1, evidence="failed")
-        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

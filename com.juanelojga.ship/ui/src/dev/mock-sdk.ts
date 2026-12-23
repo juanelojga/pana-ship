@@ -5,9 +5,8 @@ import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
-  merged?: string[];
 }
-const KEY = 'mock-com.juanelojga.ship-v4';
+const KEY = 'mock-com.juanelojga.ship-v5';
 const now = () => Math.floor(Date.now() / 1000);
 const sample = (
   id: number,
@@ -30,6 +29,7 @@ const sample = (
     draft: false,
     model: 'Claude · demo',
     status,
+    comment_id: 100 + id,
     ci: {
       state: 'passed',
       head: head.padEnd(40, '0'),
@@ -74,9 +74,8 @@ function seed(): Db {
       },
     ],
   };
-  const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'fixed');
+  const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'findings');
   prior.current = 0;
-  prior.result.fix = 'dec2b41'.padEnd(40, '0');
   const blocked = sample(1, 199, 'Export project activity', '', 'f1e303b', 'blocked');
   blocked.result.reason = 'Include one Board ticket key in the PR title or branch.';
   delete blocked.result.requirements;
@@ -128,8 +127,6 @@ const openPulls = [
       draft,
     })),
 ];
-const availablePulls = (db: Db, repository: string) =>
-  openPulls.filter((pr) => !db.merged?.includes(repository + '#' + pr.number));
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
@@ -144,12 +141,6 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
-            push_verified: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
-              ? false
-              : undefined,
-            pushes: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
-              ? [r.head]
-              : [],
             result: {
               ...r.result,
               standards: undefined,
@@ -199,7 +190,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       return {
         ok: true,
         repository: p.repository,
-        pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
+        pulls: Number(page) === 1 ? openPulls : [],
         more: false,
       };
     },
@@ -229,7 +220,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       Object.assign(p, { repository, error: '' });
       return { ok: true };
     },
-    pr_review_started: (db, { project, repository, number, refresh, fix_repository }) => {
+    pr_review_started: (db, { project, repository, number, refresh }) => {
       if (project === undefined) return { ok: false, error: 'Missing project.' };
       if (typeof project !== 'string') return { ok: false, error: 'project must be text.' };
       if (repository === undefined) return { ok: false, error: 'Missing repository.' };
@@ -244,15 +235,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.repository !== repository || db.projects.some((x) => x.run))
         return { ok: false, error: 'Choose a connected project with no review running.' };
-      if (fix_repository === undefined) return { ok: false, error: 'Missing fix_repository.' };
-      if (typeof fix_repository !== 'string')
-        return { ok: false, error: 'fix_repository must be text.' };
-      if (fix_repository !== p.repository)
-        return {
-          ok: false,
-          error: 'The fix must target the selected repository.',
-        };
-      const pr = availablePulls(db, p.repository).find((r) => r.number === number);
+      const pr = openPulls.find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
       if (pr && (refresh || !old || !['ready', 'ci'].includes(old.result.status))) {
@@ -262,32 +245,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           : sample(id, number, pr.title, pr.ticket, 'd8f3b24', 'ready');
         if (old) old.current = 0;
         p.scanned = now();
+        row.result.comment_id = (old?.result.comment_id ?? 100) + id;
         p.reviews.unshift({ ...row, id, created: p.scanned });
+      } else if (pr && old) {
+        old.result.comment_id = (old.result.comment_id ?? 100) + 1;
       }
       return { ok: true, run: 'demo' };
-    },
-    pr_squash_merged: (db, { project, repository, number, head, base }) => {
-      for (const [key, value] of Object.entries({ project, repository, number, head, base })) {
-        if (value === undefined) return { ok: false, error: 'Missing ' + key + '.' };
-        if (key === 'number' ? !Number.isInteger(value) : typeof value !== 'string')
-          return {
-            ok: false,
-            error: key + ' must be ' + (key === 'number' ? 'a whole number.' : 'text.'),
-          };
-      }
-      if (Number(number) < 1 || ![head, base].every((sha) => /^[0-9a-f]{40}$/.test(String(sha))))
-        return { ok: false, error: 'Refresh open PRs and select a valid revision.' };
-      const p = db.projects.find((p) => p.id === project);
-      if (!p?.repository || p.repository !== repository || p.run)
-        return { ok: false, error: 'Check the repository and wait for any review to finish.' };
-      const pr = availablePulls(db, p.repository).find((pr) => pr.number === number);
-      if (!pr || pr.draft || pr.head !== head || pr.base !== base)
-        return {
-          ok: false,
-          error: 'PR or target changed. Refresh open PRs and check the revision.',
-        };
-      (db.merged ??= []).push(p.repository + '#' + pr.number);
-      return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
     ci_refreshed: (db, { review }) => {
       if (review === undefined) return { ok: false, error: 'Missing review.' };
@@ -304,9 +267,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           ok: false,
           error: 'Select a current completed review and wait for any running review.',
         };
-      const open = availablePulls(db, project.repository).some(
-        (pr) => pr.number === row.number && pr.head === row.head,
-      );
+      const open = openPulls.some((pr) => pr.number === row.number && pr.head === row.head);
       project.error = open ? '' : 'Choose an open PR targeting release/next.';
       const ci = row.result.ci;
       ci.checked = Date.now() / 1000;
@@ -314,23 +275,6 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ci.summary = project.error || 'All reported GitHub checks passed.';
       ci.checks = open ? ci.checks?.map((c) => ({ ...c, state: 'passed' })) : [];
       if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
-      return { ok: true, run: 'demo' };
-    },
-    test_failure_reported: (db, { review, evidence }) => {
-      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
-      const row = project?.reviews.find((r) => r.id === review);
-      if (typeof evidence !== 'string' || !evidence.trim() || evidence.length > 2000)
-        return {
-          ok: false,
-          error: 'Describe the test failure without secrets in 2,000 characters or fewer.',
-        };
-      if (!row || !project || db.projects.some((p) => p.run))
-        return {
-          ok: false,
-          error: 'Select a current completed review and wait for any running review.',
-        };
-      if (!project.reviews.some((r) => r.result.fix === row.head && !r.result.verification))
-        return { ok: false, error: 'Choose an unverified Ship commit.' };
       return { ok: true, run: 'demo' };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)

@@ -16,26 +16,11 @@
         "project": "string",
         "repository": "string",
         "number": "integer",
-        "refresh": "boolean",
-        "fix_repository": "string"
+        "refresh": "boolean"
       },
       "handler": "scripts/run.sh"
     },
-    "pr_squash_merged": {
-      "schema": {
-        "project": "string",
-        "repository": "string",
-        "number": "integer",
-        "head": "string",
-        "base": "string"
-      },
-      "handler": "scripts/run.sh"
-    },
-    "ci_refreshed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
-    "test_failure_reported": {
-      "schema": { "review": "integer", "evidence": "string" },
-      "handler": "scripts/run.sh"
-    }
+    "ci_refreshed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" }
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },

@@ -97,9 +97,6 @@ summary {
   gap: var(--pana-space-2);
   flex-wrap: wrap;
 }
-.merge-summary {
-  overflow-wrap: anywhere;
-}
 @media (max-width: 680px) {
   .pull-top {
     grid-template-columns: minmax(0, 1fr);

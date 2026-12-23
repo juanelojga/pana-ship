@@ -13,8 +13,6 @@ export interface Review {
   head: string;
   base: string;
   current: number;
-  pushes?: string[];
-  push_verified?: boolean;
   created: number;
   result: {
     title: string;
@@ -22,7 +20,7 @@ export interface Review {
     draft: boolean;
     model: string;
     ticket: string;
-    status: 'ready' | 'findings' | 'blocked' | 'fixed' | 'partial' | 'no_code' | 'ci';
+    status: 'ready' | 'findings' | 'blocked' | 'historical' | 'partial' | 'no_code' | 'ci';
     scope?: {
       reviewed: number;
       total: number;
@@ -52,8 +50,7 @@ export interface Review {
     standards?: Report;
     requirements?: Report;
     reason?: string;
-    fix?: string;
-    verification?: number;
+    comment_id?: number;
   };
 }
 export interface Project {
@@ -62,15 +59,7 @@ export interface Project {
   repository: string;
   run: string;
   active_pr?: number | null;
-  phase?:
-    | 'reviewing'
-    | 'requirements'
-    | 'preparing'
-    | 'verifying'
-    | 'pushing'
-    | 'follow_up'
-    | 'ci'
-    | null;
+  phase?: 'reviewing' | 'requirements' | 'commenting' | 'ci' | null;
   scanned: number;
   error: string;
   reviews: Review[];
@@ -114,19 +103,9 @@ export function createApi(trick: TrickSdk) {
       repository: string;
       number: number;
       refresh: boolean;
-      fix_repository: string;
     }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
-    prSquashMerged: (input: {
-      project: string;
-      repository: string;
-      number: number;
-      head: string;
-      base: string;
-    }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
-    testFailureReported: (input: { review: number; evidence: string }) =>
-      call(trick.sendEvent<Result>('test_failure_reported', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }
