@@ -13,7 +13,7 @@ export interface Review {
   head: string;
   base: string;
   current: number;
-  paco?: 'pending' | 'confirmed' | 'board_pending' | 'board_done' | null;
+  paco?: 'earlier_draft' | 'pending' | 'confirmed' | 'board_pending' | 'board_done' | null;
   ticket_key?: string | null;
   created: number;
   result: {

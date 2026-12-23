@@ -156,7 +156,7 @@
       ticket = {
         ...preview,
         review: saved.id,
-        replace_pending: saved.paco === 'pending',
+        replace_pending: saved.paco === 'pending' || saved.paco === 'earlier_draft',
         prefix: project.prefix,
       };
       dialog.returnValue = '';
@@ -761,7 +761,7 @@
                               Request fixes from Paco
                             </button>
                           {/if}
-                          {#if !saved.paco || saved.paco === 'pending'}
+                          {#if !saved.paco || saved.paco === 'pending' || saved.paco === 'earlier_draft'}
                             <button
                               type="button"
                               class="pana-button pana-button--secondary pana-button--sm"
@@ -775,7 +775,7 @@
                               Create fix ticket
                             </button>
                             <span class="meta">
-                              {saved.paco === 'pending'
+                              {saved.paco === 'pending' || saved.paco === 'earlier_draft'
                                 ? 'A ticket replaces the pending draft.'
                                 : 'Paco works on this PR. A ticket is separate work.'}
                             </span>

@@ -544,3 +544,24 @@ it('warns before replacing a Paco draft with a Board ticket and blocks a late re
   expect(await screen.findByText(/APP-209.*To Do/)).toBeTruthy();
   expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toMatchObject({ ok: false });
 });
+
+it('blocks empty and oversized fix ticket previews', async () => {
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.id === 4)!;
+  const key = 'mock-com.juanelojga.ship-v5';
+  localStorage.setItem(key, JSON.stringify({ projects }));
+  await expect(api.fixTicketPreview({ review: '4' })).rejects.toThrow(
+    'Choose a review with findings.',
+  );
+  row.result.standards = {
+    summary: 'Review',
+    findings: [
+      { severity: 'high', path: 'src/app.py', evidence: 'x'.repeat(20000), test: 'Check' },
+    ],
+  };
+  localStorage.setItem(key, JSON.stringify({ projects }));
+  await expect(api.fixTicketPreview({ review: '4' })).rejects.toThrow(
+    'The findings are too long for one Board ticket.',
+  );
+});

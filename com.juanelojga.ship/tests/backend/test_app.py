@@ -260,6 +260,41 @@ class Ship(unittest.TestCase):
         board.start()
         self.assertEqual(board.card["lane_key"], "todo")
 
+    def test_fix_ticket_can_replace_a_draft_from_an_earlier_review_of_the_same_head(self) -> None:
+        board = TicketBoard(self)
+        with patch("services.github", side_effect=board.host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+        board.host.requirement = "New requirements"
+        board.host.scan(project_id="13")
+        self.assertEqual(board.project()["reviews"][0]["paco"], "earlier_draft")
+        self.assertFalse(board.start(review=2)["ok"])
+        self.assertTrue(board.start(review=2, replace=True)["ok"])
+        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-123")
+
+    def test_fix_ticket_recognizes_an_existing_card_and_prevents_paco_dispatch(self) -> None:
+        board = TicketBoard(self)
+        draft = trick.call(
+            "fix_ticket_preview",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": "1"},
+        )
+        board.card = {
+            **draft,
+            "id": 500,
+            "key": "APP-43",
+            "board_id": 13,
+            "lane_key": "todo",
+            "cycle_id": 101,
+            "assignees": ["member"],
+        }
+        board.view["lanes"][1]["cards"].append({"id": 500, "title": draft["title"]})
+        board.start()
+        self.assertEqual(board.events, [])
+        self.assertEqual(board.project()["reviews"][0]["ticket_key"], "APP-43")
+        with patch("services.github", side_effect=board.host.github):
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+
     def test_review_only_comments_on_selected_pr(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1177,7 +1212,7 @@ class TicketBoard:
         self.card.update(payload)
         return SimpleNamespace(stdout='{"ok":true}')
 
-    def start(self, *, replace: bool = False) -> dict[str, Any]:
+    def start(self, *, replace: bool = False, review: int = 1) -> dict[str, Any]:
         with (
             patch("subprocess.Popen") as launch,
             patch("subprocess.run", side_effect=self.command),
@@ -1186,7 +1221,7 @@ class TicketBoard:
             launch.side_effect = lambda args, **kw: worker.run(
                 args[-3], int(args[-2]), False, ticket=args[-1]
             )
-            return self.test.call("fix_ticket_started", review=1, replace_pending=replace)
+            return self.test.call("fix_ticket_started", review=review, replace_pending=replace)
 
     def project(self) -> dict[str, Any]:
         result: dict[str, Any] = self.test.call("dashboard")["projects"][0]

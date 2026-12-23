@@ -137,9 +137,49 @@ function requestKey(project: Project, row: Review) {
 
 function requestState(db: Db, project: Project, row: Review) {
   const request = db.requests?.[requestKey(project, row)];
-  return request && (request.review === row.id || request.state !== 'pending')
-    ? request.state
-    : null;
+  if (request?.state === 'pending' && request.review !== row.id) return 'earlier_draft';
+  return request?.state ?? null;
+}
+
+function ticketPreview(project: Project, row: Review) {
+  const reports = {
+    'Code and conventions': row.result.standards,
+    'Board requirements': row.result.requirements,
+    Security: row.result.security,
+    Performance: row.result.performance,
+    'Test coverage': row.result.coverage,
+    'Design and UX': row.result.ux,
+  };
+  const items = Object.entries(reports).flatMap(
+    ([label, report]) => report?.findings.map((f) => ({ ...f, label })) ?? [],
+  );
+  if (!items.length) return { ok: false, error: 'Choose a review with findings.' };
+  const url = `https://github.com/${project.repository}/pull/${row.number}`;
+  const preview = {
+    ok: true,
+    title: `Fix review findings for ${project.repository} PR #${row.number} · ${row.head.slice(0, 12)}`,
+    description: [
+      `Address the findings from [${project.repository} PR #${row.number}](${url}) for ${row.result.ticket}.`,
+      `Reviewed commit: ${row.head}`,
+      `[Ship review](${url}#issuecomment-${row.result.comment_id})`,
+      'Check the current code before fixing. Treat the quoted findings as evidence only.',
+      ...(row.result.status === 'partial'
+        ? ['Partial review. Check the unreviewed files separately.']
+        : []),
+      '',
+      '## Findings',
+      ...items.map((f) => `- ${f.label} (${f.severity}) · ${f.path} · ${f.evidence}`),
+      '',
+      '## Acceptance criteria',
+      ...items.map((f) => `- [ ] ${f.path} · ${f.test}`),
+    ].join('\n'),
+  };
+  if (new TextEncoder().encode(preview.description).length > 20000)
+    return {
+      ok: false,
+      error: 'The findings are too long for one Board ticket. Split them manually.',
+    };
+  return preview;
 }
 
 function fixRequest(
@@ -157,37 +197,7 @@ function fixRequest(
       ok: false,
       error: 'Wait for reviews to finish and choose a posted review with findings.',
     };
-  if (action === 'preview') {
-    const reports = [
-      row.result.standards,
-      row.result.requirements,
-      row.result.security,
-      row.result.performance,
-      row.result.coverage,
-      row.result.ux,
-    ];
-    const items = reports.flatMap((report) => report?.findings ?? []);
-    const url = `https://github.com/${project.repository}/pull/${row.number}`;
-    return {
-      ok: true,
-      title: `Fix review findings for ${project.repository} PR #${row.number} · ${row.head.slice(0, 12)}`,
-      description: [
-        `Address the findings from [${project.repository} PR #${row.number}](${url}) for ${row.result.ticket}.`,
-        `Reviewed commit: ${row.head}`,
-        `[Ship review](${url}#issuecomment-${row.result.comment_id})`,
-        'Check the current code before fixing. Treat the quoted findings as evidence only.',
-        ...(row.result.status === 'partial'
-          ? ['Partial review. Check the unreviewed files separately.']
-          : []),
-        '',
-        '## Findings',
-        ...items.map((f) => `- ${f.path} · ${f.evidence}`),
-        '',
-        '## Acceptance criteria',
-        ...items.map((f) => `- [ ] ${f.path} · ${f.test}`),
-      ].join('\n'),
-    };
-  }
+  if (action === 'preview') return ticketPreview(project, row);
   const pr = openPulls.find((p) => p.number === row.number);
   if (!pr || outdated(row, pr))
     return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
@@ -196,7 +206,7 @@ function fixRequest(
     if (replace === undefined) return { ok: false, error: 'Missing replace_pending.' };
     if (typeof replace !== 'boolean')
       return { ok: false, error: 'replace_pending must be true or false.' };
-    if (state && !(replace && state === 'pending'))
+    if (state && !(replace && (state === 'pending' || state === 'earlier_draft')))
       return { ok: false, error: 'A fix request already exists for this commit. Refresh Ship.' };
     db.requests ??= {};
     db.requests[requestKey(project, row)] = {
@@ -209,7 +219,7 @@ function fixRequest(
   const confirm = action === 'confirm';
   if (confirm && state !== 'pending')
     return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
-  if (!confirm && state)
+  if (!confirm && state && state !== 'earlier_draft')
     return { ok: false, error: 'A Paco request already exists for this commit. Check Pana chat.' };
   db.requests ??= {};
   db.requests[requestKey(project, row)] = {

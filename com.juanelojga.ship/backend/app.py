@@ -156,10 +156,16 @@ def dashboard() -> Result:
                     run="",
                     active_pr=None,
                     phase=None,
-                    error="Review interrupted. Start again to resume.",
+                    error=(
+                        "Ticket interrupted. Check Board for the reviewed commit."
+                        if project["phase"] == "ticket"
+                        else "Review interrupted. Start again to resume."
+                    ),
                 )
             rows = conn.execute(
-                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current, f.state AS paco,
+                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
+                CASE WHEN f.review!=r.id AND f.state='pending' THEN 'earlier_draft'
+                     ELSE f.state END AS paco,
                 f.ticket_key,
                 json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
@@ -167,7 +173,7 @@ def dashboard() -> Result:
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
                 LEFT JOIN paco_requests f ON f.repository=r.repository AND f.number=r.number
-                AND f.head=r.head AND (f.review=r.id OR f.state!='pending')
+                AND f.head=r.head
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
@@ -417,11 +423,11 @@ def fix_ticket_started() -> Result:
     with trick.db() as conn:
         row = fix_review(conn, review)
         prior = conn.execute(
-            """SELECT state, review FROM paco_requests
+            """SELECT state FROM paco_requests
             WHERE repository=? AND number=? AND head=?""",
             (row["repository"], row["number"], row["head"]),
         ).fetchone()
-        if prior and (prior["state"] != "pending" or prior["review"] != review or not replace):
+        if prior and (prior["state"] != "pending" or not replace):
             raise Fail("A fix request already exists for this commit. Refresh Ship.")
         if not conn.execute(
             """UPDATE projects SET run=?,updated=?,active_pr=?,phase='ticket',error=''

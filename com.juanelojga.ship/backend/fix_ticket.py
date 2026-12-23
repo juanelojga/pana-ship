@@ -32,8 +32,9 @@ def reserve(run: str, row: Row, *, replace: bool) -> None:
             SELECT r.repository,r.number,r.head,r.id,'board_pending'
             FROM reviews r JOIN queue q ON q.review=r.id JOIN projects p ON p.id=r.project
             WHERE r.id=? AND p.run=?
-            ON CONFLICT(repository,number,head) DO UPDATE SET state='board_pending'
-            WHERE state='pending' AND review=excluded.review AND ?""",
+            ON CONFLICT(repository,number,head) DO UPDATE
+              SET state='board_pending',review=excluded.review
+            WHERE state='pending' AND ?""",
             (row["id"], run, replace),
         ).rowcount:
             raise Fail("A fix request already exists for this commit. Refresh Ship.")
@@ -48,11 +49,26 @@ def record(review: int, card: board.Data, *, done: bool = False) -> None:
         )
 
 
-def matching_card(view: board.Data, title: str) -> int | None:
-    matches = [c["id"] for lane in view["lanes"] for c in lane["cards"] if c.get("title") == title]
-    if len(matches) > 1:
-        raise Fail("Multiple matching cards. Check Board before taking further action.")
-    return matches[0] if matches else None
+def matching_card(view: board.Data, title: str, row: Row) -> board.Data | None:
+    matches = [
+        c["id"]
+        for lane in view["lanes"]
+        for c in lane["cards"]
+        if str(c.get("title", "")).casefold() == title.casefold()
+    ]
+    if not matches:
+        return None
+    if len(matches) == 1:
+        candidate = board.query("card", id=str(matches[0]))
+        if (
+            card_identity(candidate, row["prefix"])
+            and candidate["id"] == matches[0]
+            and candidate.get("board_id") == int(row["project"])
+            and candidate.get("title", "").casefold() == title.casefold()
+            and "Reviewed commit: " + row["head"] in candidate.get("description", "").splitlines()
+        ):
+            return candidate
+    raise Fail("Ambiguous ticket match. Check Board before taking further action.")
 
 
 def card_identity(card: board.Data, prefix: str) -> bool:
@@ -74,15 +90,9 @@ def add_card(row: Row, draft: dict[str, str], cycle: int) -> board.Data:
             raise Fail("Board did not confirm the ticket.")
     except Fail as exc:
         # A lost reply may hide a successful create. Look up the title and full revision.
-        found = matching_card(board.query("board", board_id=str(project)), draft["title"])
+        found = matching_card(board.query("board", board_id=str(project)), draft["title"], row)
         if found:
-            candidate = board.query("card", id=str(found))
-            if (
-                card_identity(candidate, row["prefix"])
-                and candidate.get("board_id") == project
-                and candidate.get("description") == draft["description"]
-            ):
-                record(row["id"], candidate)
+            record(row["id"], found)
         raise Fail("Creation unconfirmed. Check Board for the ticket before continuing.") from exc
     record(row["id"], card)
     return card
@@ -111,10 +121,19 @@ def create(run: str, number: int, *, replace: bool) -> None:
     project = int(row["project"])
     view = board.query("board", board_id=str(project))
     member, cycle = destination(view)
-    if matching_card(view, draft["title"]):
-        raise Fail("Matching fix ticket found. Check Board before taking further action.")
+    existing = matching_card(view, draft["title"], row)
     check_fix_revision(row)
     reserve(run, row, replace=replace)
+    if existing:
+        ready = (
+            existing.get("lane_key") == "todo"
+            and existing.get("assignees") == [member]
+            and existing.get("cycle_id") == cycle
+        )
+        record(row["id"], existing, done=ready)
+        if not ready:
+            raise Fail("A matching ticket already exists. Check its status in Board.")
+        return
     card = add_card(row, draft, cycle)
     if card.get("intake_required"):
         raise Fail("Board requires intake. Check the new card in Board.")
