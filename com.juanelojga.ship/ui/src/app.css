@@ -289,14 +289,11 @@ summary {
   }
 }
 @media (max-width: 350px) {
-  .page {
-    padding-inline: var(--pana-space-2);
-  }
   .pull {
-    --inset: var(--pana-space-3);
+    --inset: var(--pana-space-2);
   }
   .pull-actions {
-    gap: var(--pana-space-1);
+    gap: var(--pana-space-0-5);
   }
 }
 .review > .evidence {

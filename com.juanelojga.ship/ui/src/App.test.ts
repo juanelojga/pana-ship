@@ -64,6 +64,7 @@ it('squash merges only the confirmed PR revision and keeps the saved review', as
   expect(merge).not.toHaveBeenCalled();
   await fireEvent.click(button);
   await closeDialog(dialog, 'confirm');
+  expect(screen.getByRole('combobox').getAttribute('aria-disabled')).toBe('true');
   expect(merge).toHaveBeenCalledExactlyOnceWith({
     project: 'demo',
     repository: 'example/workspace',
@@ -73,6 +74,7 @@ it('squash merges only the confirmed PR revision and keeps the saved review', as
   });
   expect(await screen.findByText(/Squash merged PR #205/)).toBeTruthy();
   await waitFor(() => expect(screen.queryByText('Restore saved filters')).toBeNull());
+  expect(screen.getByRole('combobox').getAttribute('aria-disabled')).not.toBe('true');
   expect(screen.getByText('Keep invoice totals in sync')).toBeTruthy();
   expect(review).not.toHaveBeenCalled();
   expect((await api.reviewHistory({ review: '3' })).reviews).toHaveLength(2);

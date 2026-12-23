@@ -639,6 +639,7 @@
                   type="button"
                   class="pana-selector__value"
                   role="combobox"
+                  aria-disabled={!!currentList?.merging}
                   aria-expanded="false"
                   aria-controls="project-options"
                   use:pana={['PanaSelector', options, project.id, choose]}
