@@ -46,16 +46,30 @@
   }
 </script>
 
-<label class="setting-field">
-  Workflow name<span class="pana-text-input">
-    <input class="pana-text-input__input" maxlength="80" bind:value={workflow.name} />
-  </span>
-</label>
+<div class="pana-field setting-field">
+  <div class="pana-field__labels">
+    <label class="pana-field__label" for="ship-workflow-name">Workflow name</label>
+  </div>
+  <div class="pana-field__control">
+    <div class="pana-text-input">
+      <input
+        id="ship-workflow-name"
+        class="pana-text-input__input"
+        maxlength="80"
+        bind:value={workflow.name}
+      />
+    </div>
+  </div>
+</div>
 {#each ['chunk', 'once'] as phase (phase)}
   {@const timing = phase === 'once' ? 'once' : 'chunk'}
   <div class="row spread">
     <h3>{timing === 'chunk' ? 'Per chunk' : 'Once per review'}</h3>
-    <button class="pana-button pana-button--secondary pana-button--sm" onclick={() => add(timing)}>
+    <button
+      type="button"
+      class="pana-button pana-button--secondary pana-button--sm"
+      onclick={() => add(timing)}
+    >
       + Add step
     </button>
   </div>
@@ -100,33 +114,42 @@
               </select>
             </label>
             {#if step.provider && provider}
-              <label class="setting-field">
-                Model override<span class="pana-text-input">
-                  <input
-                    class="pana-text-input__input"
-                    maxlength="180"
-                    bind:value={step.model}
-                    placeholder={provider.model}
-                  />
-                </span>
-              </label>
+              <div class="pana-field setting-field">
+                <div class="pana-field__labels">
+                  <label class="pana-field__label" for="ship-model-override-{i}">
+                    Model override
+                  </label>
+                </div>
+                <div class="pana-field__control">
+                  <div class="pana-text-input">
+                    <input
+                      id="ship-model-override-{i}"
+                      class="pana-text-input__input"
+                      maxlength="180"
+                      bind:value={step.model}
+                      placeholder={provider.model}
+                    />
+                  </div>
+                </div>
+              </div>
             {/if}
           </div>
           <div class="policy-fields">
             {#each flags as [key, label] (key)}
-              <label class="pana-switch-field">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  class="pana-switch"
-                  checked={step[key]}
-                  disabled={key === 'previous' && step.validation}
-                  onchange={() => toggle(step, key)}
-                />
-                <span class="pana-switch-field__labels">
-                  <span class="pana-switch-field__label">{label}</span>
-                </span>
-              </label>
+              <div class="pana-checkbox-input">
+                <label class="pana-checkbox-input__row">
+                  <input
+                    type="checkbox"
+                    class="pana-checkbox"
+                    checked={step[key]}
+                    disabled={key === 'previous' && step.validation}
+                    onchange={() => toggle(step, key)}
+                  />
+                  <span class="pana-checkbox-input__labels">
+                    <span class="pana-checkbox-input__label">{label}</span>
+                  </span>
+                </label>
+              </div>
             {/each}
           </div>
           {#if step.previous}<p class="meta">
@@ -136,6 +159,7 @@
             </p>{/if}
           <div class="row">
             <button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               disabled={workflow.steps[i - 1]?.phase !== timing}
               onclick={() => move(i, i - 1)}
@@ -143,6 +167,7 @@
               Move up
             </button>
             <button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               disabled={workflow.steps[i + 1]?.phase !== timing}
               onclick={() => move(i, i + 1)}
@@ -150,12 +175,14 @@
               Move down
             </button>
             <button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               onclick={() => changePhase(i, timing === 'chunk' ? 'once' : 'chunk')}
             >
               {timing === 'chunk' ? 'Run once' : 'Run per chunk'}
             </button>
             <button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               onclick={() => workflow.steps.splice(i, 1)}
             >
@@ -179,6 +206,7 @@
 <div class="row spread">
   <h3>Workflow overrides</h3>
   <button
+    type="button"
     class="pana-button pana-button--secondary pana-button--sm"
     onclick={() => (workflow.overrides = {})}
   >

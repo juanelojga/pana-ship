@@ -28,52 +28,63 @@
       </select>
     </label>
   {/each}
-  <label class="setting-field">
-    Review language
-    <span class="pana-text-input">
-      <input
-        class="pana-text-input__input"
-        maxlength="80"
-        placeholder={defaults ? 'Global · ' + defaults.language : 'Auto, English, Español…'}
-        value={values.language ?? ''}
-        oninput={(e) => update('language', e.currentTarget.value)}
-      />
-    </span>
-  </label>
+  <div class="pana-field setting-field">
+    <div class="pana-field__labels">
+      <label class="pana-field__label" for="ship-review-language">Review language</label>
+    </div>
+    <div class="pana-field__control">
+      <div class="pana-text-input">
+        <input
+          id="ship-review-language"
+          class="pana-text-input__input"
+          maxlength="80"
+          placeholder={defaults ? 'Global · ' + defaults.language : 'Auto, English, Español…'}
+          value={values.language ?? ''}
+          oninput={(e) => update('language', e.currentTarget.value)}
+        />
+      </div>
+    </div>
+  </div>
 </div>
 {#if defaults}
-  <label class="pana-switch-field">
-    <input
-      type="checkbox"
-      role="switch"
-      class="pana-switch"
-      checked={!!values.exclusions}
-      onchange={(e) => {
-        if (e.currentTarget.checked) values.exclusions = [...defaults.exclusions];
-        else delete values.exclusions;
-      }}
-    />
-    <span class="pana-switch-field__labels">
-      <span class="pana-switch-field__label">Override global file exclusions</span>
-    </span>
-  </label>
+  <div class="pana-checkbox-input">
+    <label class="pana-checkbox-input__row">
+      <input
+        type="checkbox"
+        class="pana-checkbox"
+        checked={!!values.exclusions}
+        onchange={(e) => {
+          if (e.currentTarget.checked) values.exclusions = [...defaults.exclusions];
+          else delete values.exclusions;
+        }}
+      />
+      <span class="pana-checkbox-input__labels">
+        <span class="pana-checkbox-input__label">Override global file exclusions</span>
+      </span>
+    </label>
+  </div>
 {/if}
 {#if values.exclusions}
-  <label class="setting-field">
-    Additional file exclusions
-    <span class="pana-text-area">
-      <textarea
-        class="pana-text-area__control"
-        rows="3"
-        placeholder="generated/*"
-        value={values.exclusions.join('\n')}
-        onchange={(e) =>
-          (values.exclusions = e.currentTarget.value
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean))}></textarea>
-    </span>
-  </label>
+  <div class="pana-field setting-field">
+    <div class="pana-field__labels">
+      <label class="pana-field__label" for="ship-additional-file-exclusions">
+        Additional file exclusions
+      </label>
+    </div>
+    <div class="pana-field__control">
+      <div class="pana-text-area">
+        <textarea
+          id="ship-additional-file-exclusions"
+          class="pana-text-area__control"
+          rows="3"
+          placeholder="generated/*"
+          value={values.exclusions.join('\n')}
+          oninput={(e) =>
+            (values.exclusions = e.currentTarget.value ? e.currentTarget.value.split('\n') : [])}
+        ></textarea>
+      </div>
+    </div>
+  </div>
   <p class="meta">
     One case-sensitive path pattern per line. * matches across folders. Sensitive files stay
     protected.

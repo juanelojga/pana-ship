@@ -273,6 +273,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
   query: {
     overview: (db) => ({ ok: true, count: db.projects.reduce((n, p) => n + p.reviews.length, 0) }),
     dashboard: (db) => ({
+      revision: configuration(db).revision,
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,

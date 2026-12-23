@@ -96,7 +96,7 @@ def review(trick: Trick, run: str, system: str, data: Data) -> Data:
                 response: Data = json.loads(row["reply"])
                 return response
             time.sleep(2)
-        raise Fail("Pana did not respond within 10 minutes.")
+        raise Fail("Pana did not respond within 10 minutes. Check the provider configured in Pana.")
     finally:
         file.unlink(missing_ok=True)
         with trick.db() as conn:

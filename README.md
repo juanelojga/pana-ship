@@ -1,6 +1,6 @@
 # pana-ship
 
-[Ship](com.juanelojga.ship/README.md) is a Pana trick for on-demand reviews of pull requests targeting `release/next`. Pick a Board project to compare changes against its tickets and repository standards using Claude Connector. Ship keeps review history in SQLite. Ship reuses unchanged reviews. Each new review posts one comment with the results and verdict on the selected PR. Reviews never merge code. Owners can separately confirm a squash merge in Ship. Missing CI prevents Ready.
+[Ship](com.juanelojga.ship/README.md) is a Pana trick for on-demand reviews of pull requests targeting `release/next`. Choose a Board project and configure review skills, workflows and models in Settings. Ship uses Pana AI or direct API keys for OpenAI, Anthropic and compatible HTTPS services. Each review requires a Board ticket. Ship stores history in SQLite and reuses unchanged reviews. Workflows can publish a GitHub comment automatically, ask for edits and approval, or keep the review private. Reviews never merge code. Owners can separately confirm a squash merge in Ship. Missing CI prevents Ready.
 
 After setup, run `npm run trick:dev -- com.juanelojga.ship` for an interactive demo with sample data. Run `npm run trick:test -- com.juanelojga.ship` for the offline suite.
 

@@ -4,7 +4,6 @@ import json
 import sys
 import time
 from collections import Counter
-from http.client import HTTPException
 
 import checks
 import pana_jobs
@@ -12,7 +11,15 @@ import patches
 import providers
 import repository_context
 import review_comment
-from app import BASE, PAGE, check_review_revision, matches_revision, revision, trick
+from app import (
+    BASE,
+    PAGE,
+    check_review_revision,
+    deliver_comment,
+    matches_revision,
+    revision,
+    trick,
+)
 from board import Data, MissingRequirements, Tickets, fingerprint, ticket_key
 from pana_trick import Fail
 from services import github
@@ -180,6 +187,7 @@ class Reports:
     def __init__(self, result: Data) -> None:
         self.result = result
         self.findings: list[Data] = []
+        self.chunk_start = 0
         self.seen: set[tuple[str, ...]] = set()
         result.update(audit=[], extra=[], sections={}, warnings=[], executions=[])
 
@@ -202,7 +210,11 @@ class Reports:
         if skill["ticket"]:
             part["ticket"] = card
         earlier = (
-            [f for f in self.findings if not f.get("dismissed") and f["path"] in part["diff"]]
+            [
+                f
+                for f in self.findings[self.chunk_start :]
+                if not f.get("dismissed") and f["path"] in part["diff"]
+            ]
             if step["previous"]
             else []
         )
@@ -326,7 +338,13 @@ def cached(
             (review_id, project["id"], project["repository"], pr["number"], project["run"]),
         ).rowcount:
             raise Fail("Review superseded.")
-        db.execute("UPDATE reviews SET result=? WHERE id=?", (json.dumps(old), review_id))
+        # A simultaneous owner-approved post may have completed during the CI fetch.
+        if not db.execute(
+            """UPDATE reviews SET result=? WHERE id=?
+                AND json_extract(result,'$.publication') IS ?""",
+            (json.dumps(old), review_id, old.get("publication")),
+        ).rowcount:
+            raise Fail("Publication changed. Refresh the queue.")
     return review_id, old
 
 
@@ -381,15 +399,19 @@ class Scan:
                     part = {**context, "diff": batch}
                     if len(batches) > 1:
                         part["chunk"] = {"number": number, "total": len(batches)}
-                    self.run_steps(pr, reports, groups[0], part, card)
+                    reports.chunk_start = len(reports.findings)
+                    if not self.run_steps(pr, reports, groups[0], part, card):
+                        continue
                     remaining.subtract(batch.keys())
                     scope["reviewed"] += sum(remaining[path] == 0 for path in batch)
-                    scope["completed_chunks"] = number
-            if groups[1]:
-                self.run_steps(pr, reports, groups[1], context, card)
-                if not groups[0]:
-                    remaining.clear()
-                    scope.update(reviewed=len(context["diff"]), completed_chunks=len(batches))
+                    scope["completed_chunks"] += 1
+            reports.chunk_start = 0
+            if groups[1] and self.run_steps(pr, reports, groups[1], context, card):
+                # A whole-review assessment covers even chunks with only failed optional steps.
+                remaining.clear()
+                scope.update(reviewed=len(context["diff"]), completed_chunks=len(batches))
+            if any(remaining.values()):
+                raise Fail("No review step completed for some changes.")
         finally:
             finish_reports(result)
             if any(remaining.values()):
@@ -402,7 +424,7 @@ class Scan:
 
     def run_steps(
         self, pr: Data, reports: Reports, steps: list[tuple[int, Data]], part: Data, card: Data
-    ) -> None:
+    ) -> bool:
         chunk = part.get("chunk")
         suffix = f" {chunk['number']}/{chunk['total']}" if chunk else ""
         succeeded = False
@@ -427,8 +449,7 @@ class Scan:
                 if step["required"]:
                     raise
                 reports.result["warnings"].append(f"{label}{suffix}: {exc.message}")
-        if not succeeded and (chunk or not reports.result["scope"]["reviewed"]):
-            raise Fail("No review step completed for these changes.")
+        return succeeded
 
     def review(self, pr: Data) -> Data:
         key = ticket_key(self.project["prefix"], pr)
@@ -521,7 +542,11 @@ class Scan:
             return
         if saved:
             review_id, result = saved
-            if result.get("comment_id") or result.get("publication") in ("pending", "private"):
+            if (
+                result.get("comment_id")
+                or result.get("publication") != "sending"
+                or result["policy"]["posting"] != "always"
+            ):
                 return
         else:
             result = self.review(pr)
@@ -529,28 +554,13 @@ class Scan:
             result["publication"] = {"always": "sending", "ask": "pending", "never": "private"}[
                 mode
             ]
-            if mode == "ask":
-                result["draft_body"] = review_comment.render(pr["head"]["sha"], result)
             review_id = save(self.project, pr, result)
             if mode != "always":
                 return
         self.progress("commenting")
         current(self.root, pr)
         body = review_comment.render(pr["head"]["sha"], result)
-        try:
-            reply = github(f"{self.root}/issues/{number}/comments", {"body": body})
-            if not isinstance(reply, dict) or type(reply.get("id")) is not int or reply["id"] <= 0:
-                raise ValueError
-        except (Fail, HTTPException, OSError, ValueError) as exc:
-            raise Fail(
-                "Comment unconfirmed. Check the PR and GitHub comment permissions before retrying."
-            ) from exc
-        with trick.db() as db:
-            db.execute(
-                """UPDATE reviews SET result=json_set(result,'$.comment_id',?,
-                    '$.publication','posted','$.published_body',?) WHERE id=?""",
-                (reply["id"], body, review_id),
-            )
+        deliver_comment(self.root, number, review_id, body)
 
 
 def run(run_id: str, number: int, mode: str) -> None:

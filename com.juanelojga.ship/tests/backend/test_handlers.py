@@ -73,7 +73,9 @@ class Handlers(unittest.TestCase):
         self.assertEqual(reply, {"ok": False, "error": "Enter a GitHub repository as owner/name."})
 
     def test_dashboard_replies(self) -> None:
-        self.assertEqual(self.run_handler("QUERY", "dashboard"), {"ok": True, "projects": []})
+        self.assertEqual(
+            self.run_handler("QUERY", "dashboard"), {"ok": True, "projects": [], "revision": 0}
+        )
 
     def test_review_history_replies(self) -> None:
         reply = self.run_handler("QUERY", "review_history", review="1")

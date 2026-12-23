@@ -11,7 +11,7 @@ export default defineConfig({
     // and only these are copied into gui/design/. Ids: docs/README.md.
     panaTrick({
       components: [
-        'switch',
+        'checkbox',
         'textarea',
         'group',
         'tooltip',

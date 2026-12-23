@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { Api } from './api';
+  import { HandlerError, type Api } from './api';
   import type { Provider } from './settings';
+  import Confirm from './Confirm.svelte';
+  let confirmation: Confirm;
   let {
     api,
     revision,
@@ -24,7 +26,7 @@
   let models = $state<string[]>([]);
   let busy = $state(false);
   let message = $state('');
-  let removing = $state(false);
+  let failed = $state(false);
   function open(p?: Provider, index = 0) {
     preset = p
       ? presets.findIndex((t) => t.format === p.format && (t.base === p.base || !t.base))
@@ -36,16 +38,36 @@
     models = [];
     key = '';
     message = '';
-    removing = false;
+    failed = false;
   }
   function cancel() {
     key = '';
     edit = null;
     message = '';
-    removing = false;
+    failed = false;
   }
   async function run(action: 'test' | 'save' | 'remove' | 'discover') {
     if (!edit || busy) return;
+    const approved =
+      action === 'remove'
+        ? await confirmation.ask(
+            'Remove ' + edit.name + '?',
+            'The saved key for ' + edit.base + ' will be deleted.',
+            'Remove',
+            true,
+          )
+        : await confirmation.ask(
+            'Connect to ' + edit.base + '?',
+            action === 'discover'
+              ? 'Ship sends your API key to this endpoint to list models.'
+              : 'Ship sends your API key and a sample request to ' +
+                  edit.model +
+                  '. This may use credits.' +
+                  (action === 'save' ? ' Ship saves the connection after verification.' : ''),
+            action === 'discover' ? 'Find models' : action === 'test' ? 'Test' : 'Verify and save',
+          );
+    if (!approved) return;
+    failed = false;
     busy = true;
     message = '';
     try {
@@ -75,22 +97,32 @@
           : 'Connection saved. Choose it in Defaults or in a workflow step.',
       );
     } catch (e) {
-      message = e instanceof Error ? e.message : 'Connection failed.';
+      failed = true;
+      message =
+        e instanceof HandlerError
+          ? e.message
+          : 'Could not reach the service. Check the connection and try again.';
     } finally {
       busy = false;
     }
   }
 </script>
 
+<Confirm bind:this={confirmation} />
+
 <div class="stack">
   <div class="row spread">
     <h2>Models &amp; providers</h2>
-    {#if !edit}<button class="pana-button pana-button--primary" onclick={() => open()}>
+    {#if !edit}<button
+        type="button"
+        class="pana-button pana-button--primary"
+        onclick={() => open()}
+      >
         Add connection
       </button>{/if}
   </div>
   {#if edit}
-    <fieldset class="panel stack" disabled={busy}>
+    <fieldset class="panel stack" disabled={busy} aria-label="Connection details" aria-busy={busy}>
       <h3>{edit.id ? 'Edit connection' : 'New connection'}</h3>
       <label class="setting-field">
         API format
@@ -111,59 +143,91 @@
           {#each presets as p, i (p.name)}<option value={i}>{p.name}</option>{/each}
         </select>
       </label>
-      <label class="setting-field">
-        Connection name<span class="pana-text-input">
-          <input class="pana-text-input__input" maxlength="80" bind:value={edit.name} />
-        </span>
-      </label>
-      <label class="setting-field">
-        HTTPS base URL<span class="pana-text-input">
-          <input
-            class="pana-text-input__input"
-            type="url"
-            placeholder="https://api.example.com/v1"
-            readonly={!!presets[preset].base}
-            bind:value={edit.base}
-            oninput={() => {
-              key = '';
-              models = [];
-            }}
-          />
-        </span>
-      </label>
-      <label class="setting-field">
-        API key<span class="pana-text-input">
-          <input
-            class="pana-text-input__input"
-            type="password"
-            autocomplete="new-password"
-            placeholder={edit.id
-              ? 'Leave blank to reuse at the same endpoint'
-              : 'Paste a key for this endpoint'}
-            bind:value={key}
-          />
-        </span>
-      </label>
+      <div class="pana-field setting-field">
+        <div class="pana-field__labels">
+          <label class="pana-field__label" for="ship-connection-name">Connection name</label>
+        </div>
+        <div class="pana-field__control">
+          <div class="pana-text-input">
+            <input
+              id="ship-connection-name"
+              class="pana-text-input__input"
+              maxlength="80"
+              bind:value={edit.name}
+            />
+          </div>
+        </div>
+      </div>
+      <div class="pana-field setting-field">
+        <div class="pana-field__labels">
+          <label class="pana-field__label" for="ship-https-base-url">HTTPS base URL</label>
+        </div>
+        <div class="pana-field__control">
+          <div class="pana-text-input">
+            <input
+              id="ship-https-base-url"
+              class="pana-text-input__input"
+              type="url"
+              placeholder="https://api.example.com/v1"
+              readonly={!!presets[preset].base}
+              bind:value={edit.base}
+              oninput={() => {
+                key = '';
+                models = [];
+              }}
+            />
+          </div>
+        </div>
+      </div>
+      <div class="pana-field setting-field">
+        <div class="pana-field__labels">
+          <label class="pana-field__label" for="ship-api-key">API key</label>
+        </div>
+        <div class="pana-field__control">
+          <div class="pana-text-input">
+            <input
+              id="ship-api-key"
+              class="pana-text-input__input"
+              type="password"
+              autocomplete="new-password"
+              placeholder={edit.id
+                ? 'Leave blank to reuse at the same endpoint'
+                : 'Paste a key for this endpoint'}
+              bind:value={key}
+            />
+          </div>
+        </div>
+      </div>
       <p class="meta">
         Only use a trusted destination. Ship sends the key to this endpoint and never displays it
         again. A new URL requires a new key.
       </p>
       <div class="row">
-        <label class="picker setting-field">
-          Model ID<span class="pana-text-input">
-            <input
-              class="pana-text-input__input"
-              list="model-options"
-              maxlength="180"
-              placeholder="Enter a model ID"
-              bind:value={edit.model}
-            />
-          </span>
-        </label>
+        <div class="pana-field picker setting-field">
+          <div class="pana-field__labels">
+            <label class="pana-field__label" for="ship-model-id">Model ID</label>
+          </div>
+          <div class="pana-field__control">
+            <div class="pana-text-input">
+              <input
+                id="ship-model-id"
+                class="pana-text-input__input"
+                list="model-options"
+                maxlength="180"
+                placeholder="Enter a model ID"
+                bind:value={edit.model}
+              />
+            </div>
+          </div>
+        </div>
         <datalist id="model-options">
           {#each models as model (model)}<option value={model}></option>{/each}
         </datalist>
-        <button class="pana-button pana-button--secondary" onclick={() => run('discover')}>
+        <button
+          type="button"
+          class="pana-button pana-button--secondary"
+          onclick={() => run('discover')}
+        >
           Find models
         </button>
       </div>
@@ -184,9 +248,12 @@
       <p class="meta">
         Testing and saving send a short sample request that may use credits. No PR data is sent.
       </p>
-      {#if message || busy}<p role="status">{busy ? 'Checking connection…' : message}</p>{/if}
+      {#if failed}<p role="alert">{message}</p>{:else if message || busy}<p role="status">
+          {busy ? 'Checking connection…' : message}
+        </p>{/if}
       <div class="row">
         <button
+          type="button"
           class="pana-button pana-button--primary"
           disabled={!edit.model}
           onclick={() => run('save')}
@@ -194,18 +261,22 @@
           Verify and save
         </button>
         <button
+          type="button"
           class="pana-button pana-button--secondary"
           disabled={!edit.model}
           onclick={() => run('test')}
         >
           Test
         </button>
-        <button class="pana-button pana-button--secondary" onclick={cancel}>Cancel</button>
+        <button type="button" class="pana-button pana-button--secondary" onclick={cancel}>
+          Cancel
+        </button>
         {#if edit.id}<button
+            type="button"
             class="pana-button pana-button--destructive"
-            onclick={() => (removing ? run('remove') : (removing = true))}
+            onclick={() => run('remove')}
           >
-            {removing ? 'Confirm removal' : 'Remove'}
+            Remove
           </button>{/if}
       </div>
     </fieldset>
@@ -216,7 +287,10 @@
         <div class="pana-group__row">
           <div>
             <strong>Pana AI</strong>
-            <p class="meta">Uses your Pana account and its configured model.</p>
+            <p class="meta">
+              Requires a provider in Pana. Ship waits up to 10 minutes for each reply. There is no
+              automatic fallback.
+            </p>
           </div>
           <span class="pana-group__value">Built-in</span>
         </div>
@@ -228,6 +302,7 @@
               <p class="meta">{p.base}</p>
             </div>
             <button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               onclick={() => open(p)}
             >

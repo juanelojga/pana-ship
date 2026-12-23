@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import Confirm from './lib/Confirm.svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
   import { canRetry, hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
   import Settings from './lib/Settings.svelte';
@@ -8,6 +9,7 @@
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
+  let confirmation: Confirm;
   let { api }: { api: Api } = $props();
   // svelte-ignore state_referenced_locally
   const store = new Queue(api);
@@ -16,15 +18,78 @@
   let configError = $state(false);
   let choice = $state('');
   const plan = $derived(config && preview(config, choice));
+  let loadingConfig = false;
+  let savedList: { scroll: number; project: string } | undefined;
   async function loadConfig() {
+    if (loadingConfig) return;
+    loadingConfig = true;
     configError = false;
     try {
-      config = await api.configuration();
+      const next = await api.configuration();
+      if (!config || next.revision >= config.revision) config = next;
     } catch {
       configError = true;
+    } finally {
+      loadingConfig = false;
     }
   }
-  async function publish(review: number, publish: boolean, body: string) {
+  $effect(() => {
+    if (
+      !configuring &&
+      !pending &&
+      !configError &&
+      config &&
+      (store.revision ?? 0) > config.revision
+    )
+      void loadConfig();
+  });
+
+  function openSettings() {
+    savedList = { scroll: window.scrollY, project: selected };
+    history.replaceState({ ...history.state, shipSettings: false, ...savedList }, '');
+    history.pushState({ shipSettings: true }, '');
+    configuring = true;
+    config = undefined;
+    void loadConfig();
+    document.documentElement.scrollTop = 0;
+  }
+
+  function restoreView() {
+    configuring = !!history.state?.shipSettings;
+    if (configuring) {
+      config = undefined;
+      void loadConfig();
+      return;
+    }
+    selected = history.state?.project ?? selected;
+    void tick().then(() => {
+      document.getElementById('ship-settings')?.focus({ preventScroll: true });
+      document.documentElement.scrollTop = history.state?.scroll ?? 0;
+    });
+  }
+  function closeSettings() {
+    const nav = (window as Window & { navigation?: { canGoBack: boolean; back: () => void } })
+      .navigation;
+    if (nav?.canGoBack && history.state?.shipSettings) nav.back();
+    else {
+      history.replaceState({ shipSettings: false, ...savedList }, '');
+      restoreView();
+    }
+  }
+  async function publish(review: number, publish: boolean, body: string, number: number) {
+    if (
+      !(await confirmation.ask(
+        publish
+          ? 'Publish to ' + project.repository + ' #' + number + '?'
+          : 'Keep this review private?',
+        publish
+          ? 'Everyone who can read the pull request will see the edited GitHub comment.'
+          : 'Ship will discard this draft and keep the original assessment in history.',
+        publish ? 'Publish comment' : 'Keep private',
+        !publish,
+      ))
+    )
+      return;
     await store.act(async () => {
       await api.publicationDecided({ review, publish, body });
       loadReview(review);
@@ -33,6 +98,10 @@
   onMount(() => {
     void loadConfig();
     void store.refresh();
+    history.scrollRestoration = 'manual';
+    if (history.state?.shipSettings) configuring = true;
+    window.addEventListener('popstate', restoreView);
+    return () => window.removeEventListener('popstate', restoreView);
   });
   let selected = $state('');
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
@@ -213,8 +282,7 @@
   function ask(action: Pending) {
     if (action.kind !== 'merge') {
       if (!config?.settings.provider || configError) {
-        configuring = true;
-        void loadConfig();
+        openSettings();
         return;
       }
       choice = projectWorkflow(config.settings, project.id);
@@ -287,7 +355,14 @@
         revision: config.revision,
         retry: action.kind === 'retry' ? action.request.review : 0,
       };
-      void store.act(() => api.workflowStarted(request));
+      void store.act(async () => {
+        try {
+          await api.workflowStarted(request);
+        } catch (error) {
+          void loadConfig();
+          throw error;
+        }
+      });
     }
   }
 
@@ -410,20 +485,28 @@
             class="stack panel"
             onsubmit={(e) => {
               e.preventDefault();
-              void publish(r.id, true, String(new FormData(e.currentTarget).get('body')));
+              void publish(r.id, true, String(new FormData(e.currentTarget).get('body')), r.number);
             }}
           >
             <h3>Publish on {project.repository} #{r.number}</h3>
-            <label class="setting-field">
-              GitHub comment<span class="pana-text-area">
-                <textarea
-                  class="pana-text-area__control"
-                  rows="10"
-                  name="body"
-                  required
-                  value={data.reviews[0].result.draft_body}></textarea>
-              </span>
-            </label>
+            <div class="pana-field setting-field">
+              <div class="pana-field__labels">
+                <label class="pana-field__label" for="ship-github-comment-{r.id}">
+                  GitHub comment
+                </label>
+              </div>
+              <div class="pana-field__control">
+                <div class="pana-text-area">
+                  <textarea
+                    id="ship-github-comment-{r.id}"
+                    class="pana-text-area__control"
+                    rows="10"
+                    name="body"
+                    required
+                    value={data.reviews[0].result.draft_body}></textarea>
+                </div>
+              </div>
+            </div>
             <p class="meta">
               Everyone with PR access can see this comment. Edits leave the original findings and
               verdict in Ship unchanged.
@@ -435,7 +518,7 @@
                 type="button"
                 class="pana-button pana-button--secondary"
                 disabled={busy}
-                onclick={() => publish(r.id, false, '')}
+                onclick={() => publish(r.id, false, '', r.number)}
               >
                 Keep private
               </button>
@@ -727,6 +810,7 @@
   </div>
 {/snippet}
 
+<Confirm bind:this={confirmation} />
 <main class="page">
   {#if configuring}
     {#if configError}
@@ -736,22 +820,24 @@
           onclick={loadConfig}
         >
           Try again
-        </button><button
-          class="pana-button pana-button--secondary"
-          onclick={() => (configuring = false)}
-        >
+        </button><button class="pana-button pana-button--secondary" onclick={closeSettings}>
           Open PRs
         </button>
       </div>
     {:else if config}
+      {#if (store.revision ?? 0) > config.revision}<p role="alert">
+          Settings changed elsewhere. Reopen Settings to load the latest version.
+        </p>{/if}
       <Settings
         {api}
         projects={store.projects}
         initial={config}
         updated={(data) => (config = data)}
-        close={() => (configuring = false)}
+        close={closeSettings}
       />
-    {:else}<p role="status">Loading settings…</p>{/if}
+    {:else}<p role="status" aria-busy="true" aria-label="Loading settings">
+        Loading settings…
+      </p>{/if}
   {:else}
     <header class="row spread">
       <div>
@@ -761,10 +847,9 @@
       <div class="row">
         <button
           class="pana-button pana-button--secondary"
-          onclick={() => {
-            configuring = true;
-            if (!config || configError) void loadConfig();
-          }}
+          id="ship-settings"
+          type="button"
+          onclick={openSettings}
         >
           <Icon name="settings-01" />Settings
         </button>
@@ -796,7 +881,7 @@
           review.
         </p>
         <div>
-          <button class="pana-button pana-button--primary" onclick={() => (configuring = true)}>
+          <button class="pana-button pana-button--primary" type="button" onclick={openSettings}>
             Configure provider
           </button>
         </div>
@@ -1227,6 +1312,10 @@
             </span>
             <span class="meta">Changes, source context and selected ticket details go to</span>
             {#each plan.targets as target (target)}<strong>{target}</strong>{/each}
+            {#if plan.targets.includes('Pana AI')}<span class="meta">
+                Pana AI needs a configured provider. Each step uses a Pana agent session with tools
+                enabled.
+              </span>{/if}
             {#if plan.workflow.steps.some((s) => s.enabled && s.previous)}<span>
                 Earlier findings may be shared across providers.
               </span>{/if}

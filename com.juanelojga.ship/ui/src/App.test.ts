@@ -7,6 +7,7 @@ import { Trick, writeMockDb } from './dev/mock-sdk';
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  history.replaceState(null, '');
 });
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
@@ -788,4 +789,40 @@ it('saves workflow overrides without changing global review policy', async () =>
   const result = await api.configuration();
   expect(result.settings.workflows[0].overrides.posting).toBe('ask');
   expect(result.settings.defaults.posting).toBe('always');
+});
+
+it('only sends a direct key after confirming the named endpoint and keeps it out of settings', async () => {
+  const api = setup();
+  const send = vi.spyOn(api, 'providerSaved');
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  try {
+    render(App, { api });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const key = screen.getByLabelText<HTMLInputElement>('API key');
+    expect(key.type).toBe('password');
+    await fireEvent.input(key, { target: { value: 'dummy-provider-key' } });
+    await fireEvent.input(screen.getByLabelText('Model ID'), { target: { value: 'test-model' } });
+    const save = screen.getByRole('button', { name: 'Verify and save' });
+    await fireEvent.click(save);
+    const dialog = await screen.findByRole<HTMLDialogElement>('alertdialog');
+    expect(dialog.textContent).toContain('https://api.openai.com/v1');
+    expect(dialog.textContent).not.toContain(key.value);
+    await closeDialog(dialog, 'cancel');
+    expect(send).not.toHaveBeenCalled();
+    await fireEvent.click(save);
+    await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+    await screen.findByText(/Connection saved/);
+    expect(send).toHaveBeenCalledTimes(1);
+    const state = await api.configuration();
+    expect(state.providers[0].model).toBe('test-model');
+    expect(JSON.stringify(state)).not.toContain('dummy-provider-key');
+    expect(screen.queryByLabelText('API key')).toBeNull();
+  } finally {
+    HTMLDialogElement.prototype.showModal = show;
+  }
 });

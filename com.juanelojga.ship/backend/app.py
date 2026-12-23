@@ -218,7 +218,8 @@ def dashboard() -> Result:
             )
             project["reviews"] = [dashboard_review(r) for r in rows]
             projects.append(project)
-    return {"projects": projects}
+        revision = conn.execute("SELECT revision FROM configuration").fetchone()[0]
+        return {"projects": projects, "revision": revision}
 
 
 @trick.handler("review_history")
@@ -236,7 +237,12 @@ def review_history() -> Result:
         ).fetchall()
     if not rows:
         raise Fail("Review changed. Refresh the queue.")
-    return {"reviews": [saved_review(r) for r in rows]}
+    reviews = [saved_review(r) for r in rows]
+    # Render from the latest CI evidence, including failed rechecks.
+    result = reviews[0]["result"]
+    if result.get("publication") == "pending":
+        result["draft_body"] = review_comment.render(reviews[0]["head"], result)
+    return {"reviews": reviews}
 
 
 @trick.handler("open_pulls")
@@ -671,30 +677,38 @@ def publication_decided() -> Result:
     path = f"/repos/{row['repository']}"
     result = json.loads(row["result"])
     if result.get("fingerprint"):
-        card = board.Tickets(row["project"]).get(result["ticket"])
+        card = board.Tickets(row["project"], timeout=3).get(result["ticket"])
         if board.fingerprint(card) != result["fingerprint"]:
             raise Fail("Ticket requirements changed. Review again before publishing.")
-    check_review_revision(row, services.github(f"{path}/pulls/{row['number']}"))
+    check_review_revision(row, services.github(f"{path}/pulls/{row['number']}", timeout=6))
     with trick.db() as conn:
-        pending_review(conn, review)
+        live = pending_review(conn, review)
+        if live["result"] != row["result"]:
+            raise Fail("Review changed. Check the draft again.")
         conn.execute(
             """UPDATE reviews SET result=json_set(result,'$.publication',
             'unconfirmed','$.draft_body',?) WHERE id=?""",
             (body, review),
         )
+    return {"comment_id": deliver_comment(path, row["number"], review, body, timeout=6)}
+
+
+def deliver_comment(root: str, number: int, review: int, body: str, *, timeout: int = 25) -> int:
     try:
-        reply = services.github(f"{path}/issues/{row['number']}/comments", {"body": body})
+        reply = services.github(f"{root}/issues/{number}/comments", {"body": body}, timeout=timeout)
         if not isinstance(reply, dict) or type(reply.get("id")) is not int or reply["id"] <= 0:
             raise ValueError
     except (Fail, HTTPException, OSError, ValueError):
-        raise Fail("Comment unconfirmed. Check GitHub before taking further action.") from None
+        raise Fail(
+            "Comment unconfirmed. Check the PR and GitHub comment permissions before retrying."
+        ) from None
     with trick.db() as conn:
         conn.execute(
             """UPDATE reviews SET result=json_remove(json_set(result,'$.publication','posted',
             '$.comment_id',?,'$.published_body',?),'$.draft_body') WHERE id=?""",
             (reply["id"], body, review),
         )
-    return {"comment_id": reply["id"]}
+    return int(reply["id"])
 
 
 @trick.handler("review_estimate")

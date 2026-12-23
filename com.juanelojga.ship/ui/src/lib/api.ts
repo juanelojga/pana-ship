@@ -109,7 +109,7 @@ export interface Project {
   error: string;
   reviews: Review[];
 }
-export type DashboardReply = Result & { projects: Project[] };
+export type DashboardReply = Result & { projects: Project[]; revision?: number };
 
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
@@ -129,9 +129,11 @@ export type ReviewEstimateReply = Result & { calls: number; chunks: number; revi
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
+export class HandlerError extends Error {}
+
 export async function call<T extends Result>(request: Promise<T>): Promise<T> {
   const r = await request;
-  if (r && r.ok === false) throw new Error(r.error || 'Something went wrong');
+  if (r && r.ok === false) throw new HandlerError(r.error || 'Something went wrong');
   return r;
 }
 

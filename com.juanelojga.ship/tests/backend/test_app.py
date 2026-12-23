@@ -1195,6 +1195,136 @@ class Ship(unittest.TestCase):
             self.assertFalse(self.call("publication_decided", **action)["ok"])
         self.assertEqual(host.writes[0][1]["body"], "Revised wording")
 
+    def test_project_workflow_one_off_selection_and_snapshot(self) -> None:
+        self.setup_project()
+        settings = self.call("configuration")["settings"]
+        settings["workflows"].append(
+            dict(settings["workflows"][0], id="code", name="Code", overrides={"posting": "never"})
+        )
+        settings["projects"]["a"] = "code"
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host = Host(self)
+        host.scan()
+        self.assertEqual(host.writes, [])
+        original = settings["skills"][0]["instructions"]
+        with (
+            patch("subprocess.Popen"),
+            patch("board.query", side_effect=host.board),
+            patch("services.github", side_effect=host.github),
+            patch("worker.github", side_effect=host.github),
+            patch("pana_jobs.notify", side_effect=host.notify),
+        ):
+            run = self.call(
+                "workflow_started",
+                project="a",
+                repository="acme/app",
+                number=7,
+                workflow="standard",
+                revision=1,
+                retry=0,
+            )["run"]
+            settings["skills"][0]["instructions"] = "A newer instruction"
+            self.assertTrue(
+                self.call("settings_saved", revision=1, settings=json.dumps(settings))["ok"]
+            )
+            with patch.dict("os.environ", TRICK_APP_SUPPORT=self.folder):
+                worker.run(run, 7, "0")
+        self.assertEqual(len(host.writes), 1)
+        result = trick.call(
+            "review_history",
+            params={"review": "2"},
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+        )["reviews"][0]["result"]
+        self.assertEqual(result["snapshot"][0]["skill"]["instructions"], original)
+        host.scan()
+        self.assertEqual(host.jobs, 6)
+        self.assertEqual(len(host.writes), 1)
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["workflow"], "Code"
+        )
+
+    def test_exclusions_do_not_remove_ticket_requirement(self) -> None:
+        self.setup_project()
+        settings = self.call("configuration")["settings"]
+        settings["defaults"].update(exclusions=["src/*"], posting="never")
+        settings["workflows"][0]["steps"].pop()
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host = Host(self)
+        host.scan()
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "no_code"
+        )
+        host.pr["head"]["ref"] = "feature/unticketed"
+        host.scan()
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
+        )
+        self.assertEqual(host.jobs, 0)
+
+    def test_optional_chunk_failure_can_be_covered_by_whole_review(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        settings = self.call("configuration")["settings"]
+        steps = settings["workflows"][0]["steps"]
+        steps[0]["required"] = False
+        steps[1]["phase"] = "once"
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host.fail_job = 1
+        host.scan()
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["scope"]["reviewed"], 1)
+        self.assertTrue(result["warnings"])
+
+    def test_unconfirmed_draft_never_posts_again_from_cache(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        settings = self.call("configuration")["settings"]
+        settings["defaults"]["posting"] = "ask"
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host.scan()
+        host.reject_comment = True
+        with (
+            patch("board.query", side_effect=host.board),
+            patch("services.github", side_effect=host.github),
+        ):
+            reply = self.call("publication_decided", review=1, publish=True, body="Edited")
+            self.assertIn("unconfirmed", reply["error"])
+        host.reject_comment = False
+        host.scan()
+        self.assertEqual(len(host.writes), 1)
+        self.assertEqual(host.jobs, 2)
+
+    def test_unpublished_draft_tracks_ci_recheck(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        settings = self.call("configuration")["settings"]
+        settings["defaults"].update(posting="ask", ci="strict")
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host.scan()
+        host.ci = "missing"
+        host.scan(refresh=True)
+        history = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": "1"},
+        )
+        self.assertIn("NOT PASS", history["reviews"][0]["result"]["draft_body"])
+        self.assertEqual(host.jobs, 2)
+        self.assertFalse(host.writes)
+
     def test_optional_failure_threshold_and_private_cache(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1341,7 +1471,7 @@ class Host:
             (project.get("active_pr", 0), project.get("phase", ""), project.get("chunk", ""))
         )
 
-    def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
+    def github(self, path: str, body: dict[str, Any] | None = None, *, timeout: int = 25) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
         if body is not None:
             self.writes.append((path, body))

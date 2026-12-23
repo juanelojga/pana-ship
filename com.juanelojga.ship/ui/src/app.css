@@ -385,7 +385,3 @@ summary {
   border-radius: var(--pana-radius-container);
   background: var(--pana-color-background-card);
 }
-.setting-field .pana-text-area__control {
-  min-height: 5em;
-  resize: vertical;
-}

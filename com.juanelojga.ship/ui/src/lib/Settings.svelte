@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Api, Project } from './api';
+  import { HandlerError, type Api, type Project } from './api';
   import {
     type Configuration,
     type Workflow,
@@ -12,6 +12,8 @@
   import PolicyFields from './PolicyFields.svelte';
   import WorkflowEditor from './WorkflowEditor.svelte';
   import Icon from './Icon.svelte';
+  import Confirm from './Confirm.svelte';
+  let confirmation: Confirm;
   let {
     api,
     initial,
@@ -45,27 +47,39 @@
   let dirty = $derived(JSON.stringify(draft) !== JSON.stringify(current.settings));
   let busy = $state(false),
     message = $state(''),
-    error = $state(''),
-    confirmReset = $state(false),
-    discard = $state(false);
+    error = $state('');
   async function refresh(text: string) {
     current = await api.configuration();
     draft = clone(current.settings);
     updated(current);
     error = '';
     message = text;
-    discard = false;
-    confirmReset = false;
+  }
+  async function discardAndReload() {
+    if (
+      await confirmation.ask(
+        'Reload settings?',
+        'Any unsaved edits will be lost.',
+        'Discard and reload',
+        true,
+      )
+    )
+      await refresh('Settings reloaded.').catch(() => (error = 'Could not reload settings.'));
   }
   async function save() {
     busy = true;
     message = '';
     error = '';
     try {
-      await api.settingsSaved({ revision: current.revision, settings: JSON.stringify(draft) });
+      const settings = clone(draft);
+      for (const policy of [settings.defaults, ...settings.workflows.map((w) => w.overrides)]) {
+        if (policy.exclusions)
+          policy.exclusions = policy.exclusions.map((s) => s.trim()).filter(Boolean);
+      }
+      await api.settingsSaved({ revision: current.revision, settings: JSON.stringify(settings) });
       await refresh('Settings saved.');
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Could not save settings.';
+      error = e instanceof HandlerError ? e.message : 'Could not save settings.';
     } finally {
       busy = false;
     }
@@ -74,8 +88,6 @@
     tab = section;
     message = '';
     error = '';
-    discard = false;
-    confirmReset = false;
   }
   function addSkill(source?: Skill) {
     skillId = crypto.randomUUID();
@@ -94,18 +106,41 @@
       name: source ? source.name + ' copy' : 'New workflow',
     });
   }
-  function reset() {
-    if (!confirmReset) {
-      confirmReset = true;
+  async function discard(leave = false) {
+    if (
+      dirty &&
+      !(await confirmation.ask(
+        'Discard unsaved settings?',
+        'You will lose changes in all settings sections.',
+        'Discard',
+        true,
+      ))
+    )
       return;
-    }
+    draft = clone(current.settings);
+    skillId = draft.skills[0].id;
+    workflowId = draft.workflow;
+    message = error = '';
+    if (leave) close();
+  }
+  async function reset() {
+    if (
+      !(await confirmation.ask(
+        'Reset configuration?',
+        'Saving will remove custom skills, workflows and assignments and restore the default review policy.',
+        'Reset',
+        true,
+      ))
+    )
+      return;
     draft = clone(current.factory);
     draft.provider = current.settings.provider;
     workflowId = draft.workflow;
     skillId = draft.skills[0].id;
-    confirmReset = false;
   }
 </script>
+
+<Confirm bind:this={confirmation} />
 
 <header class="row spread">
   <div>
@@ -113,26 +148,23 @@
     <p class="meta">Ship · Review configuration</p>
   </div>
   <button
+    type="button"
     class="pana-button pana-button--secondary"
-    onclick={() => (dirty ? (discard = true) : close())}
+    disabled={busy}
+    onclick={() => discard(true)}
   >
     <Icon name="arrow-left-01" />Open PRs
   </button>
 </header>
-{#if discard}<div class="row" role="alert">
-    Discard unsaved settings?<button class="pana-button pana-button--secondary" onclick={close}>
-      Discard and leave
-    </button><button class="pana-button pana-button--secondary" onclick={() => (discard = false)}>
-      Stay
-    </button>
-  </div>{/if}
 <nav class="row settings-nav" aria-label="Settings sections">
   {#each tabs as section (section)}
     <button
+      type="button"
       class="pana-button pana-button--sm {tab === section
         ? 'pana-button--primary'
         : 'pana-button--secondary'}"
       aria-pressed={tab === section}
+      disabled={busy}
       onclick={() => select(section)}
     >
       {section}
@@ -142,9 +174,9 @@
 {#if message && !dirty}<p role="status">{message}</p>{/if}
 {#if error}<div role="alert" class="row">
     {error}<button
+      type="button"
       class="pana-button pana-button--secondary"
-      onclick={() =>
-        refresh('Settings reloaded.').catch(() => (error = 'Could not reload settings.'))}
+      onclick={() => discardAndReload()}
     >
       Discard and reload
     </button>
@@ -152,7 +184,7 @@
 {#if tab === 'Models' && !dirty}
   <Connections {api} providers={current.providers} revision={current.revision} changed={refresh} />
 {:else}
-  <fieldset class="stack" disabled={busy}>
+  <fieldset class="stack" disabled={busy} aria-label={tab} aria-busy={busy}>
     {#if tab === 'Defaults'}
       <section class="panel stack">
         <h2>Review defaults</h2>
@@ -182,6 +214,7 @@
         <div class="row spread">
           <h2>Review policy</h2>
           <button
+            type="button"
             class="pana-button pana-button--secondary pana-button--sm"
             onclick={() => (draft.defaults = clone(current.factory.defaults))}
           >
@@ -198,10 +231,8 @@
             This resets policy, skills, workflows and project assignments when saved. Connections,
             default provider, repository mappings and review history stay intact.
           </p>
-          <button class="pana-button pana-button--destructive" onclick={reset}>
-            {confirmReset
-              ? 'Confirm reset of all custom skills and workflows'
-              : 'Reset configuration'}
+          <button type="button" class="pana-button pana-button--destructive" onclick={reset}>
+            Reset configuration
           </button>
         </div>
       </details>
@@ -210,7 +241,7 @@
     {:else if tab === 'Skills'}
       <div class="row spread">
         <h2>Skill library</h2>
-        <button class="pana-button pana-button--secondary" onclick={() => addSkill()}>
+        <button type="button" class="pana-button pana-button--secondary" onclick={() => addSkill()}>
           + New skill
         </button>
       </div>
@@ -222,12 +253,14 @@
         </label>
         <div class="row">
           <button
+            type="button"
             class="pana-button pana-button--secondary pana-button--sm"
             onclick={() => addSkill(skill)}
           >
             Duplicate
           </button>
           {#if original}<button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               onclick={() => {
                 if (original) Object.assign(skill, clone(original));
@@ -236,6 +269,7 @@
               Restore built-in
             </button>
           {:else}<button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               disabled={uses.length > 0}
               onclick={() => {
@@ -246,31 +280,48 @@
               Remove skill
             </button>{/if}
         </div>
-        <label class="setting-field">
-          Skill name<span class="pana-text-input">
-            <input class="pana-text-input__input" maxlength="80" bind:value={skill.name} />
-          </span>
-        </label>
-        <label class="setting-field">
-          Review instructions<span class="pana-text-area">
-            <textarea
-              rows="7"
-              maxlength="12000"
-              class="pana-text-area__control"
-              bind:value={skill.instructions}
-              placeholder="Describe what to inspect and what evidence to report."></textarea>
-          </span>
-        </label>
-        <label class="pana-switch-field">
-          <input
-            type="checkbox"
-            role="switch"
-            class="pana-switch"
-            bind:checked={skill.ticket}
-          /><span class="pana-switch-field__labels">
-            <span class="pana-switch-field__label">Include Board ticket content</span>
-          </span>
-        </label>
+        <div class="pana-field setting-field">
+          <div class="pana-field__labels">
+            <label class="pana-field__label" for="ship-skill-name">Skill name</label>
+          </div>
+          <div class="pana-field__control">
+            <div class="pana-text-input">
+              <input
+                id="ship-skill-name"
+                class="pana-text-input__input"
+                maxlength="80"
+                bind:value={skill.name}
+              />
+            </div>
+          </div>
+        </div>
+        <div class="pana-field setting-field">
+          <div class="pana-field__labels">
+            <label class="pana-field__label" for="ship-review-instructions">
+              Review instructions
+            </label>
+          </div>
+          <div class="pana-field__control">
+            <div class="pana-text-area">
+              <textarea
+                id="ship-review-instructions"
+                rows="7"
+                maxlength="12000"
+                class="pana-text-area__control"
+                bind:value={skill.instructions}
+                placeholder="Describe what to inspect and what evidence to report."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="pana-checkbox-input">
+          <label class="pana-checkbox-input__row">
+            <input type="checkbox" class="pana-checkbox" bind:checked={skill.ticket} /><span
+              class="pana-checkbox-input__labels"
+            >
+              <span class="pana-checkbox-input__label">Include Board ticket content</span>
+            </span>
+          </label>
+        </div>
         <p class="meta">Ship enforces the report format and privacy rules for every skill.</p>
         <strong>Used by {uses.map((w) => w.name).join(', ') || 'no workflows'}</strong>
         <p class="meta">
@@ -281,7 +332,11 @@
     {:else if tab === 'Workflows'}
       <div class="row spread">
         <h2>Workflows</h2>
-        <button class="pana-button pana-button--secondary" onclick={() => addWorkflow()}>
+        <button
+          type="button"
+          class="pana-button pana-button--secondary"
+          onclick={() => addWorkflow()}
+        >
           + New workflow
         </button>
       </div>
@@ -293,18 +348,21 @@
         </label>
         <div class="row">
           <button
+            type="button"
             class="pana-button pana-button--secondary pana-button--sm"
             onclick={() => addWorkflow(workflow)}
           >
             Duplicate
           </button>
           {#if workflow.id === 'standard'}<button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               onclick={() => Object.assign(workflow, clone(current.factory.workflows[0]))}
             >
               Restore Standard
             </button>
           {:else}<button
+              type="button"
               class="pana-button pana-button--secondary pana-button--sm"
               disabled={workflow.id === draft.workflow ||
                 Object.values(draft.projects).includes(workflow.id)}
@@ -345,24 +403,17 @@
     {/if}
     {#if dirty}<div class="row save-row">
         <button
+          type="button"
           class="pana-button pana-button--primary"
           disabled={!dirty || !draft.provider}
           onclick={save}
         >
           {busy ? 'Saving…' : 'Save settings'}
         </button>
-        {#if dirty}<button
-            class="pana-button pana-button--secondary"
-            onclick={() => {
-              draft = clone(current.settings);
-              skillId = draft.skills[0].id;
-              workflowId = draft.workflow;
-              message = '';
-              error = '';
-            }}
-          >
-            Discard
-          </button>{#if !draft.provider}<p>Choose a provider in Defaults first.</p>{/if}{/if}
+        <button type="button" class="pana-button pana-button--secondary" onclick={() => discard()}>
+          Discard
+        </button>
+        {#if !draft.provider}<p>Choose a provider in Defaults first.</p>{/if}
       </div>{/if}
   </fieldset>
 {/if}

@@ -26,7 +26,8 @@ PRIVATE = re.compile(
     re.I,
 )
 SECRET = re.compile(
-    r"""-----BEGIN [^\n]*PRIVATE KEY-----|gh[pousr]_[\w]{20,}|github_pat_|AKIA[A-Z0-9]{16}|"""
+    r"""-----BEGIN [^\n]*PRIVATE KEY-----|gh[pousr]_[\w]{20,}|github_pat_|"""
+    r"""\bsk-[a-z0-9_-]{20,}|AKIA[A-Z0-9]{16}|"""
     r"""(?:password|secret|api[_-]?key|token)['"]?\s*[:=]\s*['"][^'"]+['"]""",
     re.I,
 )

@@ -28,8 +28,18 @@ class Settings(unittest.TestCase):
             for script in trick.migrations[:-1]:
                 db.executescript(script)
             db.execute("PRAGMA user_version=9")
+            db.execute("INSERT INTO projects(id,prefix,repository) VALUES('a','APP','acme/app')")
+            db.execute("INSERT INTO reviews(project,number) VALUES('a',7)")
         state = self.call("configuration")
         self.assertEqual(state["settings"]["provider"], "")
+        with patch("subprocess.Popen") as start:
+            result = self.call(
+                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
+            )
+            self.assertIn("Choose a default provider", result["error"])
+            start.assert_not_called()
+        self.assertEqual(self.call("overview")["count"], 1)
+        self.assertEqual(self.call("dashboard")["projects"][0]["repository"], "acme/app")
         settings = state["settings"]
         settings["provider"] = "pana"
         saved = self.call("settings_saved", revision=0, settings=json.dumps(settings))
@@ -74,3 +84,53 @@ class Settings(unittest.TestCase):
             self.assertEqual(request.call_count, 1)
         self.assertTrue(self.call("provider_removed", revision=1, provider=spec["id"])["ok"])
         self.assertEqual(self.call("configuration")["providers"], [])
+
+    def test_discover_models_without_storing_keys_or_trusting_invalid_results(self) -> None:
+        key = "fake-discovery-key"
+        spec = {
+            "id": "",
+            "name": "Team",
+            "format": "anthropic",
+            "base": "https://gateway.example/v1/",
+            "model": "",
+        }
+        with patch(
+            "services.request", return_value={"data": [{"id": "a"}, {"id": key}, {"id": "a"}]}
+        ) as request:
+            reply = self.call(
+                "provider_saved", revision=0, provider=json.dumps(spec), key=key, test=True
+            )
+            self.assertEqual(reply["models"], ["a"])
+            self.assertEqual(request.call_args.args[1], "/v1/models")
+            self.assertEqual(request.call_args.args[3]["x-api-key"], key)
+            spec["model"] = "a"
+            request.return_value = {
+                "content": [{"type": "text", "text": '{"ok":true}'}],
+                "stop_reason": "max_tokens",
+            }
+            reply = self.call(
+                "provider_saved", revision=0, provider=json.dumps(spec), key=key, test=False
+            )
+            self.assertFalse(reply["ok"])
+            self.assertNotIn(key, json.dumps(reply))
+        self.assertFalse((self.folder / "keys").exists())
+        self.assertEqual(self.call("configuration")["providers"], [])
+
+    def test_disallow_insecure_endpoints(self) -> None:
+        spec = {"id": "", "name": "Service", "model": "demo", "format": "openai"}
+        with patch("socket.create_connection") as connect:
+            for base in (
+                "http://api.example/v1",
+                "https://127.0.0.1/v1",
+                "https://api.example/v1?key=test",
+                "https://user@api.example",
+            ):
+                reply = self.call(
+                    "provider_saved",
+                    revision=0,
+                    provider=json.dumps(dict(spec, base=base)),
+                    key="example-key",
+                    test=True,
+                )
+                self.assertFalse(reply["ok"])
+            connect.assert_not_called()
