@@ -76,7 +76,7 @@ function seed(): Db {
   };
   const prior = sample(2, 205, 'Restore saved filters', 'APP-78', 'eea0ca2', 'fixed');
   prior.current = 0;
-  prior.result.fix = 'dec2b41';
+  prior.result.fix = 'dec2b41'.padEnd(40, '0');
   const blocked = sample(1, 199, 'Export project activity', '', 'f1e303b', 'blocked');
   blocked.result.reason = 'Include one Board ticket key in the PR title or branch.';
   delete blocked.result.requirements;
@@ -138,10 +138,18 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,
+        active_pr: null,
+        phase: null,
         reviews: p.reviews
           .filter((r) => r.current)
           .map((r) => ({
             ...r,
+            push_verified: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
+              ? false
+              : undefined,
+            pushes: p.reviews.some((h) => h.number === r.number && h.result.fix === r.head)
+              ? [r.head]
+              : [],
             result: {
               ...r.result,
               standards: undefined,
@@ -242,12 +250,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (fix_repository !== p.repository)
         return {
           ok: false,
-          error: 'Confirm the review and verified fix for this repository.',
+          error: 'The fix must target the selected repository.',
         };
       const pr = availablePulls(db, p.repository).find((r) => r.number === number);
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
-      if (pr && (refresh || !old || old.result.status === 'blocked')) {
+      if (pr && (refresh || !old || !['ready', 'ci'].includes(old.result.status))) {
         const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
         const row = old
           ? structuredClone(old)
@@ -306,6 +314,23 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ci.summary = project.error || 'All reported GitHub checks passed.';
       ci.checks = open ? ci.checks?.map((c) => ({ ...c, state: 'passed' })) : [];
       if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
+      return { ok: true, run: 'demo' };
+    },
+    test_failure_reported: (db, { review, evidence }) => {
+      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+      const row = project?.reviews.find((r) => r.id === review);
+      if (typeof evidence !== 'string' || !evidence.trim() || evidence.length > 2000)
+        return {
+          ok: false,
+          error: 'Describe the test failure without secrets in 2,000 characters or fewer.',
+        };
+      if (!row || !project || db.projects.some((p) => p.run))
+        return {
+          ok: false,
+          error: 'Select a current completed review and wait for any running review.',
+        };
+      if (!project.reviews.some((r) => r.result.fix === row.head && !r.result.verification))
+        return { ok: false, error: 'Choose an unverified Ship commit.' };
       return { ok: true, run: 'demo' };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)

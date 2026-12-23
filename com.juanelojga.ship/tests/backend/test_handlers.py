@@ -110,6 +110,11 @@ class Handlers(unittest.TestCase):
             },
         )
 
+    def test_test_failure_reported_replies(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        reply = self.run_handler("EVENT", "test_failure_reported", review=1, evidence="failed")
+        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

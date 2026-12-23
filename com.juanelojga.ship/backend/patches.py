@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from urllib.parse import quote
 
 import services
@@ -9,9 +10,29 @@ from board import Data
 from pana_trick import Fail
 from repository_context import SECRET, is_code, sensitive
 
+# Mask only a single-line token keyword argument in a Python test diff.
+# A second secret, a compound expression or a private path still excludes the file.
+TEST_TOKEN = re.compile(
+    r"""^([+ -][ \t]*[A-Z][A-Z0-9_]*_TOKEN[ \t]*=[ \t]*)(["'])([\w.-]+)\2,[ \t]*(?:#.*)?$""",
+    re.M | re.ASCII,
+)
+
 MAX_RECOVERIES = 12
-DIFF_BUDGET = 280_000
+DIFF_BUDGET = 400_000
 FILE_BUDGET = 120_000
+
+
+def mask_test_settings(patch: str) -> str:
+    values: set[str] = set()
+
+    def mask(match: re.Match[str]) -> str:
+        values.add(match[3])
+        return match[1] + "...,  # masked test setting"
+
+    masked = TEST_TOKEN.sub(mask, patch)
+    if any(value in masked for value in values):
+        raise Fail("Repeated test credential excluded")
+    return masked
 
 
 def snapshot(root: str, path: str, ref: str) -> str:
@@ -48,14 +69,18 @@ def recover(root: str, pr: Data, item: Data, refs: Data) -> Data:
     return {"before": before, "after": after, "from": previous, "status": status}
 
 
-def code_change(item: Data) -> Data | None:
-    """For a rename across the code boundary, recover only the code side."""
+def reviewable(path: str) -> bool:
+    return is_code(path) or path.lower().endswith((".md", ".markdown", ".mdx", ".txt"))
+
+
+def reviewable_change(item: Data) -> Data | None:
+    """For a rename across the review boundary, recover only the included side."""
     previous = item.get("previous_filename")
-    if is_code(item["filename"]):
-        if previous and not is_code(previous):
+    if reviewable(item["filename"]):
+        if previous and not reviewable(previous):
             return {"filename": item["filename"], "status": "added"}
         return item
-    if item.get("status") == "renamed" and previous and is_code(previous):
+    if item.get("status") == "renamed" and previous and reviewable(previous):
         return {"filename": previous, "status": "removed"}
     return None
 
@@ -63,6 +88,7 @@ def code_change(item: Data) -> Data | None:
 def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, Data]:
     diff: Data = {}
     scope: Data = {
+        "includes_text": True,
         "total": 0,
         "excluded": 0,
         "skipped": [],
@@ -72,12 +98,11 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     refs: Data = {}
     remaining = DIFF_BUDGET
     attempts = 0
-    for change in changes:
-        item = code_change(change)
-        if item is None:
-            scope["excluded"] += 1
-            continue
-        scope["total"] += 1
+    items = [(c, item) for c in changes if (item := reviewable_change(c)) is not None]
+    scope["excluded"] = len(changes) - len(items)
+    scope["total"] = len(items)
+    # Reserve space and recovery requests for source first, retaining PR order in the prompt.
+    for change, item in sorted(items, key=lambda pair: not is_code(pair[1]["filename"])):
         name = item["filename"]
         previous = item.get("previous_filename")
         patch = item.get("patch") or ""
@@ -87,6 +112,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 change.get("previous_filename") and sensitive(change["previous_filename"])
             ):
                 raise Fail("Sensitive path excluded")
+            if re.search(r"(?:^|/)test_[\w-]+\.py$", name):
+                patch = mask_test_settings(patch)
             if SECRET.search(patch):
                 raise Fail("Potentially sensitive content excluded")
             if (
@@ -96,6 +123,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 and lines == item.get("changes")
             ):
                 entry = {"patch": patch, "from": previous}
+                if item.get("status") == "removed":
+                    entry["status"] = "removed"
             else:
                 if attempts >= MAX_RECOVERIES:
                     raise Fail("Missing patch and recovery limit reached")
@@ -106,6 +135,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 raise Fail("Exceeds review size limit")
             remaining -= size
             diff[name] = entry
+            if "patch" in entry and patch != item.get("patch"):
+                scope["masked"] = True
             if "patch" not in entry:
                 scope["recovered"].append(name)
         except (Fail, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -115,4 +146,4 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     scope["incomplete"] = (
         scope["list_incomplete"] or len(diff) != scope["total"] or bool(scope["skipped"])
     )
-    return diff, scope
+    return {name: diff[name] for _, item in items if (name := item["filename"]) in diff}, scope

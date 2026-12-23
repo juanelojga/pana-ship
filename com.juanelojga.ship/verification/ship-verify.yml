@@ -1,5 +1,6 @@
 # Install as .github/workflows/ship-verify.yml in the reviewed repository.
 # This example targets Python unittest projects with tests/ and no dependencies.
+# ship: gzip-v1
 name: Verify Ship fix
 on:
   workflow_dispatch:
@@ -34,12 +35,19 @@ jobs:
           FILES: ${{ inputs.files }}
           HEAD_SHA: ${{ inputs.head }}
         run: |
-          import base64, json, os, pathlib, re, subprocess
+          import base64, gzip, io, json, os, pathlib, re, subprocess
           tree = pathlib.Path("candidate").resolve()
           sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=tree, text=True).strip()
           if sha != os.environ["HEAD_SHA"]:
               raise SystemExit("Wrong revision")
-          test, *edits = json.loads(os.environ["FILES"])
+          payload = os.environ["FILES"]
+          if payload.startswith("gzip:"):
+              packed = base64.b64decode(payload[5:], validate=True)
+              with gzip.GzipFile(fileobj=io.BytesIO(packed)) as archive:
+                  payload = archive.read(4_000_001)
+              if len(payload) > 4_000_000:
+                  raise SystemExit("Oversized verifier input")
+          test, *edits = json.loads(payload)
           name = test["path"]
           if not edits or not re.fullmatch(r"tests/test_ship_[a-zA-Z0-9_]+\.py",name):
               raise SystemExit("Expected a regression test and source changes")

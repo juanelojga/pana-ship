@@ -11,7 +11,6 @@
   const store = new Queue(api);
   onMount(() => {
     void store.refresh();
-    return store.watch();
   });
   let selected = $state('');
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
@@ -23,11 +22,13 @@
   );
   let reviews = $derived(project?.reviews.filter((r) => r.current) ?? []);
   let running = $derived(store.projects.find((p) => p.run));
+  $effect(() => store.watch(running ? 2000 : 10000));
   let busy = $derived(store.busy || !!running);
   let listing = $state<{
     project: string;
     repository: string;
     page: number;
+    lastReviewId: number;
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
@@ -46,10 +47,26 @@
       : undefined,
   );
 
-  // A local dashboard poll must not trigger another GitHub request.
+  // Ordinary dashboard polls do not trigger GitHub requests.
   $effect(() => {
     if (!project?.repository) listing = null;
     else if (!currentList) void listPulls(1);
+  });
+
+  // A follow-up can finish while this list still shows the pre-push head.
+  $effect(() => {
+    const list = currentList;
+    if (!list?.data || list.loading || list.merging || list.mergeError || project.run) return;
+    if (
+      reviews.some(
+        (r) =>
+          r.id > list.lastReviewId &&
+          r.pushes?.length &&
+          list.data?.pulls.some((pr) => pr.number === r.number && pr.head !== r.head),
+      )
+    ) {
+      void listPulls(list.page);
+    }
   });
 
   async function listPulls(page: number) {
@@ -58,6 +75,7 @@
       project: project.id,
       repository: project.repository,
       page: currentList?.page ?? 1,
+      lastReviewId: reviews.reduce((id, r) => Math.max(id, r.id), 0),
       data: currentList?.data,
       loading: true,
       failed: currentList?.failed ?? false,
@@ -93,10 +111,31 @@
     ci: ['CI unverified', 'warning'],
     blocked: ['Blocked', 'warning'],
     partial: ['Partial review', 'warning'],
-    no_code: ['No code changes', 'info'],
+    no_code: ['No reviewable changes', 'info'],
     findings: ['Needs fixes', 'error'],
     fixed: ['Fix pushed', 'info'],
   };
+  const phases = {
+    reviewing: 'Reviewing changes',
+    requirements: 'Checking ticket requirements',
+    preparing: 'Preparing fix',
+    verifying: 'Verifying fix',
+    pushing: 'Pushing fix',
+    follow_up: 'Reviewing pushed fix',
+    ci: 'Checking CI',
+  };
+  function pushLabel(count: number) {
+    return count === 1 ? 'Fix pushed' : count + ' fixes pushed';
+  }
+  function verdict(r: Review) {
+    const status = r.result.status;
+    const count = r.pushes?.length ?? 0;
+    if (!count || status === 'fixed') return states[status][0];
+    const action = pushLabel(count);
+    if (status === 'findings') return action + ' · findings remain';
+    if (status === 'ci') return action + ' · CI ' + (r.result.ci?.state ?? 'unknown');
+    return action + ' · ' + states[status][0].toLowerCase();
+  }
   const ciKinds = [
     { kind: 'security', label: 'Security' },
     { kind: 'coverage', label: 'Coverage' },
@@ -106,6 +145,7 @@
   const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
   const expanded = new SvelteSet<number>();
+  const sourceFix = new SvelteMap<number, boolean>();
   const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
@@ -122,8 +162,6 @@
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
-
   let merge = $state<{
     request: Parameters<Api['prSquashMerged']>[0];
     title: string;
@@ -149,7 +187,7 @@
         ? 'No Ship review'
         : outdated(saved, pr)
           ? 'Ship reviewed an earlier revision'
-          : states[saved.result.status][0],
+          : verdict(saved),
     };
     dialog.returnValue = '';
     dialog.showModal();
@@ -186,28 +224,21 @@
   }
 
   function review(number: number, refresh: boolean) {
-    pending = {
+    const request = {
       project: project.id,
       repository: project.repository,
       number,
       refresh,
       fix_repository: project.repository,
     };
-    dialog.returnValue = '';
-    dialog.showModal();
+    void store.act(() => api.prReviewStarted(request));
   }
 
-  function confirmAction() {
+  function confirmMerge() {
     const selectedMerge = merge;
     merge = null;
-    if (selectedMerge) {
-      if (dialog.returnValue === 'confirm') void store.act(() => squash(selectedMerge.request));
-      return;
-    }
-    const request = pending;
-    pending = null;
-    if (dialog.returnValue === 'confirm' && request)
-      void store.act(() => api.prReviewStarted(request));
+    if (dialog.returnValue === 'confirm' && selectedMerge)
+      void store.act(() => squash(selectedMerge.request));
   }
 
   function save(e: SubmitEvent) {
@@ -221,8 +252,9 @@
   }
 </script>
 
-{#snippet savedReview(r: Review, pr: Pull)}
+{#snippet savedReview(r: Review, pr: Pull, progress: string)}
   {@const earlier = outdated(r, pr)}
+  {@const pushes = r.pushes ?? []}
   {@const historyRequest = histories[r.id]}
   {@const scope = r.result.scope}
   <details
@@ -237,11 +269,21 @@
   >
     <summary>
       <span class="summary">
-        {#if earlier}
+        {#if (progress || earlier) && pushes.length && pr.head === r.head}
+          <span class="pana-badge pana-badge--info">{pushLabel(pushes.length)}</span>
+        {/if}
+        {#if progress}
+          <span class="pana-badge pana-badge--info">{progress}</span>
+        {:else if earlier}
           <strong>Earlier revision</strong>
         {:else}
-          <span class={'pana-badge pana-badge--' + states[r.result.status][1]}>
-            {states[r.result.status][0]}
+          <span
+            class={'pana-badge pana-badge--' +
+              (pushes.length && r.result.status === 'findings'
+                ? 'warning'
+                : states[r.result.status][1])}
+          >
+            {verdict(r)}
           </span>
           {#if scope?.list_incomplete}
             <span>Incomplete GitHub file list</span>
@@ -249,7 +291,7 @@
             {@const gap = scope.total - scope.reviewed}
             <span>
               {scope.reviewed} of {scope.total}
-              {scope.excluded === undefined ? 'files' : 'code files'} reviewed{gap > 0
+              files reviewed{gap > 0
                 ? ' · ' + gap + (gap === 1 ? ' needs' : ' need') + ' manual review'
                 : ''}
             </span>
@@ -261,13 +303,16 @@
                 .join(' · ')}
             </strong>
           {/if}
+          {#if pushes.length && r.result.ci && r.result.status !== 'ci' && r.result.ci.state !== 'passed'}
+            <span class="meta">CI {r.result.ci.state}</span>
+          {/if}
         {/if}
         <span class="disclosure">
           Review details for #{r.number}
           <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
         </span>
       </span>
-      {#if !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
+      {#if !progress && !earlier && scope?.incomplete && scope.skip_reasons && !expanded.has(r.id)}
         <span class="meta reasons">
           {Object.entries(scope.skip_reasons)
             .map(([reason, count]) => reason + ' (' + count + ')')
@@ -287,8 +332,76 @@
         <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
       {:then data}
         {@const history = data.reviews.slice(1)}
-        {#if history[0]?.result.fix === r.head}
-          <p>Ship pushed a verified fix in this revision.</p>
+        {@const pushed = history.find((h) => h.result.fix === r.head)}
+        {#if pushes.length}
+          <div class="row">
+            <strong>Ship commits</strong>
+            {#each pushes as sha (sha)}
+              <a
+                class="pana-link"
+                href={'https://github.com/' + project.repository + '/commit/' + sha}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <code>{sha.slice(0, 8)}</code>
+              </a>
+            {/each}
+          </div>
+        {/if}
+        {#if pushed || r.push_verified !== undefined}
+          {#if r.push_verified ?? pushed?.result.verification}
+            <p>Ship pushed a verified fix in this revision.</p>
+          {:else}
+            <p>Ship pushed this fix without running tests. Check CI for this revision.</p>
+            {#if pr.head === r.head && !pr.draft && ['ready', 'ci', 'findings'].includes(r.result.status)}
+              <details>
+                <summary>Report a failing Ship test</summary>
+                <form
+                  class="stack"
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    const evidence = String(
+                      new FormData(event.currentTarget).get('failure') ?? '',
+                    ).trim();
+                    if (evidence)
+                      void store.act(() => api.testFailureReported({ review: r.id, evidence }));
+                  }}
+                >
+                  <div class="pana-field">
+                    <label class="pana-field__label" for="failure-{r.id}">Test failure</label>
+                    <div class="pana-text-area">
+                      <textarea
+                        class="pana-text-area__control"
+                        id="failure-{r.id}"
+                        name="failure"
+                        oninput={(event) =>
+                          sourceFix.set(
+                            r.id,
+                            event.currentTarget.value.trimStart().startsWith('Fix source '),
+                          )}
+                        rows="4"
+                        required
+                        maxlength="2000"
+                        aria-describedby="failure-info-{r.id}"></textarea>
+                    </div>
+                  </div>
+                  <p class="meta" id="failure-info-{r.id}">
+                    Describe the failure without secrets. To fix code, start with
+                    <code>Fix source src/app.py</code> using the reviewed paths separated by spaces. Put
+                    the failure on the next line. Otherwise Ship repairs test inputs and related notes.
+                    Ship uses Claude credits, pushes one fix and reviews it again.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    class="pana-button pana-button--secondary pana-button--sm"
+                  >
+                    {sourceFix.get(r.id) ? 'Fix source and add test' : 'Repair test'}
+                  </button>
+                </form>
+              </details>
+            {/if}
+          {/if}
         {/if}
         {@render evidence(data.reviews[0])}
         {#if history.length}
@@ -376,7 +489,7 @@
               {:else if r.result.status === 'partial' && !r.result.reason}
                 Ship can fix findings in reviewed files.
               {/if}
-              Ship cannot mark this PR ready until all code changes are reviewed.
+              Ship cannot mark this PR ready until all included changes are reviewed.
               <a
                 class="pana-link"
                 href={'https://github.com/' + project.repository + '/pull/' + r.number + '/files'}
@@ -397,13 +510,12 @@
         {#if scope.total}
           <h3>
             Reviewed {scope.reviewed} of {scope.total}
-            {scope.excluded === undefined ? 'changed' : 'code'}
             {scope.total === 1 ? 'file' : 'files'}
           </h3>
         {/if}
         {#if scope.excluded}
           <p class="meta">
-            {scope.excluded} non-code {scope.excluded === 1 ? 'file' : 'files'} excluded
+            {scope.excluded} other {scope.excluded === 1 ? 'file' : 'files'} excluded
           </p>
         {/if}
         {#if scope.list_incomplete || scope.reviewed + (scope.skipped?.length ?? 0) !== scope.total}
@@ -669,8 +781,9 @@
       {#if project.repository}
         {#if running}
           <p role="status">
-            Review in progress for {running.repository}. Wait for it to finish before starting
-            another.
+            {running.phase ? phases[running.phase] : 'Review in progress'} · {running.repository}{running.active_pr
+              ? ' #' + running.active_pr
+              : ''}
           </p>
         {/if}
         {#if merged && merged.repository === project.repository}
@@ -700,12 +813,19 @@
             <section class="stack" aria-label="Open pull requests">
               {#if data.pulls.length}
                 <p class="meta" id="review-info">
-                  Ship reviews only code changes using Claude credits. If Ship finds and verifies a
-                  fix, it pushes one commit to the eligible PR branch and reviews it again.
+                  Ship sends code, Markdown, TXT, paths and ticket details to Claude using your
+                  credits. It can push one fix with a regression test and review the new commit.
+                  Drafts stay read-only. A configured GitHub Actions verifier receives the files and
+                  must pass. Otherwise Ship pushes without running tests.
                 </p>
                 <div class="panel queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
+                    {@const reviewLabel = saved ? 'Review and fix again' : 'Review and fix'}
+                    {@const progress =
+                      project.run && project.active_pr === pr.number && project.phase
+                        ? phases[project.phase]
+                        : ''}
                     <article class="pull">
                       <div class="pull-top">
                         <div class="identity">
@@ -722,10 +842,10 @@
                             type="button"
                             disabled={busy || currentList.loading}
                             aria-describedby="review-info"
-                            aria-label="{saved ? 'Review again' : 'Review'} PR #{pr.number}"
+                            aria-label="{reviewLabel} PR #{pr.number}"
                             onclick={() => review(pr.number, !!saved)}
                           >
-                            {saved ? 'Review again' : 'Review'}
+                            {reviewLabel}
                           </button>
                           <button
                             type="button"
@@ -747,8 +867,12 @@
                       </div>
                       {#if saved}
                         {#key saved.id}
-                          {@render savedReview(saved, pr)}
+                          {@render savedReview(saved, pr, progress)}
                         {/key}
+                      {:else if progress}
+                        <div class="summary">
+                          <span class="pana-badge pana-badge--info">{progress}</span>
+                        </div>
                       {/if}
                     </article>
                   {/each}
@@ -801,7 +925,7 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmAction}
+  onclose={confirmMerge}
   class="pana-dialog pana-dialog--alert"
   id="confirm-action"
   role="alertdialog"
@@ -813,8 +937,7 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="confirm-title">
-          {#if merge}Squash and merge PR #{merge.request.number}?{:else}Review PR #{pending?.number} and
-            push a verified fix?{/if}
+          {#if merge}Squash and merge PR #{merge.request.number}?{/if}
         </h2>
       </div>
     </div>
@@ -831,11 +954,6 @@
             </span>
             <span class="meta">{merge.status} · GitHub’s merge rules apply.</span>
           </span>
-        {:else}
-          For PR #{pending?.number} in <strong>{pending?.fix_repository}</strong>, Ship sends code
-          changes, source paths, related code and ticket details to Claude and proposed fixes to
-          GitHub Actions. Ship can fix reviewed files even if the review is partial. If verification
-          passes, Ship pushes one fix to the eligible PR branch and reviews it once more.
         {/if}
       </span>
     </div>
@@ -845,9 +963,9 @@
       <button
         class="pana-button pana-button--primary"
         value="confirm"
-        disabled={merge ? store.busy || !!project?.run : busy}
+        disabled={!merge || store.busy || !!project?.run}
       >
-        {merge ? 'Squash and merge' : 'Review and fix'}
+        Squash and merge
       </button>
     </div>
   </form>

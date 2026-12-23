@@ -41,13 +41,13 @@ it('sends typed parameters for a forced review', async () => {
   });
 });
 
-it('requires the current repository confirmation for every review', async () => {
+it('binds fixes to the selected repository', async () => {
   const api = createApi(Trick({ id: 'com.test' }));
   const mapping = { project: 'demo', repository: 'example/workspace' };
   await api.projectSaved(mapping);
   for (const fix_repository of ['', 'other/app']) {
     await expect(
       api.prReviewStarted({ ...mapping, number: 211, refresh: false, fix_repository }),
-    ).rejects.toThrow('Confirm the review and verified fix for this repository.');
+    ).rejects.toThrow('The fix must target the selected repository.');
   }
 });

@@ -13,6 +13,8 @@ export interface Review {
   head: string;
   base: string;
   current: number;
+  pushes?: string[];
+  push_verified?: boolean;
   created: number;
   result: {
     title: string;
@@ -59,6 +61,16 @@ export interface Project {
   prefix: string;
   repository: string;
   run: string;
+  active_pr?: number | null;
+  phase?:
+    | 'reviewing'
+    | 'requirements'
+    | 'preparing'
+    | 'verifying'
+    | 'pushing'
+    | 'follow_up'
+    | 'ci'
+    | null;
   scanned: number;
   error: string;
   reviews: Review[];
@@ -113,6 +125,8 @@ export function createApi(trick: TrickSdk) {
     }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
+    testFailureReported: (input: { review: number; evidence: string }) =>
+      call(trick.sendEvent<Result>('test_failure_reported', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }
