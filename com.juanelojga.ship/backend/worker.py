@@ -205,12 +205,19 @@ def matching_review(
                AND json_extract(r.result,'$.branch')=? AND json_extract(r.result,'$.title')=?
                AND json_extract(r.result,'$.draft')=? AND (?=0 OR q.review=r.id)
                AND json_extract(r.result,'$.status') IN
-                   ('ready','ci','findings','suggestions','partial','no_code')
+                   ('ready','ci','findings','suggestions','partial','no_code','blocked')
                ORDER BY r.id DESC""",
             (project["id"], project["repository"], pr["number"], *revision(pr), ci_only),
         ).fetchall()
+    blocked = False
     for row in rows:
         old = json.loads(row["result"])
+        if old["status"] == "blocked":
+            # A blocked retry must not resurrect the partial review it tried to replace.
+            blocked = True
+            continue
+        if blocked and old["status"] == "partial":
+            continue
         scope = old.get("scope") or {}
         if (
             old.get("ticket") != key
@@ -388,18 +395,16 @@ class Scan:
             raise Fail("Review changed. Refresh the queue.")
         check_review_revision(row, pr)
 
-    def start(self, number: int, mode: str) -> None:
+    def start(self, number: int, *, refresh: bool, ci_only: bool, retry: int | None) -> None:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
         saved = None
-        if mode.startswith("retry:"):
-            self.check_retry(pr, int(mode.removeprefix("retry:")))
+        if retry is not None:
+            self.check_retry(pr, retry)
         else:
-            saved = cached(
-                self.project, pr, self.tickets, refresh=mode == "1", ci_only=mode == "ci"
-            )
-        if mode == "ci":
+            saved = cached(self.project, pr, self.tickets, refresh=refresh, ci_only=ci_only)
+        if ci_only:
             if not saved:
                 raise Fail("Review inputs changed. Review this PR again before checking CI.")
             return
@@ -434,14 +439,20 @@ def run(run_id: str, number: int, mode: str) -> None:
     if not row:
         return
     error = ""
+    ci_only = mode == "ci"
     try:
-        Scan(dict(row)).start(number, mode)
+        retry = None
+        if mode.startswith("retry:"):
+            retry = int(mode.removeprefix("retry:"))
+        elif mode not in ("0", "1", "ci"):
+            raise Fail("Unknown review operation.")
+        Scan(dict(row)).start(number, refresh=mode == "1", ci_only=ci_only, retry=retry)
     except Fail as exc:
         error = exc.message
     except Exception:
         error = "Review interrupted. Check GitHub and retry."
     with trick.db() as db:
-        if error and mode == "ci":
+        if error and ci_only:
             db.execute(
                 """UPDATE reviews SET result=json_set(result,'$.status',
                   CASE WHEN json_extract(result,'$.status')='findings'

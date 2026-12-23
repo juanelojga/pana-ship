@@ -265,12 +265,24 @@ it('retries only a confirmed partial review and keeps its previous report', asyn
   expect(dialog.textContent).toContain('Claude credits');
   expect(dialog.textContent).toContain('new comment');
   expect(dialog.textContent).toContain('a2d28c30');
+  expect(dialog.textContent?.replace(/\s+/g, ' ')).toContain(
+    'verdict, findings, ticket assessment and CI results',
+  );
   await closeDialog(dialog, 'cancel');
   expect(retry).not.toHaveBeenCalled();
   await fireEvent.click(button);
   await closeDialog(dialog, 'confirm');
   expect(retry).toHaveBeenCalledExactlyOnceWith({ review: 4 });
-  await waitFor(() => expect(screen.queryByText('Partial review')).toBeNull());
+  await screen.findByText('Reviewing changes · Chunk 1/2', { selector: '.pana-badge' });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15000);
+  try {
+    await fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry review for PR #208' })).toBeNull(),
+    );
+  } finally {
+    clock.mockRestore();
+  }
   const current = (await api.dashboard()).projects[0].reviews.find((r) => r.number === 208)!;
   const history = await api.reviewHistory({ review: String(current.id) });
   expect(history.reviews.map((r) => r.result.status)).toEqual(['findings', 'partial']);

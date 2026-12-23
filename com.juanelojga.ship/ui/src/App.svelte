@@ -159,7 +159,13 @@
         request: { repository: string; number: number; head: string; review: number };
       }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
+  const dialogLabels = {
+    merge: { title: 'Squash and merge', confirm: 'Squash and merge' },
+    review: { title: 'Review and post to', confirm: 'Review and post' },
+    retry: { title: 'Retry review for', confirm: 'Retry and post' },
+  };
   let pending = $state<Pending | null>(null);
+  const labels = $derived(dialogLabels[pending?.kind ?? 'review']);
   let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
 
   function ask(action: Pending) {
@@ -969,11 +975,7 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="review-title">
-          {pending?.kind === 'merge'
-            ? 'Squash and merge'
-            : pending?.kind === 'retry'
-              ? 'Retry review for'
-              : 'Review and post to'} PR #{pending?.request.number}?
+          {labels.title} PR #{pending?.request.number}?
         </h2>
       </div>
     </div>
@@ -986,20 +988,21 @@
           commit on <strong>release/next</strong> and close the PR.
           <br /><br />
           Review status · {pending.verdict}
-        {:else if pending?.kind === 'retry'}
-          Ship will review <strong>{pending.request.repository} #{pending.request.number}</strong>
-          again at <code>{pending.request.head.slice(0, 12)}</code> and post a new comment on
-          GitHub. The previous review stays in history.
-          <br /><br />
-          This sends changes, source context and ticket details to Claude and uses Claude credits for
-          each chunk. Sensitive or unavailable files can still prevent a complete review.
         {:else}
-          Ship sends changes, source context and ticket details to Claude using your credits. Large
-          changes use two calls per chunk. Ship posts a new comment for each new review on <strong>
-            {pending?.request.repository} #{pending?.request.number}
-          </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
-          CI results.
-          {#if pending?.request.refresh}
+          {#if pending?.kind === 'retry'}
+            Ship will review <strong>{pending.request.repository} #{pending.request.number}</strong>
+            again at <code>{pending.request.head.slice(0, 12)}</code> and post a new comment on GitHub.
+            Sensitive or unavailable files may still need manual review.
+          {:else}
+            Ship posts a new comment for each new review on <strong>
+              {pending?.request.repository} #{pending?.request.number}
+            </strong>.
+          {/if}
+          <br /><br />
+          Ship sends changes, source context and ticket details to Claude using your Claude credits for
+          two calls per chunk. Anyone who can read the PR can see the verdict, findings, ticket assessment
+          and CI results.
+          {#if pending?.kind === 'review' && pending.request.refresh}
             If the inputs are unchanged, Ship reuses the report and any confirmed comment.
           {/if}
         {/if}
@@ -1015,11 +1018,7 @@
         value="confirm"
         disabled={!pending || busy}
       >
-        {pending?.kind === 'merge'
-          ? 'Squash and merge'
-          : pending?.kind === 'retry'
-            ? 'Retry and post'
-            : 'Review and post'}
+        {labels.confirm}
       </button>
     </div>
   </form>

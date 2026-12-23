@@ -642,6 +642,8 @@ class Ship(unittest.TestCase):
             )
             self.assertTrue(all(len(json.dumps(batch)) <= 400_000 for batch in batches))
         self.assertEqual(len(host.writes), 1)
+        self.assertIn((7, "reviewing", "1/2"), host.progress)
+        self.assertIn((7, "requirements", "2/2"), host.progress)
         self.assertIn("5 of 5 reviewable files", host.writes[0][1]["body"])
         self.assertIn("**Verdict: PASS**", host.writes[0][1]["body"])
 
@@ -847,6 +849,19 @@ class Ship(unittest.TestCase):
         self.assertEqual(self.call("overview")["count"], 2)
         for review in (1, 2):
             self.assertFalse(self.call("partial_review_retried", review=review)["ok"])
+
+    def test_review_after_blocked_retry_does_not_restore_the_old_partial_result(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["changed_files"] = 2
+        host.scan()
+        host.files.append(dict(host.files[0], filename="restored.py"))
+        host.fail_job = 3
+        host.scan(retry=1)
+        self.assertIn("Blocked", host.writes[-1][1]["body"])
+        host.scan(refresh=True)
+        self.assertIn("2 of 2 reviewable files", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: PASS**", host.writes[-1][1]["body"])
 
     def test_returning_to_an_earlier_head_restores_its_review_and_history(self) -> None:
         self.setup_project()
@@ -1127,7 +1142,7 @@ class Host:
                 "status": "modified",
             }
         ]
-        self.progress: list[tuple[int, str]] = []
+        self.progress: list[tuple[int, str, str]] = []
         self.pr: dict[str, Any] = {
             "number": 7,
             "title": "Fix wallet",
@@ -1163,7 +1178,9 @@ class Host:
 
     def record_progress(self) -> None:
         project = self.test.call("dashboard")["projects"][0]
-        self.progress.append((project.get("active_pr", 0), project.get("phase", "")))
+        self.progress.append(
+            (project.get("active_pr", 0), project.get("phase", ""), project.get("chunk", ""))
+        )
 
     def github(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401, PLR0912
         self.calls.append(path)
