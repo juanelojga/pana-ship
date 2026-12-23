@@ -162,7 +162,7 @@ class Ship(unittest.TestCase):
         host.findings[0]["severity"] = "low"
         host.ci = "missing"
         host.scan()
-        self.assertIn("**Verdict: NOT PASS** · CI unverified", host.writes[0][1]["body"])
+        self.assertIn("**Verdict: PASS** · CI unverified", host.writes[0][1]["body"])
         with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
             db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
         self.assertEqual(
@@ -485,6 +485,20 @@ class Ship(unittest.TestCase):
         host.scan(refresh=True)
         self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
 
+    def test_comment_distinguishes_unverified_ci_from_failed_checks(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        for outcomes, expected in (
+            (("pending", "skipped", "neutral", "unknown"), "**Verdict: PASS** · CI unverified"),
+            (("failure", "cancelled"), "**Verdict: NOT PASS** · CI failed or cancelled"),
+        ):
+            for outcome in outcomes:
+                with self.subTest(outcome=outcome):
+                    host.requirement = outcome
+                    host.ci = outcome
+                    host.scan()
+                    self.assertIn(expected, host.writes[-1][1]["body"])
+
     def test_ready_requires_passing_ci_for_selected_head_even_on_cache_hit(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -499,7 +513,7 @@ class Ship(unittest.TestCase):
             row = self.call("dashboard")["projects"][0]["reviews"][0]
             self.assertEqual(row["result"]["status"], expected)
             self.assertEqual(len(host.writes), 1)
-            self.assertIn("**Verdict: NOT PASS** · CI unverified", host.writes[0][1]["body"])
+            self.assertIn("**Verdict: PASS** · CI unverified", host.writes[0][1]["body"])
             self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
             self.assertEqual(host.jobs, 2)
 

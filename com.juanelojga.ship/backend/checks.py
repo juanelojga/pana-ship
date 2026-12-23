@@ -116,7 +116,9 @@ def collect(root: str, sha: str) -> Data:
                 items.extend(results(commit, sha, runs=runs))
             except (Fail, OSError, HTTPException, KeyError, TypeError, ValueError):
                 complete = False
-    state = overall(items) if complete else "unknown"
+    state = overall(items)
+    if not complete and state != "failed":
+        state = "unknown"
     return {
         "checked": time.time(),
         "head": sha,

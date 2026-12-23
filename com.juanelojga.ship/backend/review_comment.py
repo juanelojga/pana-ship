@@ -4,12 +4,11 @@ from board import Data
 from repository_context import SECRET
 
 MAX_BYTES = 60_000
-PASSING_STATUSES = ("ready", "suggestions")
+READY_STATUSES = ("ready", "suggestions")
 STATUS_LABELS = {
     "ready": "Ready for review",
     "findings": "Needs fixes",
     "suggestions": "Ready with suggestions",
-    "ci": "CI unverified",
     "partial": "Partial review",
     "no_code": "No reviewable changes",
     "blocked": "Blocked",
@@ -49,12 +48,20 @@ def literal(value: str) -> str:
     return " ".join(value.split()).translate(ESCAPES)
 
 
-def render(head: str, result: Data) -> str:
+def verdict_line(result: Data) -> str:
     status = result["status"]
-    verdict = "PASS" if status in PASSING_STATUSES else "NOT PASS"
+    if status == "ci":
+        if result["ci"]["state"] == "failed":
+            return "**Verdict: NOT PASS** · CI failed or cancelled"
+        return "**Verdict: PASS** · CI unverified"
+    verdict = "PASS" if status in READY_STATUSES else "NOT PASS"
+    return f"**Verdict: {verdict}** · {STATUS_LABELS[status]}"
+
+
+def render(head: str, result: Data) -> str:
     lines = [
         "## Ship review",
-        f"**Verdict: {verdict}** · {STATUS_LABELS[status]}",
+        verdict_line(result),
         f"Revision `{head}`",
     ]
     if scope := result.get("scope"):

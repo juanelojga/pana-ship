@@ -18,7 +18,7 @@ Owner only. Review one explicitly selected PR per request. If the owner has not 
 
 ## Interpret the verdict
 
-A complete assessment with Medium, High or Critical findings is Needs fixes. Low findings are suggestions only. A Ready verdict requires passing CI on the reviewed head and complete coverage. Report ready as Ready for review, suggestions as Ready with suggestions and ci as CI unverified. Preserve partial and blocked warnings. Explain any difference from an older GitHub comment without editing or reposting it.
+A complete assessment with Medium, High or Critical findings is Needs fixes. Low findings are suggestions only. Report PASS for ready and suggestions. For ci, report NOT PASS if result.ci.state is failed (failed or cancelled checks), otherwise PASS with the CI unverified warning. Only call a review Ready when checks passed on the reviewed head. Report NOT PASS for findings, partial, blocked and no_code with the reason. Explain any difference from an older GitHub comment without editing or reposting it.
 
 ## Draft a Slack request for Paco
 

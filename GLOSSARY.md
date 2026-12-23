@@ -69,7 +69,7 @@ The work item in Board that describes what a pull request should deliver. Its ac
 Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review.
 
 **Verdict**:
-Ship’s conclusion for a reviewed revision. **PASS** requires a complete **Review**, passing GitHub checks on that revision and no findings above Low. All other outcomes are **NOT PASS**.
+Ship’s conclusion for a reviewed revision. A complete **Review** with no findings above Low and no reported CI failure earns **PASS** even when CI is unverified. All other outcomes are **NOT PASS**.
 
 **Partial review**:
 A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It requires manual inspection and cannot receive a Ready verdict.
