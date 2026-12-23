@@ -471,7 +471,7 @@ class Ship(unittest.TestCase):
         host.scan()
         row = self.call("dashboard")["projects"][0]["reviews"][0]
         self.assertEqual(row["result"]["status"], "ready")
-        self.assertEqual(row["result"]["model"], "claude-latest")
+        self.assertEqual(row["result"]["model"], "Pana AI")
         self.assertEqual(row["result"]["ticket"], "APP-1")
         self.assertEqual(row["number"], 7)
         host.scan()
@@ -518,7 +518,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
             self.assertEqual(host.jobs, 2)
 
-    def test_ci_only_recheck_never_calls_claude_or_comments(self) -> None:
+    def test_ci_only_recheck_never_calls_models_or_comments(self) -> None:
         self.setup_project()
         host = Host(self)
         host.ci = "pending"
@@ -528,7 +528,7 @@ class Ship(unittest.TestCase):
             patch("worker.github", side_effect=host.github),
             patch("services.github", side_effect=host.github),
             patch("board.query", side_effect=host.board),
-            patch("worker.connector") as connector,
+            patch("pana_jobs.notify") as notify,
             patch("subprocess.Popen") as start,
         ):
             start.side_effect = lambda args, **kw: worker.run(args[-3], int(args[-2]), args[-1])
@@ -553,7 +553,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(
                 self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "ci"
             )
-            connector.assert_not_called()
+            notify.assert_not_called()
             self.assertEqual(len(host.writes), 1)
 
     def test_specialist_findings_and_severity_survive_history(self) -> None:
@@ -963,7 +963,7 @@ class Ship(unittest.TestCase):
         self.assertIn("13 of 13 reviewable files", host.writes[0][1]["body"])
         self.assertIn("**Verdict: PASS**", host.writes[0][1]["body"])
 
-    def test_non_code_only_skips_claude_and_does_not_claim_ready(self) -> None:
+    def test_non_code_only_skips_models_and_does_not_claim_ready(self) -> None:
         self.setup_project()
         host = Host(self)
         host.files = [
@@ -1047,7 +1047,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(change["status"], status)
             self.assertFalse(any("old.png" in path or "notes.svg" in path for path in host.calls))
 
-    def test_no_readable_files_skips_claude(self) -> None:
+    def test_no_readable_files_skips_models(self) -> None:
         self.setup_project()
         host = Host(self)
         host.files = [
@@ -1146,7 +1146,7 @@ class Ship(unittest.TestCase):
             )
             start.assert_not_called()
 
-    def test_closed_or_retargeted_pr_never_starts_claude(self) -> None:
+    def test_closed_or_retargeted_pr_never_starts_models(self) -> None:
         self.setup_project()
         host = Host(self)
         host.pr["state"] = "closed"
@@ -1155,6 +1155,137 @@ class Ship(unittest.TestCase):
         host.pr["base"]["ref"] = "main"
         host.scan(error="Choose an open PR targeting release/next.")
         self.assertEqual((host.diffs, host.jobs), (0, 0))
+
+    def test_workflow_validation_preserves_history_and_uses_original_threshold(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        state = self.call("configuration")
+        settings = state["settings"]
+        workflow = settings["workflows"][0]
+        workflow["steps"].append(
+            dict(
+                workflow["steps"][0], skill="validate", validation=True, previous=True, phase="once"
+            )
+        )
+        workflow["overrides"] = {"posting": "ask", "language": "Spanish"}
+        self.assertTrue(
+            self.call("settings_saved", settings=json.dumps(settings), revision=0)["ok"]
+        )
+        host.scan()
+        self.assertEqual(host.jobs, 3)
+        self.assertEqual(host.writes, [])
+        row = trick.call(
+            "review_history",
+            app_support=self.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"review": "1"},
+        )["reviews"][0]
+        result = row["result"]
+        self.assertEqual(result["publication"], "pending")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["audit"][0]["original"]["severity"], "medium")
+        self.assertNotIn("Missing y", result["draft_body"])
+        with (
+            patch("board.query", side_effect=host.board),
+            patch("services.github", side_effect=host.github),
+        ):
+            action = {"review": 1, "publish": True, "body": "Revised wording"}
+            self.assertTrue(self.call("publication_decided", **action)["ok"])
+            self.assertFalse(self.call("publication_decided", **action)["ok"])
+        self.assertEqual(host.writes[0][1]["body"], "Revised wording")
+
+    def test_optional_failure_threshold_and_private_cache(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        settings = self.call("configuration")["settings"]
+        settings["workflows"][0]["steps"][1]["required"] = False
+        settings["defaults"].update(posting="never", severity="high")
+        self.assertTrue(
+            self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
+        )
+        host.fail_job = 2
+        host.scan()
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertEqual(result["status"], "suggestions")
+        self.assertTrue(result["warnings"])
+        host.scan()
+        self.assertEqual(host.jobs, 2)
+        settings["skills"][0]["instructions"] = "Check handling of empty responses."
+        self.assertTrue(
+            self.call("settings_saved", revision=1, settings=json.dumps(settings))["ok"]
+        )
+        host.scan()
+        self.assertEqual(host.jobs, 4)
+        self.assertFalse(host.writes)
+
+    def test_estimate_and_mixed_providers_with_validation(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        settings = self.call("configuration")["settings"]
+        provider = {
+            "id": "",
+            "base": "https://gateway.example/v1",
+            "name": "Team",
+            "format": "anthropic",
+            "model": "test",
+        }
+        with patch("services.request") as http:
+            http.return_value = {
+                "content": [{"type": "text", "text": '{"ok":true}'}],
+                "stop_reason": "end_turn",
+            }
+            saved = self.call(
+                "provider_saved",
+                provider=json.dumps(provider),
+                revision=0,
+                key="fake-model-key",
+                test=False,
+            )
+            steps = settings["workflows"][0]["steps"]
+            steps.append(
+                dict(
+                    steps[0],
+                    skill="validate",
+                    phase="once",
+                    previous=True,
+                    validation=True,
+                    provider=saved["id"],
+                )
+            )
+            self.assertTrue(
+                self.call("settings_saved", revision=1, settings=json.dumps(settings))["ok"]
+            )
+            with patch("services.github", side_effect=host.github):
+                estimate = trick.call(
+                    "review_estimate",
+                    params={
+                        "project": "a",
+                        "repository": "acme/app",
+                        "number": "7",
+                        "workflow": "standard",
+                    },
+                    app_support=self.folder,
+                    env={"TRICK_CALLER_ROLE": "owner"},
+                )
+            self.assertEqual(estimate["calls"], 3)
+            self.assertEqual(host.jobs, 0)
+            http.return_value["content"][0]["text"] = json.dumps(
+                {
+                    "summary": "Checked",
+                    "decisions": [
+                        {"id": 1, "action": "adjust", "severity": "low", "reason": "Cosmetic"}
+                    ],
+                }
+            )
+            host.scan()
+            self.assertEqual(http.call_args.args[1], "/v1/messages")
+            self.assertEqual(http.call_args.args[3]["x-api-key"], "fake-model-key")
+            self.assertIn("Ready with suggestions", host.writes[0][1]["body"])
+            self.assertNotIn("fake-model-key", json.dumps(host.writes))
+            self.assertFalse(self.call("provider_removed", revision=2, provider=saved["id"])["ok"])
 
 
 class Host:
@@ -1270,20 +1401,17 @@ class Host:
             return None
         raise AssertionError(path)
 
-    def connector(self, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401
-        if path == "queries/list_models":
-            return {"models": [{"id": "claude-latest"}, {"id": "old"}]}
-        if path == "events/message_started":
-            self.record_progress()
-            assert body and body["model"] == "claude-latest"
-            message = body["messages"]
-            part = 2
-            while f"messages_{part}" in body:
-                message += body[f"messages_{part}"]
-                part += 1
-            self.inputs.append(json.loads(message))
-            self.jobs += 1
-            return {"job_id": str(self.jobs)}
+    def notify(self, job: str) -> None:
+        self.record_progress()
+        payload = trick.call(
+            "review_job",
+            app_support=self.test.folder,
+            env={"TRICK_CALLER_ROLE": "owner"},
+            params={"job": job},
+        )
+        assert payload["ok"], payload
+        self.inputs.append(payload["input"])
+        self.jobs += 1
         report: dict[str, Any] = {"summary": "Checked", "findings": self.findings}
         if "ticket" not in self.inputs[-1]:
             report = {
@@ -1292,12 +1420,19 @@ class Host:
             }
             report["standards"]["findings"] = self.findings
             report["performance"]["findings"] = self.performance
-        return {
-            "status": "done",
-            "model": "claude-latest",
-            "text": json.dumps(report),
-            "stop_reason": "max_tokens" if self.jobs == self.fail_job else self.stop,
-        }
+        if self.jobs == self.fail_job or self.stop != "end_turn":
+            raise Fail("Pana review interrupted.")
+        if "previous" in self.inputs[-1]:
+            report = {
+                "summary": "Validated",
+                "decisions": [
+                    {"id": issue["id"], "action": "dismiss", "reason": "Already handled"}
+                    for issue in self.inputs[-1]["previous"]
+                ],
+            }
+        reply = self.test.call("review_returned", job=job, report=json.dumps(report))
+        assert reply["ok"], reply
+        assert not self.test.call("review_returned", job=job, report="{}")["ok"]
 
     def board(self, name: str, **params: str) -> dict[str, Any]:
         if self.board_offline:
@@ -1320,7 +1455,7 @@ class Host:
             patch("board.query", side_effect=self.board),
             patch("worker.github", side_effect=self.github),
             patch("services.github", side_effect=self.github),
-            patch("worker.connector", side_effect=self.connector),
+            patch("pana_jobs.notify", side_effect=self.notify),
             patch("time.sleep"),
         ):
             start.side_effect = lambda args, **kw: worker.run(args[-3], int(args[-2]), args[-1])

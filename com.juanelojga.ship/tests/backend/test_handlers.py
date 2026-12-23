@@ -112,7 +112,7 @@ class Handlers(unittest.TestCase):
             reply,
             {
                 "ok": False,
-                "error": "Choose a posted review with Medium or higher findings.",
+                "error": "Choose a posted review with blocking findings.",
             },
         )
 
@@ -122,7 +122,7 @@ class Handlers(unittest.TestCase):
             reply,
             {
                 "ok": False,
-                "error": "Choose a posted review with Medium or higher findings.",
+                "error": "Choose a posted review with blocking findings.",
             },
         )
 
@@ -148,6 +148,78 @@ class Handlers(unittest.TestCase):
                 "error": "Select a current posted review and wait for any running review.",
             },
         )
+
+    def test_configuration_replies(self) -> None:
+        state = self.run_handler("QUERY", "configuration")
+        self.assertEqual(state["settings"]["provider"], "pana")
+        self.assertEqual(
+            self.run_handler(
+                "EVENT", "settings_saved", revision=0, settings=json.dumps(state["settings"])
+            ),
+            {"ok": True},
+        )
+
+    def test_provider_saved_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT", "provider_saved", revision=0, provider="{}", key="", test=True
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Invalid connection."})
+
+    def test_provider_removed_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("EVENT", "provider_removed", revision=0, provider="none"),
+            {"ok": False, "error": "Select a saved connection."},
+        )
+
+    def test_review_job_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("QUERY", "review_job", job="x"),
+            {"ok": False, "error": "Unknown or expired job."},
+        )
+
+    def test_review_returned_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("EVENT", "review_returned", job="x", report="{}"),
+            {"ok": False, "error": "Unknown or expired job."},
+        )
+
+    def test_workflow_started_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT",
+            "workflow_started",
+            project="a",
+            repository="demo/app",
+            number=1,
+            revision=0,
+            workflow="standard",
+            retry=0,
+        )
+        self.assertEqual(
+            reply, {"ok": False, "error": "Choose a connected project with no review running."}
+        )
+
+    def test_publication_decided_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT", "publication_decided", review=1, publish=True, body="Review"
+        )
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Choose a current unpublished draft and wait for any review to finish.",
+            },
+        )
+
+    def test_review_estimate_replies(self) -> None:
+        reply = self.run_handler(
+            "QUERY",
+            "review_estimate",
+            project="a",
+            repository="demo/app",
+            number="4",
+            workflow="standard",
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

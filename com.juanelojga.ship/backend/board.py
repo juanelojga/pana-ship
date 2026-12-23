@@ -1,5 +1,6 @@
 """Read the shared Board through Pana's collaboration command."""
 
+import hashlib
 import json
 import re
 import subprocess
@@ -95,3 +96,7 @@ class Tickets:
             raise MissingRequirements("Board returned no matching requirements.")
         self.cards[key] = {k: card.get(k) for k in ("key", "title", "description", "checklist")}
         return self.cards[key]
+
+
+def fingerprint(card: Data) -> str:
+    return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()

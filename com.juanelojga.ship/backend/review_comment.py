@@ -25,7 +25,9 @@ LABELS = {
 
 def needs_fixes(result: Data) -> bool:
     counts = result.get("severity") or {}
-    return any(counts.get(level, 0) > 0 for level in ("critical", "high", "medium"))
+    levels = ("critical", "high", "medium", "low")
+    threshold = result.get("policy", {}).get("severity", "medium")
+    return any(counts.get(level, 0) > 0 for level in levels[: levels.index(threshold) + 1])
 
 
 def complete_verdict(result: Data, head: str) -> str:
@@ -34,7 +36,7 @@ def complete_verdict(result: Data, head: str) -> str:
     ci = result.get("ci") or {}
     if ci.get("state") != "passed" or ci.get("head") != head:
         return "ci"
-    return "suggestions" if result.get("severity", {}).get("low") else "ready"
+    return "suggestions" if any(result.get("severity", {}).values()) else "ready"
 
 
 # Numeric entities render as ordinary text, even for Markdown and GitHub mentions.
@@ -53,6 +55,8 @@ def verdict_line(result: Data) -> str:
     if status == "ci":
         if result["ci"]["state"] == "failed":
             return "**Verdict: NOT PASS** · CI failed or cancelled"
+        if result.get("policy", {}).get("ci") == "strict":
+            return "**Verdict: NOT PASS** · Passing CI required"
         return "**Verdict: PASS** · CI unverified"
     verdict = "PASS" if status in READY_STATUSES else "NOT PASS"
     return f"**Verdict: {verdict}** · {STATUS_LABELS[status]}"
@@ -62,7 +66,26 @@ def chunk_summary(scope: Data) -> str:
     done, total = scope["completed_chunks"], scope["chunks"]
     if done < total:
         return f"Review stopped at chunk {done + 1} of {total}."
-    return f"Both review passes completed for all {total} chunks."
+    return f"Review completed for all {total} chunks."
+
+
+def report_lines(result: Data) -> list[str]:
+    lines: list[str] = []
+    for warning in result.get("warnings", []):
+        lines.append("**Optional step failed** · " + literal(warning))
+    reports = [(label, result.get(key)) for key, label in LABELS.items()]
+    reports.extend((r["label"], r) for r in result.get("extra", []))
+    for heading, report in reports:
+        if report:
+            label = literal(heading)
+            lines.append(f"### {label}\n{literal(report['summary'])}")
+            for finding in report["findings"]:
+                lines.append(
+                    f"- **{finding['severity']}** · {literal(finding['path'])}  \n"
+                    f"  {literal(finding['evidence'])}  \n"
+                    f"  Regression check · {literal(finding['test'])}"
+                )
+    return lines
 
 
 def render(head: str, result: Data) -> str:
@@ -94,15 +117,7 @@ def render(head: str, result: Data) -> str:
     lines.append("**CI** · " + result.get("ci", {}).get("summary", "Not checked."))
     if reason := result.get("reason"):
         lines.append(literal(reason))
-    for key, label in LABELS.items():
-        if report := result.get(key):
-            lines.append(f"### {label}\n{literal(report['summary'])}")
-            for finding in report["findings"]:
-                lines.append(
-                    f"- **{finding['severity']}** · {literal(finding['path'])}  \n"
-                    f"  {literal(finding['evidence'])}  \n"
-                    f"  Regression check · {literal(finding['test'])}"
-                )
+    lines.extend(report_lines(result))
     if scope and scope["skipped"]:
         lines.append("### Manual review")
         lines.extend(f"- {literal(s['path'])} · {literal(s['reason'])}" for s in scope["skipped"])
