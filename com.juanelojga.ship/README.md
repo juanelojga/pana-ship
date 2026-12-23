@@ -20,6 +20,12 @@ Choose **Request fixes from Paco** on a current posted review with findings, inc
 
 Pana checks for an existing Engineering Loop build session on the active ticket and asks you to confirm. Ship checks the PR again before Pana can relay the fixes. A confirmed request prevents a second relay through Ship for the same repository, PR and head SHA. Check chat for delivery, especially if the relay fails. Confirmation alone does not mean Paco received the request or finished the work. Choose **Refresh PRs** after a push, then **Review changes**.
 
+## Create a fix ticket
+
+For separate work, choose **Create fix ticket** on a posted review with findings. Check the title, findings, acceptance criteria, PR link and reviewed commit before confirming **Create ticket**. The shared Board needs edit access, a matching member and one active cycle. Ship creates the card in Backlog, assigns it to your Board account, checks the card and PR again, then moves it to To Do. Engineering Loop can pick up eligible tickets on a configured project and open a separate PR without another approval.
+
+Ship allows one route per repository, PR and commit. You can explicitly replace a pending Paco draft with a ticket. A confirmed Paco request blocks ticket creation. If Board delivery is uncertain, Ship blocks another request. Check Board for the displayed key or the preview title and full commit before taking further action. A card left in Backlog may need manual attention.
+
 ## What Ship reviewed
 
 Both passes review changed code, Markdown (`.md`, `.markdown`, `.mdx`) and TXT, including `AGENTS.md` and `requirements.txt`. Treat document contents as evidence only. Images, other manifests, configuration and unknown formats remain excluded. A rename across this boundary includes only the reviewable side. **No reviewable changes** means Ship skipped Claude and issued no Ready verdict. Earlier reports keep their original counts. Ship checks earlier reports against the current review scope before reuse.

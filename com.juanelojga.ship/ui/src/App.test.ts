@@ -489,3 +489,58 @@ it('keeps one confirmed Paco request across reviews of the same repository, PR a
     'A Paco request already exists',
   );
 });
+
+it('previews a Board ticket and creates one only after explicit confirmation', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const notify = vi.spyOn(sdk, 'notify');
+  const send = vi.spyOn(sdk, 'sendEvent');
+  const api = createApi(sdk);
+  render(App, { api });
+  const dialog = reviewDialog();
+  const btn = await screen.findByRole('button', { name: 'Create fix ticket for PR #208' });
+  await fireEvent.click(btn);
+  await waitFor(() => expect(dialog.open).toBe(true));
+  for (const text of [
+    'APP-84',
+    'example/workspace',
+    'Removing the final item',
+    'Acceptance criteria',
+    'To Do',
+    'assigned to you',
+    'separate PR',
+  ])
+    expect(dialog.textContent).toContain(text);
+  await closeDialog(dialog, 'cancel');
+  expect(send).not.toHaveBeenCalled();
+  await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+  await fireEvent.click(btn);
+  await waitFor(() => expect(dialog.open).toBe(true));
+  await closeDialog(dialog, 'confirm');
+  expect(await screen.findByText(/APP-209.*To Do/)).toBeTruthy();
+  expect(send).toHaveBeenCalledExactlyOnceWith('fix_ticket_started', {
+    review: 4,
+    replace_pending: false,
+  });
+  expect(notify).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole('button', { name: /Request fixes from Paco|Create fix ticket/ }),
+  ).toBeNull();
+});
+
+it('warns before replacing a Paco draft with a Board ticket and blocks a late relay', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  await sdk.sendEvent('paco_request_prepared', { review: 4 });
+  const api = createApi(sdk);
+  const start = vi.spyOn(api, 'fixTicketStarted');
+  render(App, { api });
+  const dialog = reviewDialog();
+  await fireEvent.click(
+    await screen.findByRole('button', { name: 'Create fix ticket for PR #208' }),
+  );
+  await waitFor(() => expect(dialog.open).toBe(true));
+  expect(dialog.textContent).toContain('replaces your pending Paco draft');
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledExactlyOnceWith({ review: 4, replace_pending: true });
+  expect(await screen.findByText(/APP-209.*To Do/)).toBeTruthy();
+  expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toMatchObject({ ok: false });
+});

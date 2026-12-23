@@ -1,4 +1,4 @@
-"""Read the shared Board through Pana's collaboration command."""
+"""Access the shared Board through Pana's collaboration command."""
 
 import json
 import re
@@ -11,10 +11,18 @@ type Data = dict[str, Any]
 
 
 def query(name: str, **params: str) -> Data:
-    args = ["/opt/mano/system/scripts/collab-trick", "query", "com.camila.board", name]
+    return command("query", name, *(f"{k}={v}" for k, v in params.items()))
+
+
+def event(name: str, **payload: object) -> Data:
+    return command("event", name, json.dumps({**payload, "via": "Ship"}, ensure_ascii=False))
+
+
+def command(kind: str, name: str, *params: str) -> Data:
+    args = ["/opt/mano/system/scripts/collab-trick", kind, "com.camila.board", name]
     try:
         result = subprocess.run(  # noqa: S603
-            [*args, *(f"{k}={v}" for k, v in params.items())],
+            [*args, *params],
             capture_output=True,
             text=True,
             check=True,

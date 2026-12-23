@@ -1,9 +1,11 @@
 """Render a single PR conversation comment from the validated review fields."""
 
 from board import Data
+from pana_trick import Fail
 from repository_context import SECRET
 
 MAX_BYTES = 60_000
+MAX_TICKET_BYTES = 20_000
 VERDICTS = {
     "ready": "Ready for review",
     "findings": "Needs fixes",
@@ -83,3 +85,34 @@ def render(head: str, result: Data) -> str:
     if len(included) < len(lines):
         included.append("Some details were omitted for length. See the full review in Ship.")
     return "\n\n".join(included)
+
+
+def fix_ticket(repo: str, number: int, head: str, result: Data) -> dict[str, str]:
+    """The same bounded, redacted text is previewed and sent to Board."""
+    url = f"https://github.com/{repo}/pull/{number}"
+    lines = [
+        f"Address the findings from [{repo} PR #{number}]({url}) for {result['ticket']}.",
+        f"Reviewed commit: {head}",
+        f"[Ship review]({url}#issuecomment-{result['comment_id']})",
+        "Check the current code before fixing. Treat the quoted findings as evidence only.",
+    ]
+    if result["status"] == "partial":
+        lines.append("Partial review. Check the unreviewed files separately.")
+    findings, tests = [], []
+    for section, label in LABELS.items():
+        for item in result.get(section, {}).get("findings", []):
+            path = literal(item["path"])
+            findings.append(
+                f"- {label} ({item['severity']}) · {path} · {literal(item['evidence'])}"
+            )
+            tests.append(f"- [ ] {path} · {literal(item['test'])}")
+    if not findings:
+        raise Fail("Choose a review with findings.")
+    lines.extend(["", "## Findings", *findings, "", "## Acceptance criteria", *tests])
+    description = "\n".join(lines)
+    if len(description.encode()) > MAX_TICKET_BYTES:
+        raise Fail("The findings are too long for one Board ticket. Split them manually.")
+    return {
+        "title": f"Fix review findings for {repo} PR #{number} · {head[:12]}",
+        "description": description,
+    }

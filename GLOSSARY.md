@@ -76,3 +76,6 @@ A **Review** with an incomplete GitHub file list or at least one unassessed chan
 
 **Paco fix request**:
 An owner’s request for Paco to address the findings of a **Review** on the existing pull request branch. The owner confirms it in **Pana** before it goes to the build session for the **Board ticket**.
+
+**Fix ticket**:
+A separate **Board ticket** for findings from one reviewed pull request revision. It can lead to its own branch and pull request. A confirmed **Paco fix request** and a fix ticket are mutually exclusive for that revision.

@@ -13,7 +13,8 @@ export interface Review {
   head: string;
   base: string;
   current: number;
-  paco?: 'pending' | 'confirmed' | null;
+  paco?: 'pending' | 'confirmed' | 'board_pending' | 'board_done' | null;
+  ticket_key?: string | null;
   created: number;
   result: {
     title: string;
@@ -60,7 +61,7 @@ export interface Project {
   repository: string;
   run: string;
   active_pr?: number | null;
-  phase?: 'reviewing' | 'requirements' | 'commenting' | 'ci' | null;
+  phase?: 'reviewing' | 'requirements' | 'commenting' | 'ticket' | 'ci' | null;
   scanned: number;
   error: string;
   reviews: Review[];
@@ -78,6 +79,8 @@ export type Pull = {
   draft: boolean;
 };
 export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more: boolean };
+
+export type FixTicketPreviewReply = Result & { title: string; description: string };
 
 // pana:types (npm run trick:add inserts reply types above this line)
 
@@ -123,6 +126,10 @@ export function createApi(trick: TrickSdk) {
         );
       }
     },
+    fixTicketPreview: (input: { review: string }) =>
+      call(trick.query<FixTicketPreviewReply>('fix_ticket_preview', input)),
+    fixTicketStarted: (input: { review: number; replace_pending: boolean }) =>
+      call(trick.sendEvent<Result & { run: string }>('fix_ticket_started', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

@@ -22,7 +22,11 @@
     },
     "ci_refreshed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
     "paco_request_prepared": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
-    "paco_request_confirmed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" }
+    "paco_request_confirmed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
+    "fix_ticket_started": {
+      "schema": { "review": "integer", "replace_pending": "boolean" },
+      "handler": "scripts/run.sh"
+    }
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
@@ -34,6 +38,11 @@
     },
     "open_pulls": {
       "params": { "project": "string", "page": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "fix_ticket_preview": {
+      "params": { "review": "string" },
       "handler": "scripts/run.sh",
       "returns": "object"
     }

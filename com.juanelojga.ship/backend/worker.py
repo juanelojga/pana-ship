@@ -9,6 +9,7 @@ from http.client import HTTPException
 from urllib.parse import quote
 
 import checks
+import fix_ticket
 import patches
 import repository_context
 import review_comment
@@ -376,18 +377,27 @@ class Scan:
             )
 
 
-def run(run_id: str, number: int, refresh: bool, *, ci_only: bool = False) -> None:
+def run(
+    run_id: str, number: int, refresh: bool, *, ci_only: bool = False, ticket: str = ""
+) -> None:
     with trick.db() as db:
         row = db.execute("SELECT * FROM projects WHERE run=?", (run_id,)).fetchone()
     if not row:
         return
     error = ""
     try:
-        Scan(dict(row)).start(number, refresh, ci_only=ci_only)
+        if ticket:
+            fix_ticket.create(run_id, number, replace=ticket == "replace")
+        else:
+            Scan(dict(row)).start(number, refresh, ci_only=ci_only)
     except Fail as exc:
         error = exc.message
     except Exception:
-        error = "Review interrupted. Check GitHub and retry."
+        error = (
+            "Ticket interrupted. Check Board before taking further action."
+            if ticket
+            else "Review interrupted. Check GitHub and retry."
+        )
     with trick.db() as db:
         if error and ci_only:
             db.execute(
@@ -411,4 +421,5 @@ if __name__ == "__main__":
         int(sys.argv[2]),
         sys.argv[3] == "1",
         ci_only=sys.argv[3] == "ci",
+        ticket=sys.argv[3] if sys.argv[3] in ("ticket", "replace") else "",
     )

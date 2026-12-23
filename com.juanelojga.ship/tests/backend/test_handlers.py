@@ -116,6 +116,15 @@ class Handlers(unittest.TestCase):
             },
         )
 
+    def test_fix_ticket_preview_replies(self) -> None:
+        reply = self.run_handler("QUERY", "fix_ticket_preview", review="x")
+        self.assertEqual(reply, {"ok": False, "error": "review must be a whole number."})
+
+    def test_fix_ticket_started_replies(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        reply = self.run_handler("EVENT", "fix_ticket_started", review=1, replace_pending=False)
+        self.assertEqual(reply, {"ok": False, "error": "Only the owner can use Ship."})
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

@@ -5,7 +5,10 @@ import type { Project, Review } from '../lib/api';
 
 interface Db {
   projects: Project[];
-  requests?: Record<string, { review: number; state: 'pending' | 'confirmed' }>;
+  requests?: Record<
+    string,
+    { review: number; state: 'pending' | 'confirmed' | 'board_done'; ticket_key?: string }
+  >;
 }
 const KEY = 'mock-com.juanelojga.ship-v5';
 const now = () => Math.floor(Date.now() / 1000);
@@ -134,12 +137,17 @@ function requestKey(project: Project, row: Review) {
 
 function requestState(db: Db, project: Project, row: Review) {
   const request = db.requests?.[requestKey(project, row)];
-  return request && (request.review === row.id || request.state === 'confirmed')
+  return request && (request.review === row.id || request.state !== 'pending')
     ? request.state
     : null;
 }
 
-function pacoRequest(db: Db, review: unknown, confirm: boolean) {
+function fixRequest(
+  db: Db,
+  review: unknown,
+  action: 'preview' | 'ticket' | 'confirm' | 'prepare',
+  replace?: unknown,
+) {
   if (review === undefined) return { ok: false, error: 'Missing review.' };
   if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
   const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
@@ -149,10 +157,56 @@ function pacoRequest(db: Db, review: unknown, confirm: boolean) {
       ok: false,
       error: 'Wait for reviews to finish and choose a posted review with findings.',
     };
+  if (action === 'preview') {
+    const reports = [
+      row.result.standards,
+      row.result.requirements,
+      row.result.security,
+      row.result.performance,
+      row.result.coverage,
+      row.result.ux,
+    ];
+    const items = reports.flatMap((report) => report?.findings ?? []);
+    const url = `https://github.com/${project.repository}/pull/${row.number}`;
+    return {
+      ok: true,
+      title: `Fix review findings for ${project.repository} PR #${row.number} · ${row.head.slice(0, 12)}`,
+      description: [
+        `Address the findings from [${project.repository} PR #${row.number}](${url}) for ${row.result.ticket}.`,
+        `Reviewed commit: ${row.head}`,
+        `[Ship review](${url}#issuecomment-${row.result.comment_id})`,
+        'Check the current code before fixing. Treat the quoted findings as evidence only.',
+        ...(row.result.status === 'partial'
+          ? ['Partial review. Check the unreviewed files separately.']
+          : []),
+        '',
+        '## Findings',
+        ...items.map((f) => `- ${f.path} · ${f.evidence}`),
+        '',
+        '## Acceptance criteria',
+        ...items.map((f) => `- [ ] ${f.path} · ${f.test}`),
+      ].join('\n'),
+    };
+  }
   const pr = openPulls.find((p) => p.number === row.number);
   if (!pr || outdated(row, pr))
     return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
   const state = requestState(db, project, row);
+  if (action === 'ticket') {
+    if (replace === undefined) return { ok: false, error: 'Missing replace_pending.' };
+    if (typeof replace !== 'boolean')
+      return { ok: false, error: 'replace_pending must be true or false.' };
+    if (state && !(replace && state === 'pending'))
+      return { ok: false, error: 'A fix request already exists for this commit. Refresh Ship.' };
+    db.requests ??= {};
+    db.requests[requestKey(project, row)] = {
+      review: row.id,
+      state: 'board_done',
+      ticket_key: project.prefix + '-209',
+    };
+    return { ok: true, run: 'demo' };
+  }
+  const confirm = action === 'confirm';
   if (confirm && state !== 'pending')
     return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
   if (!confirm && state)
@@ -181,6 +235,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           .map((r) => ({
             ...r,
             paco: requestState(db, p, r),
+            ticket_key: db.requests?.[requestKey(p, r)]?.ticket_key,
             result: {
               ...r.result,
               standards: undefined,
@@ -237,6 +292,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         more: false,
       };
     },
+    fix_ticket_preview: (db, { review }) =>
+      review === undefined
+        ? { ok: false, error: 'Missing review.' }
+        : fixRequest(db, Number(review), 'preview'),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -341,8 +400,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
       return { ok: true, run: 'demo' };
     },
-    paco_request_prepared: (db, input) => pacoRequest(db, input.review, false),
-    paco_request_confirmed: (db, input) => pacoRequest(db, input.review, true),
+    paco_request_prepared: (db, input) => fixRequest(db, input.review, 'prepare'),
+    paco_request_confirmed: (db, input) => fixRequest(db, input.review, 'confirm'),
+    fix_ticket_started: (db, input) =>
+      fixRequest(db, input.review, 'ticket', input.replace_pending),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };
