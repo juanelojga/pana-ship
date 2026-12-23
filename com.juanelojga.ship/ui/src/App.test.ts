@@ -162,7 +162,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   render(App, { api });
   const review = await screen.findByRole('button', { name: 'Review changes PR #208' });
   expect(screen.getByText('Earlier revision')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Draft Slack request for Paco/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
   const dialog = reviewDialog();
   await fireEvent.click(review);
   expect(start).not.toHaveBeenCalled();
@@ -430,13 +430,13 @@ it('shows Low suggestions without a Slack request, including partial reviews', a
   render(App, { api });
   expect(await screen.findByText('Ready with suggestions')).toBeTruthy();
   expect(screen.getByText('4 low')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Draft Slack/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
   cleanup();
   r.result.status = 'partial';
   localStorage.setItem('mock-com.juanelojga.ship-v5', JSON.stringify({ projects }));
   render(App, { api });
   expect(await screen.findByText('Partial review')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Draft Slack/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
   await expect(api.pacoRequestPrepared({ review: 4 })).rejects.toThrow(/Medium/);
 });
 
@@ -459,8 +459,11 @@ it('opens Pana for Paco request owner confirmation once per posted review with f
   const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
   const api = createApi(sdk);
   render(App, { api });
-  const name = /Draft Slack request for Paco/;
+  const name = /Ask Paco/;
   const button = await screen.findByRole('button', { name });
+  expect(button.textContent?.trim()).toBe('Ask Paco');
+  expect(button.getAttribute('aria-label')).toContain('PR #208');
+  expect(screen.getByText('Medium+ only. Confirm the Slack draft in Pana.')).toBeTruthy();
   expect(screen.getAllByRole('button', { name })).toHaveLength(1);
   expect(notify).not.toHaveBeenCalled();
   await fireEvent.click(button);
@@ -497,11 +500,9 @@ it('keeps the pending Paco request recoverable if chat cannot open', async () =>
   const sdk = Trick({ id: 'com.test' });
   const notify = vi.spyOn(sdk, 'notify').mockRejectedValue(new Error('offline'));
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(
-    await screen.findByRole('button', { name: /Draft Slack request for Paco/ }),
-  );
+  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco/ }));
   expect(await screen.findByText(/Continue in Pana chat.*review 4/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Draft Slack request for Paco/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Ask Paco/ })).toBeNull();
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
@@ -513,9 +514,7 @@ it('does not notify Pana when the live PR changes before a Paco request', async 
     error: 'PR changed. Refresh PRs and review the changes.',
   });
   render(App, { api: createApi(sdk) });
-  await fireEvent.click(
-    await screen.findByRole('button', { name: /Draft Slack request for Paco/ }),
-  );
+  await fireEvent.click(await screen.findByRole('button', { name: /Ask Paco/ }));
   expect(await screen.findByText(/PR changed. Refresh PRs/)).toBeTruthy();
   expect(notify).not.toHaveBeenCalled();
 });

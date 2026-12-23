@@ -707,7 +707,7 @@
                             <button
                               type="button"
                               class="pana-button pana-button--primary pana-button--sm"
-                              aria-label="Draft Slack request for Paco for PR #{pr.number}"
+                              aria-label="Ask Paco about PR #{pr.number} via Slack"
                               disabled={busy ||
                                 currentList.loading ||
                                 currentList.failed ||
@@ -715,10 +715,10 @@
                               onclick={() =>
                                 store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
                             >
-                              Draft Slack request for Paco
+                              Ask Paco
                             </button>
                             <span class="meta">
-                              Medium and above only. Confirm the channel and message in Pana chat.
+                              Medium+ only. Confirm the Slack draft in Pana.
                             </span>
                           {/if}
                         </div>
