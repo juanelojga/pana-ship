@@ -42,6 +42,8 @@ If a patch is missing or incomplete, Ship tries to compare full text at the merg
 
 The first Claude call reviews code and conventions visible in the source, defensive coding practices, performance, test coverage and visual design or UX. The second checks Board requirements independently. Each finding includes severity (critical, high, medium or low), a changed path, evidence and a regression check. These are source assessments. Ship does not run tests, measure performance or inspect browser screenshots on the host.
 
+New PR comments show **Verdict: PASS** for **Ready for review** and **Ready with suggestions**. All other outcomes show **Verdict: NOT PASS** with the reason on the same line, for example **Verdict: NOT PASS** · CI unverified.
+
 Only Medium, High or Critical findings trigger **Needs fixes** on a complete review. Low findings remain visible as suggestions. With only Low findings, complete coverage and passing CI, the verdict is **Ready with suggestions**. Otherwise Ship keeps the applicable CI, partial review or blocked warning. The threshold applies locally to saved reviews without posting a replacement comment.
 
 **Ready for review** requires all reviewable changes to be readable, no findings and at least one successful GitHub check run or commit status for the exact head. All reported checks must pass. Missing, pending, failed, cancelled, skipped, neutral or unreadable results withhold Ready. The GitHub connection needs read access to Checks and Commit statuses. Ship reads up to 1,000 results per source and treats incomplete responses as unknown. It cannot infer which required jobs should have been created. GitHub still enforces its own merge rules.

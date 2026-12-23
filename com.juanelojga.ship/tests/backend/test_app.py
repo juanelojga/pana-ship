@@ -146,7 +146,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(host.jobs, 2)
         self.assertEqual(len(host.writes), 1)
         body = host.writes[0][1]["body"]
-        self.assertIn("Verdict: Ready with suggestions", body)
+        self.assertIn("**Verdict: PASS** · Ready with suggestions", body)
         self.assertIn("1 low", body)
         self.assertIn("Missing y", body)
         result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
@@ -162,7 +162,7 @@ class Ship(unittest.TestCase):
         host.findings[0]["severity"] = "low"
         host.ci = "missing"
         host.scan()
-        self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
+        self.assertIn("**Verdict: NOT PASS** · CI unverified", host.writes[0][1]["body"])
         with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as db:
             db.execute("""UPDATE reviews SET result=json_set(result,'$.status','findings')""")
         self.assertEqual(
@@ -220,7 +220,7 @@ class Ship(unittest.TestCase):
             host.requirement = severity
             host.scan()
             body = host.writes[-1][1]["body"]
-            self.assertIn("Verdict: Needs fixes", body)
+            self.assertIn("**Verdict: NOT PASS** · Needs fixes", body)
             self.assertIn("1 " + severity, body)
             self.assertIn("1 low", body)
 
@@ -346,7 +346,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(set(payload), {"body"})
         body = payload["body"]
         for value in (
-            "Verdict: Needs fixes",
+            "**Verdict: NOT PASS** · Needs fixes",
             "a" * 40,
             "src/app.py",
             "medium",
@@ -407,7 +407,7 @@ class Ship(unittest.TestCase):
         body = host.writes[0][1]["body"]
         self.assertLess(len(body), 65536)
         for value in (
-            "Verdict: Partial review",
+            "**Verdict: NOT PASS** · Partial review",
             "incomplete file list",
             "1 medium",
             "full review",
@@ -443,7 +443,7 @@ class Ship(unittest.TestCase):
         host.requirement = ""
         host.scan()
         self.assertEqual(len(host.writes), 2)
-        self.assertIn("Verdict: Blocked", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: NOT PASS** · Blocked", host.writes[-1][1]["body"])
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
@@ -477,7 +477,7 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs), (1, 2))
         self.assertEqual(len(host.writes), 1)
         self.assertEqual(host.writes[0][0], "/repos/acme/app/issues/7/comments")
-        self.assertIn("Verdict: Ready for review", host.writes[0][1]["body"])
+        self.assertIn("**Verdict: PASS** · Ready for review", host.writes[0][1]["body"])
         host.pr["head"]["sha"] = "b" * 40
         host.scan()
         self.assertEqual(self.call("overview")["count"], 2)
@@ -499,7 +499,7 @@ class Ship(unittest.TestCase):
             row = self.call("dashboard")["projects"][0]["reviews"][0]
             self.assertEqual(row["result"]["status"], expected)
             self.assertEqual(len(host.writes), 1)
-            self.assertIn("Verdict: CI unverified", host.writes[0][1]["body"])
+            self.assertIn("**Verdict: NOT PASS** · CI unverified", host.writes[0][1]["body"])
             self.assertEqual(row["result"]["ci"]["head"], host.pr["head"]["sha"])
             self.assertEqual(host.jobs, 2)
 
@@ -745,7 +745,7 @@ class Ship(unittest.TestCase):
         host.scan()
         host.scan(refresh=True)
         self.assertEqual((host.jobs, len(host.writes)), (3, 2))
-        self.assertIn("Verdict: Ready for review", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: PASS** · Ready for review", host.writes[-1][1]["body"])
 
     def test_same_head_with_findings_reuses_review_and_comment(self) -> None:
         self.setup_project()
@@ -856,7 +856,7 @@ class Ship(unittest.TestCase):
         host.scan()
         result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
         self.assertEqual(result["status"], "no_code")
-        self.assertIn("Verdict: No reviewable changes", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: NOT PASS** · No reviewable changes", host.writes[-1][1]["body"])
         self.assertEqual(result["scope"]["total"], 0)
         self.assertEqual(result["scope"]["excluded"], len(host.files))
         self.assertFalse(result["scope"]["incomplete"])
@@ -941,7 +941,7 @@ class Ship(unittest.TestCase):
         host.stop = "max_tokens"
         host.scan()
         self.assertEqual(host.jobs, 3)
-        self.assertIn("Verdict: Blocked", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: NOT PASS** · Blocked", host.writes[-1][1]["body"])
         self.assertEqual(
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
