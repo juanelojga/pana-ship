@@ -207,6 +207,29 @@ it('keeps the previous PR list on a failed refresh without starting a review', a
   expect(start).not.toHaveBeenCalled();
 });
 
+it('groups actions per PR and shows findings before supporting checks', async () => {
+  render(App, { api: setup() });
+  const actions = await screen.findByRole('group', { name: 'Actions for PR #208' });
+  expect(actions.contains(screen.getByRole('button', { name: 'Review if changed PR #208' }))).toBe(
+    true,
+  );
+  expect(actions.contains(screen.getByRole('button', { name: /Ask Paco/ }))).toBe(true);
+  const summary = screen.getByText('Review details for #208').closest('summary')!;
+  expect(summary.textContent).toContain('CI passed');
+  await fireEvent.click(summary);
+  const finding = await screen.findByText(
+    'Removing the final item leaves its previous price in the subtotal.',
+  );
+  expect(
+    finding.compareDocumentPosition(screen.getByText('GitHub checks')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    finding.compareDocumentPosition(screen.getByText('Reviewed 2 of 3 files')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 it('shows the covered files, missing patches and dependency evidence', async () => {
   render(App, { api: setup() });
   await screen.findByRole('region', { name: 'Open pull requests' });
