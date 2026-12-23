@@ -145,7 +145,7 @@ class Handlers(unittest.TestCase):
             reply,
             {
                 "ok": False,
-                "error": "Select a current posted partial review and wait for any running review.",
+                "error": "Select a current posted review and wait for any running review.",
             },
         )
 

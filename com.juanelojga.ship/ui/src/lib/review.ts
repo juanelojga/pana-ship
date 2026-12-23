@@ -31,6 +31,14 @@ export function outdated(saved: Review, pr: Pull) {
   );
 }
 
+export function canRetry({ result }: Review) {
+  return (
+    result.status !== 'historical' &&
+    Number.isInteger(result.comment_id) &&
+    (result.comment_id ?? 0) > 0
+  );
+}
+
 export function pacoRestriction(review: Review | undefined) {
   if (!review) return 'Review this PR before asking Paco.';
   switch (review.paco) {

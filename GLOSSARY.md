@@ -66,7 +66,7 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
 **Review**:
-Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review unless the owner explicitly retries a **Partial review**.
+Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review unless the owner explicitly retries the current posted **Review**.
 
 **Verdict**:
 Ship’s conclusion for a reviewed revision. A complete **Review** with no findings above Low and no reported CI failure earns **PASS** even when CI is unverified. All other outcomes are **NOT PASS**.

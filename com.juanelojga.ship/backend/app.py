@@ -319,7 +319,9 @@ def launch_saved_review(*, retry: bool) -> Result:
             """SELECT q.project,q.repository,q.number FROM queue q
             JOIN reviews r ON r.id=q.review
             WHERE q.review=? AND CASE WHEN ?
-            THEN json_extract(r.result,'$.status')='partial'
+            THEN json_extract(r.result,'$.status') IN
+                ('ci','ready','findings','suggestions','partial','blocked','no_code')
+                AND json_type(r.result,'$.comment_id')='integer'
                 AND json_extract(r.result,'$.comment_id')>0
             ELSE json_extract(r.result,'$.complete')=1
                 AND json_extract(r.result,'$.status') IN ('ci','ready','findings','suggestions')
@@ -343,7 +345,7 @@ def launch_saved_review(*, retry: bool) -> Result:
                 ),
             ).rowcount
         ):
-            kind = "posted partial" if retry else "completed"
+            kind = "posted" if retry else "completed"
             raise Fail(f"Select a current {kind} review and wait for any running review.")
     return launch(run, selected["number"], f"retry:{review}" if retry else "ci")
 
