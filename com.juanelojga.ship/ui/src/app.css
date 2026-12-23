@@ -106,12 +106,11 @@ summary {
 .pull-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   gap: var(--pana-space-4);
   padding: var(--pana-space-4) var(--inset);
 }
 .references,
-.pull-actions,
 .stat,
 .severity,
 .disclosure {
@@ -119,11 +118,8 @@ summary {
   align-items: center;
   gap: var(--pana-space-2);
 }
-.references,
-.pull-actions {
-  flex-wrap: wrap;
-}
 .references {
+  flex-wrap: wrap;
   gap: var(--pana-space-1) var(--pana-space-3);
 }
 .sha {
@@ -135,16 +131,9 @@ summary {
   line-height: var(--pana-font-line-height-large);
   text-wrap: pretty;
 }
-.pull-top.with-paco {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--pana-space-3);
-}
-.action-area {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--pana-space-1-5) var(--pana-space-3);
-  align-items: center;
-  justify-content: space-between;
+.pull-actions {
+  display: grid;
+  gap: var(--pana-space-2);
 }
 .request-note {
   margin: 0 var(--inset) var(--pana-space-3);
@@ -262,14 +251,7 @@ summary {
     padding-inline: var(--pana-space-4);
   }
   .pull-top {
-    grid-template-columns: minmax(0, 1fr);
     gap: var(--pana-space-3);
-  }
-  .pull-actions {
-    width: 100%;
-  }
-  .pull-actions > button {
-    flex: 1 0 auto;
   }
   .summary {
     column-gap: var(--pana-space-3);
@@ -300,6 +282,11 @@ summary {
   .toolbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 350px) {
+  .pull {
+    --inset: var(--pana-space-2);
   }
 }
 .review > .evidence {

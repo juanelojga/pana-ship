@@ -2,25 +2,33 @@
 
 Sync Board, pick a project and save its GitHub repository if Board leaves it blank. Ship lists open PRs targeting `release/next` when you open the screen, switch projects or connect a repository. Use **Refresh PRs** to reload the page. Select a PR number to open it directly on GitHub. Listing uses no Claude credits.
 
-Choose **Review** on one row, check the repository and PR number, then confirm **Review and post**. Or ask Pana to “Review APP PR #12 and post the results there”. Each new assessment posts one conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. Ship never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
+Choose **Review** on one row, check the repository and PR number, then confirm **Review and post**. Or ask Pana to “Review APP PR #12 and post the results there”. Each new assessment posts one conversation comment on the selected PR, including drafts and forks. It includes the reviewed head SHA, verdict, scope, findings, suggested regression checks and CI snapshot. A review never pushes code, dispatches workflows, approves or merges. The branch or title should identify one Board key for the selected project, such as `feature/app-42-search`.
 
 Ship uses the shared Board command, Pana's GitHub connector and Claude Connector. The GitHub connection needs read access to PRs, repository contents, checks and commit statuses, plus [Pull requests or Issues write permission to comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Test the key in Claude Connector to refresh its newest-first model catalog. Ship sends diffs, a bounded source path index, selected source excerpts, inferred dependencies and matching ticket data to Claude. Each uncached complete review uses two independent calls. Review comments are visible to everyone with access to the PR. Findings can refer to code and ticket requirements.
+
+## Squash and merge
+
+Choose **Merge** on one open, non-draft PR. Check the repository, PR number, title, revision and Ship verdict. Choose **Cancel** to leave the PR open or **Squash and merge** to combine the changes into one commit on `release/next` and close the PR. Review status is informational. You can merge without a Ship review or with outstanding findings if GitHub permits it.
+
+The repository must allow squash merges. The GitHub connection needs [Contents write access to merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request). Ship checks the open PR, target branch and both revisions immediately before the request. GitHub checks the head SHA at merge time. GitHub only pins the head SHA. Between the two calls, the base can advance or someone can retarget the PR to another branch. Ship does not enqueue a merge or retry it automatically.
+
+On success Ship shows the resulting commit, refreshes open PRs and keeps the review history. If the result is uncertain, check GitHub and refresh PRs before trying again. A review, Slack confirmation or message in chat never initiates a merge.
 
 ## Saved reviews and comments
 
 The screen checks progress every two seconds while visible. Expand **Review details** for the comment link and the full report in Ship's private SQLite database. Very long comments omit some details and say so. If the PR changes during review, Ship stops before posting. If delivery is uncertain, check the PR before retrying. Ship keeps the report and does not automatically retry the comment.
 
-The list shows the short SHA of the last reviewed commit. Ship stores the full SHA for each project, repository and PR, including earlier revisions. **Review if changed** checks the current head, base, branch, title, draft status, changed file count and applicable Board requirements. If they match a saved assessment, Ship reuses its findings and confirmed comment. This includes partial reviews, reviews with findings and PRs that return to a previously reviewed commit. Refreshing CI only updates Ship’s local snapshot.
+The list shows the short SHA of the last reviewed commit. Ship stores the full SHA for each project, repository and PR, including earlier revisions. **Review** checks the current head, base, branch, title, draft status, changed file count and applicable Board requirements. If they match a saved assessment, Ship reuses its findings and confirmed comment. This includes partial reviews, reviews with findings and PRs that return to a previously reviewed commit. Refreshing CI only updates Ship’s local snapshot.
 
-Choose **Review changes** for a new revision or **Retry review** after a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
+Choose **Review** for a new revision or to retry a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
 
 ## Request fixes on Slack
 
-Choose **Ask Paco** on a current, posted review with Medium, High or Critical findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
+Every PR shows **Ask Paco**. Hover over a disabled button, focus it with the keyboard or tap it to see why it is unavailable. Choose **Ask Paco** on a current, posted review with Medium, High or Critical findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
 
 Pana shows the Slack destination and exact message for your confirmation. The draft links the specific GitHub comment and asks @Paco to address only Medium and higher findings on the same branch, stop if the reviewed SHA changed, and report the pushed commit without opening a new PR or merging. Ship checks the revision again before Pana can send. Only one confirmation is allowed per repository, PR and head. Check Pana chat for delivery. A confirmed request does not prove that Slack received it or that Paco finished the work.
 
-Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review changes**.
+Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review**.
 
 ## What Ship reviewed
 

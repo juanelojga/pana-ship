@@ -76,3 +76,6 @@ A **Review** with an incomplete GitHub file list or at least one unassessed chan
 
 **Paco fix request**:
 A Slack message asking Paco to address Medium, High and Critical findings from a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.
+
+**Squash merge**:
+An owner-confirmed action that combines an open pull request’s changes into a single commit on `release/next` and closes the pull request. A **Review** never starts a squash merge.

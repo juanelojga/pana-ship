@@ -23,5 +23,5 @@ interface Window {
     open(dialog: HTMLDialogElement, opener?: Element): void;
     close(dialog: HTMLDialogElement): void;
   };
-  PanaTooltip?: { attach(el: Element, label: string): void };
+  PanaTooltip?: { attach(el: Element, label: string): { hide(): void; el: HTMLElement } };
 }

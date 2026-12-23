@@ -22,7 +22,17 @@
     },
     "ci_refreshed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
     "paco_request_prepared": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
-    "paco_request_confirmed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" }
+    "paco_request_confirmed": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },
+    "pr_squash_merged": {
+      "schema": {
+        "project": "string",
+        "repository": "string",
+        "number": "integer",
+        "head": "string",
+        "base": "string"
+      },
+      "handler": "scripts/run.sh"
+    }
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },

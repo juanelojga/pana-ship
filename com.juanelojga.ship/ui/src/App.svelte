@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
-  import { hasFixes, outdated, skippedGroups } from './lib/review';
+  import { hasFixes, outdated, pacoRestriction, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -31,12 +31,23 @@
     data?: OpenPullsReply;
     loading: boolean;
     failed: boolean;
+    mergeError?: string;
+    merging?: number;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
       ? listing
       : null,
   );
+
+  const pacoWait = $derived.by(() => {
+    if (running) return 'Wait for the current review to finish.';
+    if (store.busy) return 'Wait for the current action to finish.';
+    if (currentList?.loading) return 'Wait for the PR list to finish loading.';
+    if (currentList?.failed) return 'Refresh PRs to check the latest revision.';
+    if (store.stale) return 'Reload the review queue to check the latest request status.';
+    return '';
+  });
 
   let openCount = $derived(
     currentList?.page === 1 && currentList.data && !currentList.data.more
@@ -131,26 +142,79 @@
     histories[id] = api.reviewHistory({ review: String(id) });
   }
   function choose(value: string) {
+    merged = null;
     selected = value;
     store.error = '';
   }
   let dialog: HTMLDialogElement;
-  let pending = $state<Parameters<Api['prReviewStarted']>[0] | null>(null);
-  function review(number: number, refresh: boolean) {
-    pending = {
-      project: project.id,
-      repository: project.repository,
-      number,
-      refresh,
-    };
+  type MergeRequest = Parameters<Api['prSquashMerged']>[0];
+  type Pending =
+    | { kind: 'review'; request: Parameters<Api['prReviewStarted']>[0] }
+    | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
+  let pending = $state<Pending | null>(null);
+  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
+
+  function ask(action: Pending) {
+    pending = action;
     dialog.returnValue = '';
     dialog.showModal();
   }
-  function confirmReview() {
-    const request = pending;
+
+  function askMerge(pr: Pull, saved?: Review) {
+    const { number, head, base, title } = pr;
+    ask({
+      kind: 'merge',
+      request: { project: project.id, repository: project.repository, number, head, base },
+      title,
+      verdict: !saved
+        ? 'No Ship review'
+        : outdated(saved, pr)
+          ? 'Ship reviewed an earlier revision'
+          : states[saved.result.status][0],
+    });
+  }
+
+  async function squash(request: MergeRequest) {
+    const list = currentList;
+    const pr = list?.data?.pulls.find((p) => p.number === request.number);
+    if (
+      !list?.data ||
+      list.project !== request.project ||
+      list.repository !== request.repository ||
+      list.loading ||
+      list.failed ||
+      list.mergeError ||
+      store.stale ||
+      !pr ||
+      pr.draft ||
+      pr.head !== request.head ||
+      pr.base !== request.base
+    )
+      throw new Error('Refresh PRs and confirm the merge again.');
+    merged = null;
+    list.merging = request.number;
+    try {
+      const { sha } = await api.prSquashMerged(request);
+      merged = { repository: request.repository, number: request.number, sha };
+      list.data.pulls = list.data.pulls.filter((p) => p.number !== request.number);
+    } catch {
+      list.mergeError =
+        'Could not confirm the merge of PR #' +
+        request.number +
+        '. Check GitHub and refresh PRs before trying again.';
+      return;
+    } finally {
+      list.merging = undefined;
+    }
+    if (currentList === list) await listPulls(list.page);
+  }
+
+  function confirmAction() {
+    const action = pending;
     pending = null;
-    if (dialog.returnValue === 'confirm' && request && !busy)
-      void store.act(() => api.prReviewStarted(request));
+    if (dialog.returnValue !== 'confirm' || !action || busy) return;
+    if (action.kind === 'merge') void store.act(() => squash(action.request));
+    else void store.act(() => api.prReviewStarted(action.request));
   }
 
   function save(e: SubmitEvent) {
@@ -575,6 +639,7 @@
                   type="button"
                   class="pana-selector__value"
                   role="combobox"
+                  aria-disabled={!!currentList?.merging}
                   aria-expanded="false"
                   aria-controls="project-options"
                   use:pana={['PanaSelector', options, project.id, choose]}
@@ -636,7 +701,14 @@
               : ''}
           </p>
         {/if}
+        {#if merged && merged.repository === project.repository}
+          <p role="status">
+            Squash merged PR #{merged.number} into <code>release/next</code> ·
+            <code>{merged.sha.slice(0, 8)}</code>
+          </p>
+        {/if}
         {#if currentList}
+          {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
           {#if currentList.loading}
             <div aria-busy="true" aria-label="Loading open PRs" class="stack">
               <div
@@ -662,27 +734,29 @@
                     reuse the saved comment.
                   </span>
                 </div>
+                <div class="meta review-info" id="slack-info">
+                  <Icon name="message-01" />
+                  <span>
+                    Ask Paco requires a posted review with Medium or higher findings. Confirm the
+                    Slack draft in Pana.
+                  </span>
+                </div>
                 <div class="queue">
                   {#each data.pulls as pr (pr.number)}
                     {@const saved = reviews.find((r) => r.number === pr.number)}
-                    {@const reviewLabel = !saved
-                      ? 'Review'
-                      : outdated(saved, pr)
-                        ? 'Review changes'
-                        : saved.result.status === 'blocked'
-                          ? 'Retry review'
-                          : saved.result.comment_id
-                            ? 'Review if changed'
-                            : 'Review and post'}
                     {@const progress =
                       project.run && project.active_pr === pr.number && project.phase
                         ? phases[project.phase]
                         : ''}
                     {@const current = saved && !outdated(saved, pr) ? saved : undefined}
                     {@const fixes = current && hasFixes(current)}
-                    {@const canAsk = fixes && (!current?.paco || current.paco === 'earlier_draft')}
+                    {@const restriction =
+                      saved && !current
+                        ? 'This PR changed. Review the latest revision first.'
+                        : pacoRestriction(current)}
+                    {@const disabledReason = restriction || pacoWait}
                     <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
-                      <div class="pull-top" class:with-paco={canAsk}>
+                      <div class="pull-top">
                         <div class="identity">
                           <div class="references meta">
                             <a
@@ -708,46 +782,67 @@
                           </div>
                           <h2 id={'pr-title-' + pr.number}>{pr.title}</h2>
                         </div>
-                        <div class="action-area">
-                          <div
-                            class="pull-actions"
-                            role="group"
-                            aria-label="Actions for PR #{pr.number}"
+                        <div
+                          class="pull-actions"
+                          role="group"
+                          aria-label="Actions for PR #{pr.number}"
+                        >
+                          <button
+                            type="button"
+                            class="pana-button pana-button--secondary pana-button--sm"
+                            aria-label="Merge PR #{pr.number}"
+                            aria-busy={currentList.merging === pr.number}
+                            disabled={busy ||
+                              store.stale ||
+                              currentList.loading ||
+                              currentList.failed ||
+                              !!currentList.mergeError ||
+                              pr.draft}
+                            onclick={() => askMerge(pr, saved)}
                           >
+                            Merge
+                          </button>
+                          {#key disabledReason}
                             <button
-                              class="pana-button pana-button--sm {saved
-                                ? 'pana-button--secondary'
-                                : 'pana-button--primary'}"
                               type="button"
-                              disabled={busy || currentList.loading}
-                              aria-describedby="review-info"
-                              aria-label="{reviewLabel} PR #{pr.number}"
-                              onclick={() => review(pr.number, !!saved)}
+                              class="pana-button pana-button--primary pana-button--sm"
+                              aria-label="Ask Paco about PR #{pr.number} via Slack"
+                              aria-disabled={!!disabledReason}
+                              aria-describedby={disabledReason ? undefined : 'slack-info'}
+                              data-pana-tooltip={disabledReason || undefined}
+                              data-placement="start"
+                              use:pana={['PanaTooltip', disabledReason]}
+                              onclick={() => {
+                                if (disabledReason || !current) return;
+                                void store.act(() =>
+                                  api.pacoRequestPrepared({ review: current.id }),
+                                );
+                              }}
                             >
-                              {reviewLabel}
+                              <Icon name="message-01" />Ask Paco
                             </button>
-                            {#if canAsk && saved}
-                              <button
-                                type="button"
-                                class="pana-button pana-button--primary pana-button--sm"
-                                aria-describedby={'slack-info-' + pr.number}
-                                aria-label="Ask Paco about PR #{pr.number} via Slack"
-                                disabled={busy ||
-                                  currentList.loading ||
-                                  currentList.failed ||
-                                  store.stale}
-                                onclick={() =>
-                                  store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
-                              >
-                                <Icon name="message-01" />Ask Paco
-                              </button>
-                            {/if}
-                          </div>
-                          {#if canAsk}
-                            <span class="meta" id={'slack-info-' + pr.number}>
-                              Medium+ only. Confirm the Slack draft in Pana.
-                            </span>
-                          {/if}
+                          {/key}
+                          <button
+                            class="pana-button pana-button--sm {saved
+                              ? 'pana-button--secondary'
+                              : 'pana-button--primary'}"
+                            type="button"
+                            disabled={busy || currentList.loading}
+                            aria-describedby="review-info"
+                            aria-label="Review PR #{pr.number}"
+                            onclick={() =>
+                              ask({
+                                kind: 'review',
+                                request: {
+                                  project: project.id,
+                                  repository: project.repository,
+                                  number: pr.number,
+                                  refresh: !!saved,
+                                },
+                              })}
+                          >
+                            Review
+                          </button>
                         </div>
                       </div>
                       {#if current?.paco === 'board_done' || current?.paco === 'board_pending'}
@@ -800,7 +895,7 @@
                   <button
                     type="button"
                     class="pana-button pana-button--secondary pana-button--sm"
-                    disabled={page === 1 || currentList.loading}
+                    disabled={page === 1 || currentList.loading || store.busy}
                     onclick={() => listPulls(page - 1)}
                   >
                     Previous
@@ -809,7 +904,7 @@
                   <button
                     type="button"
                     class="pana-button pana-button--secondary pana-button--sm"
-                    disabled={!data.more || currentList.loading}
+                    disabled={!data.more || currentList.loading || store.busy}
                     onclick={() => listPulls(page + 1)}
                   >
                     Next
@@ -826,7 +921,7 @@
 
 <dialog
   bind:this={dialog}
-  onclose={confirmReview}
+  onclose={confirmAction}
   class="pana-dialog pana-dialog--alert"
   id="review-confirm"
   role="alertdialog"
@@ -838,27 +933,43 @@
     <div class="pana-dialog__header">
       <div class="pana-dialog__titles">
         <h2 class="pana-dialog__title" id="review-title">
-          Review and post to PR #{pending?.number}?
+          {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post to'} PR #{pending
+            ?.request.number}?
         </h2>
       </div>
     </div>
     <div class="pana-dialog__content">
       <span id="review-description">
-        Ship sends changes, source context and ticket details to Claude using your credits. Ship
-        posts a new comment for each new review on <strong>
-          {pending?.repository} #{pending?.number}
-        </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
-        CI results.
-        {#if pending?.refresh}
-          If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+        {#if pending?.kind === 'merge'}
+          <strong>{pending.request.repository} #{pending.request.number}</strong> · {pending.title}
+          <br /><br />
+          This will combine all changes at <code>{pending.request.head.slice(0, 12)}</code> into one
+          commit on <strong>release/next</strong> and close the PR.
+          <br /><br />
+          Review status · {pending.verdict}
+        {:else}
+          Ship sends changes, source context and ticket details to Claude using your credits. Ship
+          posts a new comment for each new review on <strong>
+            {pending?.request.repository} #{pending?.request.number}
+          </strong>. Anyone who can read the PR can see the verdict, findings, ticket assessment and
+          CI results.
+          {#if pending?.request.refresh}
+            If the inputs are unchanged, Ship reuses the report and any confirmed comment.
+          {/if}
         {/if}
       </span>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button class="pana-button pana-button--primary" value="confirm" disabled={!pending || busy}>
-        Review and post
+      <button
+        class="pana-button {pending?.kind === 'merge'
+          ? 'pana-button--destructive'
+          : 'pana-button--primary'}"
+        value="confirm"
+        disabled={!pending || busy}
+      >
+        {pending?.kind === 'merge' ? 'Squash and merge' : 'Review and post'}
       </button>
     </div>
   </form>

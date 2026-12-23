@@ -133,6 +133,13 @@ export function createApi(trick: TrickSdk) {
         );
       }
     },
+    prSquashMerged: (input: {
+      project: string;
+      repository: string;
+      number: number;
+      head: string;
+      base: string;
+    }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }
