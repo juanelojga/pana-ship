@@ -254,6 +254,30 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
   expect(history.reviews[0].result.comment_id).toBe(104);
 });
 
+it('retries only a confirmed partial review and keeps its previous report', async () => {
+  const api = setup();
+  const retry = vi.spyOn(api, 'partialReviewRetried');
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Retry review for PR #208' });
+  expect(screen.getAllByRole('button', { name: /Retry review for/ })).toHaveLength(1);
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  expect(dialog.textContent).toContain('Claude credits');
+  expect(dialog.textContent).toContain('new comment');
+  expect(dialog.textContent).toContain('a2d28c30');
+  await closeDialog(dialog, 'cancel');
+  expect(retry).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await closeDialog(dialog, 'confirm');
+  expect(retry).toHaveBeenCalledExactlyOnceWith({ review: 4 });
+  await waitFor(() => expect(screen.queryByText('Partial review')).toBeNull());
+  const current = (await api.dashboard()).projects[0].reviews.find((r) => r.number === 208)!;
+  const history = await api.reviewHistory({ review: String(current.id) });
+  expect(history.reviews.map((r) => r.result.status)).toEqual(['findings', 'partial']);
+  expect(current.result.scope?.reviewed).toBe(3);
+  expect(current.result.comment_id).not.toBe(104);
+});
+
 it('starts a fresh review on a new commit after confirmation', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'prReviewStarted').mockResolvedValue({ ok: true, run: 'demo' });
@@ -505,10 +529,12 @@ it('replaces the selected PR verdict with the active phase until the worker fini
   project.run = 'active';
   project.active_pr = 205;
   project.phase = 'requirements';
+  project.chunk = '2/3';
   api.dashboard = async () => structuredClone(data);
   render(App, { api });
   const summary = (await screen.findByText('Review details for #205')).closest('summary')!;
-  expect(summary.textContent).toContain('Checking ticket requirements');
+  expect(summary.textContent).toContain('Checking ticket requirements · Chunk 2/3');
+  project.chunk = undefined;
   expect(screen.queryByText(/ready for review/i, { selector: '.pana-badge' })).toBeNull();
   expect(screen.getByText('Partial review')).toBeTruthy();
   project.phase = 'commenting';

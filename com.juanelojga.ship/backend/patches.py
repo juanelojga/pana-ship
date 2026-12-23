@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from collections.abc import Callable
 from urllib.parse import quote
 
 import services
@@ -17,9 +18,8 @@ TEST_TOKEN = re.compile(
     re.M | re.ASCII,
 )
 
-MAX_RECOVERIES = 12
+RECOVERY_HEARTBEAT = 12
 DIFF_BUDGET = 400_000
-FILE_BUDGET = 120_000
 
 
 def mask_test_settings(patch: str) -> str:
@@ -40,8 +40,8 @@ def snapshot(root: str, path: str, ref: str) -> str:
     if not item or item.get("encoding") != "base64" or item.get("type", "file") != "file":
         raise Fail("Source unavailable or too large")
     content = base64.b64decode(item["content"])
-    if b"\0" in content or len(content) > FILE_BUDGET:
-        raise Fail("Binary or oversized file")
+    if b"\0" in content:
+        raise Fail("Binary file")
     text = content.decode()
     if SECRET.search(text):
         raise Fail("Potentially sensitive content excluded")
@@ -85,7 +85,9 @@ def reviewable_change(item: Data) -> Data | None:
     return None
 
 
-def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, Data]:
+def select(
+    root: str, pr: Data, changes: list[Data], total: int, heartbeat: Callable[[], None]
+) -> tuple[Data, Data]:
     diff: Data = {}
     scope: Data = {
         "includes_text": True,
@@ -96,16 +98,17 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
         "list_incomplete": len(changes) != total,
     }
     refs: Data = {}
-    remaining = DIFF_BUDGET
     attempts = 0
     items = [(c, item) for c in changes if (item := reviewable_change(c)) is not None]
     scope["excluded"] = len(changes) - len(items)
     scope["total"] = len(items)
-    # Reserve space and recovery requests for source first, retaining PR order in the prompt.
-    for change, item in sorted(items, key=lambda pair: not is_code(pair[1]["filename"])):
+    for change, item in items:
         name = item["filename"]
         previous = item.get("previous_filename")
         patch = item.get("patch") or ""
+        if attempts >= RECOVERY_HEARTBEAT:
+            heartbeat()
+            attempts = 0
         lines = sum(line.startswith(("+", "-")) for line in patch.split("\n"))
         try:
             if sensitive(name) or (
@@ -126,14 +129,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 if item.get("status") == "removed":
                     entry["status"] = "removed"
             else:
-                if attempts >= MAX_RECOVERIES:
-                    raise Fail("Missing patch and recovery limit reached")
                 attempts += 1
                 entry = recover(root, pr, item, refs)
-            size = len(json.dumps({name: entry}))
-            if size > min(remaining, FILE_BUDGET):
-                raise Fail("Exceeds review size limit")
-            remaining -= size
             diff[name] = entry
             if "patch" in entry and patch != item.get("patch"):
                 scope["masked"] = True
@@ -146,4 +143,45 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
     scope["incomplete"] = (
         scope["list_incomplete"] or len(diff) != scope["total"] or bool(scope["skipped"])
     )
-    return {name: diff[name] for _, item in items if (name := item["filename"]) in diff}, scope
+    return diff, scope
+
+
+def split_entry(name: str, entry: Data) -> list[Data]:
+    """Split only after checking the entire patch for sensitive content."""
+    if len(json.dumps({name: entry})) <= DIFF_BUDGET:
+        return [entry]
+    keys = ("patch",) if "patch" in entry else ("before", "after")
+    left, right = entry.copy(), entry.copy()
+    if max(len(entry[key]) for key in keys) < 2:  # noqa: PLR2004
+        raise Fail("File metadata exceeds the review size limit.")
+    for key in keys:
+        text = entry[key]
+        # Prefer a hunk or line boundary near the middle, even for minified files.
+        middle = len(text) // 2
+        start = middle // 2
+        cut = text.rfind("\n@@ -", start, middle) + 1
+        cut = cut or text.rfind("\n", start, middle) + 1 or middle
+        left[key], right[key] = text[:cut], text[cut:]
+        offset = key + "_offset"
+        left[offset] = entry.get(offset, 0)
+        right[offset] = left[offset] + cut
+    return split_entry(name, left) + split_entry(name, right)
+
+
+def chunks(diff: Data) -> list[Data]:
+    batches: list[Data] = []
+    batch: Data = {}
+    used = 0
+    for name, entry in diff.items():
+        for fragment in split_entry(name, entry):
+            # The braces around a single entry cost the same as the next ", ".
+            size = len(json.dumps({name: fragment}))
+            if name in batch or used + size > DIFF_BUDGET:
+                batches.append(batch)
+                batch = {}
+                used = 0
+            batch[name] = fragment
+            used += size
+    if batch:
+        batches.append(batch)
+    return batches

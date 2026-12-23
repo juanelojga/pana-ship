@@ -33,6 +33,8 @@ export interface Review {
       | 'ci';
     scope?: {
       reviewed: number;
+      chunks?: number;
+      completed_chunks?: number;
       total: number;
       incomplete: boolean;
       list_incomplete?: boolean;
@@ -68,6 +70,7 @@ export interface Project {
   prefix: string;
   repository: string;
   run: string;
+  chunk?: string;
   active_pr?: number | null;
   phase?: 'reviewing' | 'requirements' | 'commenting' | 'ci' | null;
   scanned: number;
@@ -140,6 +143,8 @@ export function createApi(trick: TrickSdk) {
       head: string;
       base: string;
     }) => call(trick.sendEvent<Result & { sha: string }>('pr_squash_merged', input)),
+    partialReviewRetried: (input: { review: number }) =>
+      call(trick.sendEvent<Result & { run: string }>('partial_review_retried', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

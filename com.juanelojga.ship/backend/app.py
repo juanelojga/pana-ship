@@ -178,6 +178,8 @@ def dashboard() -> Result:
                         else "Review interrupted. Start again to resume."
                     ),
                 )
+            if project["phase"] and " " in project["phase"]:
+                project["phase"], project["chunk"] = project["phase"].split(" ", 1)
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
                 CASE WHEN f.review!=r.id AND f.state='pending' THEN 'earlier_draft'
@@ -299,6 +301,15 @@ def launch(run: str, number: int, mode: str) -> Result:
 
 @trick.handler("ci_refreshed")
 def ci_refreshed() -> Result:
+    return launch_saved_review(retry=False)
+
+
+@trick.handler("partial_review_retried")
+def partial_review_retried() -> Result:
+    return launch_saved_review(retry=True)
+
+
+def launch_saved_review(*, retry: bool) -> Result:
     owner()
     review = trick.payload("review", int)
     run = uuid.uuid4().hex
@@ -307,10 +318,13 @@ def ci_refreshed() -> Result:
         selected = conn.execute(
             """SELECT q.project,q.repository,q.number FROM queue q
             JOIN reviews r ON r.id=q.review
-            WHERE q.review=? AND json_extract(r.result,'$.complete')=1
-            AND json_extract(r.result,'$.status') IN ('ci','ready','findings','suggestions')
-            AND json_type(r.result,'$.ci')='object'""",
-            (review,),
+            WHERE q.review=? AND CASE WHEN ?
+            THEN json_extract(r.result,'$.status')='partial'
+                AND json_extract(r.result,'$.comment_id')>0
+            ELSE json_extract(r.result,'$.complete')=1
+                AND json_extract(r.result,'$.status') IN ('ci','ready','findings','suggestions')
+                AND json_type(r.result,'$.ci')='object' END""",
+            (review, retry),
         ).fetchone()
         if (
             not selected
@@ -322,15 +336,16 @@ def ci_refreshed() -> Result:
                     run,
                     now,
                     selected["number"],
-                    "ci",
+                    "reviewing" if retry else "ci",
                     selected["project"],
                     selected["repository"],
                     now - LEASE,
                 ),
             ).rowcount
         ):
-            raise Fail("Select a current completed review and wait for any running review.")
-    return launch(run, selected["number"], "ci")
+            kind = "posted partial" if retry else "completed"
+            raise Fail(f"Select a current {kind} review and wait for any running review.")
+    return launch(run, selected["number"], f"retry:{review}" if retry else "ci")
 
 
 def fix_review(conn: Connection, review: int) -> Row:
@@ -367,9 +382,8 @@ def matches_revision(
     )
 
 
-def check_fix_revision(row: Row) -> None:
+def check_review_revision(row: Row, pr: board.Data) -> None:
     result = json.loads(row["result"])
-    pr = services.github(f"/repos/{row['repository']}/pulls/{row['number']}")
     expected = (row["head"], row["base"], result["branch"], result["title"], result["draft"])
     if not matches_revision(pr, row["number"], expected) or (
         board.ticket_key(row["prefix"], pr) != result["ticket"]
@@ -382,7 +396,7 @@ def live_fix_review() -> Row:
     review = trick.payload("review", int)
     with trick.db() as conn:
         row = fix_review(conn, review)
-    check_fix_revision(row)
+    check_review_revision(row, services.github(f"/repos/{row['repository']}/pulls/{row['number']}"))
     return row
 
 

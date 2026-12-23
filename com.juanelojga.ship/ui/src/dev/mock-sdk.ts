@@ -391,6 +391,53 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       (db.merged ??= []).push(p.repository.toLowerCase() + '#' + pr.number);
       return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
     },
+    partial_review_retried: (db, { review }) => {
+      if (review === undefined) return { ok: false, error: 'Missing review.' };
+      if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
+      const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+      const row = project?.reviews.find((r) => r.id === review);
+      if (
+        !project ||
+        row?.result.status !== 'partial' ||
+        !row.result.comment_id ||
+        db.projects.some((p) => p.run)
+      )
+        return {
+          ok: false,
+          error: 'Select a current posted partial review and wait for any running review.',
+        };
+      const pr = availablePulls(db, project.repository).find((p) => p.number === row.number);
+      if (!pr || outdated(row, pr)) {
+        project.error = pr
+          ? 'PR changed. Refresh PRs and review the changes.'
+          : 'Choose an open PR targeting release/next.';
+        return { ok: true, run: 'demo' };
+      }
+      const updated = structuredClone(row);
+      updated.id = Math.max(...db.projects.flatMap((p) => p.reviews.map((r) => r.id))) + 1;
+      updated.created = now();
+      updated.result.comment_id = 100 + updated.id;
+      updated.result.status = hasFixes(row)
+        ? 'findings'
+        : row.result.severity?.low
+          ? 'suggestions'
+          : 'ready';
+      const scope = updated.result.scope;
+      if (scope)
+        Object.assign(scope, {
+          reviewed: scope.total,
+          incomplete: false,
+          list_incomplete: false,
+          skipped: [],
+          chunks: 2,
+          completed_chunks: 2,
+        });
+      row.current = 0;
+      project.error = '';
+      project.scanned = updated.created;
+      project.reviews.unshift(updated);
+      return { ok: true, run: 'demo' };
+    },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

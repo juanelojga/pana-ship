@@ -1,3 +1,4 @@
+import base64
 import json
 import sqlite3
 import tempfile
@@ -127,6 +128,7 @@ class Ship(unittest.TestCase):
             "projects_synced",
             "project_saved",
             "pr_review_started",
+            "partial_review_retried",
             "open_pulls",
             "ci_refreshed",
             "dashboard",
@@ -202,9 +204,7 @@ class Ship(unittest.TestCase):
             patch("worker.github", side_effect=Fail("Offline")),
             patch("subprocess.Popen") as start,
         ):
-            start.side_effect = lambda args, **kw: worker.run(
-                args[-3], int(args[-2]), False, ci_only=True
-            )
+            start.side_effect = lambda args, **kw: worker.run(args[-3], int(args[-2]), args[-1])
             self.assertTrue(self.call("ci_refreshed", review=1)["ok"])
         row = self.call("dashboard")["projects"][0]["reviews"][0]
         self.assertEqual(row["result"]["status"], "ci")
@@ -530,9 +530,7 @@ class Ship(unittest.TestCase):
             patch("worker.connector") as connector,
             patch("subprocess.Popen") as start,
         ):
-            start.side_effect = lambda args, **kw: worker.run(
-                args[-3], int(args[-2]), False, ci_only=args[-1] == "ci"
-            )
+            start.side_effect = lambda args, **kw: worker.run(args[-3], int(args[-2]), args[-1])
             host.ci = "success"
             self.assertTrue(self.call("ci_refreshed", review=row["id"])["ok"])
             latest = self.call("dashboard")["projects"][0]["reviews"][0]
@@ -621,7 +619,7 @@ class Ship(unittest.TestCase):
             self.assertEqual(len(request["diff"]), 4)
             self.assertIn("file_3.js", request["diff"])
 
-    def test_oversized_notes_leave_room_for_source(self) -> None:
+    def test_large_review_covers_every_file_in_both_passes_and_posts_once(self) -> None:
         self.setup_project()
         host = Host(self)
         host.files = [
@@ -635,9 +633,50 @@ class Ship(unittest.TestCase):
         ]
         host.pr["changed_files"] = len(host.files)
         host.scan()
-        for request in host.inputs:
-            self.assertIn("src/app.py", request["diff"])
-            self.assertEqual(len(request["diff"]), 4)
+        for ticket in (True, False):
+            batches = [r["diff"] for r in host.inputs if ("ticket" in r) == ticket]
+            self.assertEqual(len(batches), 2)
+            self.assertCountEqual(
+                [path for batch in batches for path in batch],
+                [f["filename"] for f in host.files],
+            )
+            self.assertTrue(all(len(json.dumps(batch)) <= 400_000 for batch in batches))
+        self.assertEqual(len(host.writes), 1)
+        self.assertIn("5 of 5 reviewable files", host.writes[0][1]["body"])
+        self.assertIn("**Verdict: PASS**", host.writes[0][1]["body"])
+
+    def test_single_large_patch_is_lossless_and_findings_count_once(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        patch_text = "@@ -1 +1 @@\n-old\n+" + "á" * 80000 + "END"
+        host.files[0]["patch"] = patch_text
+        host.scan()
+        for ticket in (True, False):
+            parts = [r["diff"] for r in host.inputs if ("ticket" in r) == ticket]
+            self.assertGreater(len(parts), 1)
+            self.assertTrue(all(len(json.dumps(part)) <= 400_000 for part in parts))
+            self.assertEqual("".join(p["src/app.py"]["patch"] for p in parts), patch_text)
+        body = host.writes[0][1]["body"]
+        self.assertIn("1 of 1 reviewable files", body)
+        self.assertIn("1 medium", body)
+        self.assertEqual(body.count("Missing y"), 1)
+        self.assertIn("Needs fixes", body)
+
+    def test_failure_on_final_fragment_never_counts_a_partly_reviewed_file(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files[0]["patch"] += "z" * 420000
+        host.fail_job = 4
+        host.scan()
+        self.assertEqual(len(host.writes), 1)
+        body = host.writes[0][1]["body"]
+        self.assertIn("**Verdict: NOT PASS** · Blocked", body)
+        self.assertIn("0 of 1 reviewable files", body)
+        self.assertIn("src/app.py", body)
+        self.assertIn("chunk 2 of 2", body)
+        result = self.call("dashboard")["projects"][0]["reviews"][0]["result"]
+        self.assertTrue(result["scope"]["incomplete"])
 
     def test_documentation_does_not_displace_changed_code_in_context(self) -> None:
         self.setup_project()
@@ -788,6 +827,27 @@ class Ship(unittest.TestCase):
         self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 2, 2))
         self.assertEqual(self.call("overview")["count"], 2)
 
+    def test_retry_only_reassesses_current_partial_review_on_confirmed_revision(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["changed_files"] = 2
+        host.scan()
+        host.scan(refresh=True)
+        self.assertEqual(len(host.writes), 1)
+        host.pr["head"]["sha"] = "e" * 40
+        host.scan(retry=1, error="PR changed. Refresh PRs and review the changes.")
+        self.assertEqual((host.jobs, len(host.writes)), (2, 1))
+        host.pr["head"]["sha"] = "a" * 40
+        host.files.append(dict(host.files[0], filename="restored.py"))
+        host.scan(retry=1)
+        host.scan()
+        self.assertEqual((host.diffs, host.jobs, len(host.writes)), (2, 4, 2))
+        self.assertIn("2 of 2 reviewable files", host.writes[-1][1]["body"])
+        self.assertIn("**Verdict: PASS**", host.writes[-1][1]["body"])
+        self.assertEqual(self.call("overview")["count"], 2)
+        for review in (1, 2):
+            self.assertFalse(self.call("partial_review_retried", review=review)["ok"])
+
     def test_returning_to_an_earlier_head_restores_its_review_and_history(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -843,6 +903,22 @@ class Ship(unittest.TestCase):
             params={"review": str(row["id"])},
         )["reviews"][0]
         self.assertEqual(row["result"]["scope"]["recovered"], ["src/app.py"])
+
+    def test_recovers_more_than_twelve_files_and_splits_large_snapshots(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [{"filename": f"{i}.txt", "status": "added"} for i in range(13)]
+        host.pr["changed_files"] = len(host.files)
+        source = "test line\n" * 50000
+        host.sources = {"0.txt": source, **{f"{i}.txt": "text" for i in range(1, 13)}}
+        host.scan()
+        for ticket in (True, False):
+            parts = [r["diff"] for r in host.inputs if ("ticket" in r) == ticket]
+            recovered = "".join(p["0.txt"]["after"] for p in parts if "0.txt" in p)
+            self.assertEqual(len(recovered), len(source))
+            self.assertEqual(recovered, source)
+        self.assertIn("13 of 13 reviewable files", host.writes[0][1]["body"])
+        self.assertIn("**Verdict: PASS**", host.writes[0][1]["body"])
 
     def test_non_code_only_skips_claude_and_does_not_claim_ready(self) -> None:
         self.setup_project()
@@ -1061,6 +1137,7 @@ class Host:
             "draft": False,
             "changed_files": 1,
         }
+        self.sources: dict[str, str] = {}
         self.board_offline = False
         self.move_head = False
         self.reject_comment = False
@@ -1071,6 +1148,7 @@ class Host:
         self.ci = "success"
         self.requirement = "Handle missing data."
         self.stop = "end_turn"
+        self.fail_job = 0
         self.paged = False
 
     def bug(self) -> None:
@@ -1140,6 +1218,10 @@ class Host:
         if path.endswith("/contents/src/app.py?ref=" + "a" * 40):
             return {"encoding": "base64", "content": "cmV0dXJuIHkK"}
         if "/contents/" in path:
+            name = path.split("/contents/")[1].split("?", maxsplit=1)[0]
+            if name in self.sources:
+                content = base64.b64encode(self.sources[name].encode()).decode()
+                return {"encoding": "base64", "content": content}
             return None
         raise AssertionError(path)
 
@@ -1169,7 +1251,7 @@ class Host:
             "status": "done",
             "model": "claude-latest",
             "text": json.dumps(report),
-            "stop_reason": self.stop,
+            "stop_reason": "max_tokens" if self.jobs == self.fail_job else self.stop,
         }
 
     def board(self, name: str, **params: str) -> dict[str, Any]:
@@ -1185,6 +1267,7 @@ class Host:
         refresh: bool = False,
         number: int = 7,
         error: str = "",
+        retry: int | None = None,
     ) -> None:
 
         with (
@@ -1195,15 +1278,16 @@ class Host:
             patch("worker.connector", side_effect=self.connector),
             patch("time.sleep"),
         ):
-            start.side_effect = lambda args, **kw: worker.run(
-                args[-3], int(args[-2]), bool(int(args[-1]))
-            )
-            assert self.test.call(
-                "pr_review_started",
-                project="a",
-                repository="acme/app",
-                number=number,
-                refresh=refresh,
-            )["ok"]
+            start.side_effect = lambda args, **kw: worker.run(args[-3], int(args[-2]), args[-1])
+            if retry is not None:
+                assert self.test.call("partial_review_retried", review=retry)["ok"]
+            else:
+                assert self.test.call(
+                    "pr_review_started",
+                    project="a",
+                    repository="acme/app",
+                    number=number,
+                    refresh=refresh,
+                )["ok"]
             project = self.test.call("dashboard")["projects"][0]
             assert project["error"] == error, project
