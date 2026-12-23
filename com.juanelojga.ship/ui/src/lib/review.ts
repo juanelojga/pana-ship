@@ -30,3 +30,12 @@ export function outdated(saved: Review, pr: Pull) {
     saved.result.ticket !== pr.ticket
   );
 }
+
+export function hasFixes({ result }: Review) {
+  return (
+    (result.status === 'findings' || result.status === 'partial') &&
+    !!result.ticket &&
+    !!result.comment_id &&
+    Object.values(result.severity ?? {}).some((count) => count > 0)
+  );
+}

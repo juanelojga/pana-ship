@@ -2,7 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount } from 'svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull } from './lib/api';
-  import { outdated, skippedGroups } from './lib/review';
+  import { hasFixes, outdated, skippedGroups } from './lib/review';
   import { Queue } from './lib/queue.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
@@ -687,6 +687,34 @@
                           </button>
                         </div>
                       </div>
+                      {#if saved && !outdated(saved, pr) && hasFixes(saved)}
+                        <div class="row paco">
+                          {#if saved.paco === 'confirmed'}
+                            <span class="meta" role="status">
+                              Paco request confirmed. Check Pana chat for delivery.
+                            </span>
+                          {:else if saved.paco === 'pending'}
+                            <span class="meta" role="status">
+                              Continue in Pana chat. Ask about Paco fixes for Ship review {saved.id}.
+                            </span>
+                          {:else}
+                            <button
+                              type="button"
+                              class="pana-button pana-button--primary pana-button--sm"
+                              aria-label="Request fixes from Paco for PR #{pr.number}"
+                              disabled={busy ||
+                                currentList.loading ||
+                                currentList.failed ||
+                                store.stale}
+                              onclick={() =>
+                                store.act(() => api.pacoRequestPrepared({ review: saved.id }))}
+                            >
+                              Request fixes from Paco
+                            </button>
+                            <span class="meta">You’ll confirm in Pana chat.</span>
+                          {/if}
+                        </div>
+                      {/if}
                       {#if saved}
                         {#key saved.id}
                           {@render savedReview(saved, pr, progress)}

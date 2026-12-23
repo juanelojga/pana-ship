@@ -101,6 +101,7 @@ summary {
   .pull-top {
     grid-template-columns: minmax(0, 1fr);
   }
+  .paco > button,
   .pull-actions > button {
     flex: 1 0 auto;
   }
@@ -108,6 +109,9 @@ summary {
 .pull + .pull,
 .settings + form {
   border-top: 1px solid var(--pana-color-border-strong);
+}
+.paco {
+  margin-block-start: var(--pana-space-3);
 }
 .review > summary {
   list-style: none;

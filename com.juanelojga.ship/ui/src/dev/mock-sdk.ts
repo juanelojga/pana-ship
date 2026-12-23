@@ -1,5 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
-import { outdated, skippedGroups } from '../lib/review';
+import { hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
@@ -127,6 +127,31 @@ const openPulls = [
       draft,
     })),
 ];
+function pacoRequest(db: Db, review: unknown, confirm: boolean) {
+  if (review === undefined) return { ok: false, error: 'Missing review.' };
+  if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
+  const project = db.projects.find((p) => p.reviews.some((r) => r.id === review && r.current));
+  const row = project?.reviews.find((r) => r.id === review);
+  if (!project || project.run || !row || !hasFixes(row))
+    return {
+      ok: false,
+      error: 'Wait for reviews to finish and choose a posted review with findings.',
+    };
+  const pr = openPulls.find((p) => p.number === row.number);
+  if (!pr || outdated(row, pr))
+    return { ok: false, error: 'PR changed. Refresh PRs and review the changes.' };
+  if (confirm) {
+    if (row.paco !== 'pending')
+      return { ok: false, error: 'No pending Paco request for this review. Check Pana chat.' };
+    row.paco = 'confirmed';
+    return { ok: true };
+  }
+  if (row.paco)
+    return { ok: false, error: 'A Paco request already exists for this commit. Check Pana chat.' };
+  row.paco = 'pending';
+  return { ok: true, repository: project.repository, number: row.number, head: row.head };
+}
+
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
@@ -301,6 +326,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (row.result.status !== 'findings') row.result.status = open ? 'ready' : 'ci';
       return { ok: true, run: 'demo' };
     },
+    paco_request_prepared: (db, input) => pacoRequest(db, input.review, false),
+    paco_request_confirmed: (db, input) => pacoRequest(db, input.review, true),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

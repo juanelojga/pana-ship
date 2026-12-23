@@ -13,6 +13,7 @@ export interface Review {
   head: string;
   base: string;
   current: number;
+  paco?: 'pending' | 'confirmed' | null;
   created: number;
   result: {
     title: string;
@@ -106,6 +107,22 @@ export function createApi(trick: TrickSdk) {
     }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
+    pacoRequestPrepared: async (input: { review: number }) => {
+      const { repository, number, head } = await call(
+        trick.sendEvent<Result & { repository: string; number: number; head: string }>(
+          'paco_request_prepared',
+          input,
+        ),
+      );
+      const message = `Prepare Paco fixes for Ship review ${input.review}, ${repository} #${number}, head ${head}. Use ${trick.id} SKILL.md and review_history. Ask me to confirm. Relay to the existing session only after my yes and paco_request_confirmed succeeds. Stop if SHA changed. No new PR or merge.`;
+      try {
+        await trick.notify(message, { spawnSession: true, showChat: true });
+      } catch {
+        throw new Error(
+          'Could not open Pana chat. Ask Pana about Ship review ' + input.review + '.',
+        );
+      }
+    },
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

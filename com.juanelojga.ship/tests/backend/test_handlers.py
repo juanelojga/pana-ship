@@ -96,6 +96,26 @@ class Handlers(unittest.TestCase):
             },
         )
 
+    def test_paco_request_prepared_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_request_prepared", review=1)
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Wait for reviews to finish and choose a posted review with findings.",
+            },
+        )
+
+    def test_paco_request_confirmed_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_request_confirmed", review=1)
+        self.assertEqual(
+            reply,
+            {
+                "ok": False,
+                "error": "Wait for reviews to finish and choose a posted review with findings.",
+            },
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

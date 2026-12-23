@@ -73,3 +73,6 @@ Ship’s conclusion for a reviewed revision. Ready for review requires complete 
 
 **Partial review**:
 A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It requires manual inspection and cannot receive a Ready verdict.
+
+**Paco fix request**:
+An owner’s request for Paco to address the findings of a **Review** on the existing pull request branch. The owner confirms it in **Pana** before it goes to the build session for the **Board ticket**.

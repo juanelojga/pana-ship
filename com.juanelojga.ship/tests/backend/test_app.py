@@ -61,6 +61,83 @@ class Ship(unittest.TestCase):
                 trick.call(name, app_support=self.folder, env={"TRICK_CALLER_ROLE": "guest"})["ok"]
             )
 
+    def test_paco_prepares_one_request_for_a_posted_review_with_findings(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        host.calls.clear()
+        with patch("services.github", side_effect=host.github):
+            self.assertEqual(
+                self.call("paco_request_prepared", review=1),
+                {"ok": True, "repository": "acme/app", "number": 7, "head": "a" * 40},
+            )
+            self.assertEqual(host.calls, ["/repos/acme/app/pulls/7"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+        review = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(review["paco"], "pending")
+        self.assertEqual(len(host.writes), 1)
+
+    def test_paco_rejects_stale_or_unposted_reviews_and_guests(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+            host.bug()
+            host.pr["head"]["sha"] = "b" * 40
+            host.reject_comment = True
+            host.scan(
+                error="Comment unconfirmed. Check the PR and GitHub comment permissions "
+                "before retrying."
+            )
+            self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            host.reject_comment = False
+            host.scan()
+            self.assertEqual(
+                trick.call(
+                    "paco_request_prepared",
+                    app_support=self.folder,
+                    env={"TRICK_CALLER_ROLE": "guest"},
+                    payload={"review": 2},
+                )["error"],
+                "Only the owner can use Ship.",
+            )
+            for field, value in (("state", "closed"), ("title", "Other"), ("draft", True)):
+                with patch.dict(host.pr, {field: value}):
+                    self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            for ref in ("head", "base"):
+                with patch.dict(host.pr[ref], {"sha": "f" * 40}):
+                    self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=2)["ok"])
+
+    def test_paco_confirms_pending_request_once_only_on_the_reviewed_commit(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            with patch.dict(host.pr["head"], {"sha": "f" * 40}):
+                self.assertEqual(
+                    self.call("paco_request_confirmed", review=1)["error"],
+                    "PR changed. Refresh PRs and review the changes.",
+                )
+            self.assertEqual(self.call("paco_request_confirmed", review=1), {"ok": True})
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertEqual(
+                self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "confirmed"
+            )
+            self.assertEqual(len(host.writes), 1)
+            host.requirement = "New requirement"
+            host.scan()
+            self.assertFalse(self.call("paco_request_prepared", review=2)["ok"])
+            host.pr["head"]["sha"] = "e" * 40
+            host.scan()
+            self.assertTrue(self.call("paco_request_prepared", review=3)["ok"])
+
     def test_review_only_comments_on_selected_pr(self) -> None:
         self.setup_project()
         host = Host(self)

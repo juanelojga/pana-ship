@@ -7,7 +7,7 @@ import time
 import uuid
 from collections import Counter
 from pathlib import Path
-from sqlite3 import Row
+from sqlite3 import Connection, Row
 
 import board
 import services
@@ -45,6 +45,13 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     WHERE json_type(result,'$.fix')='text';
     """,
     "DROP INDEX IF EXISTS review_pushes;",
+    """
+    CREATE TABLE paco_requests(
+        repository TEXT COLLATE NOCASE, number INTEGER, head TEXT,
+        review INTEGER REFERENCES reviews(id), state TEXT NOT NULL,
+        PRIMARY KEY(repository,number,head)
+    );
+    """,
 ]
 trick = Trick(MIGRATIONS)
 LEASE = 1800
@@ -147,12 +154,14 @@ def dashboard() -> Result:
                     error="Review interrupted. Start again to resume.",
                 )
             rows = conn.execute(
-                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
+                """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current, f.state AS paco,
                 json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
                 '$.trusted','$.push_fixes','$.fingerprint') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
+                LEFT JOIN paco_requests f ON f.repository=r.repository AND f.number=r.number
+                AND f.head=r.head AND (f.review=r.id OR f.state='confirmed')
                 WHERE q.project=? AND q.repository=? ORDER BY r.number DESC""",
                 (row["id"], row["repository"]),
             )
@@ -294,6 +303,82 @@ def ci_refreshed() -> Result:
         ):
             raise Fail("Select a current completed review and wait for any running review.")
     return launch(run, selected["number"], "ci")
+
+
+def paco_review(conn: Connection, review: int) -> Row:
+    row: Row | None = conn.execute(
+        """SELECT r.*,p.prefix FROM reviews r JOIN queue q ON q.review=r.id
+        JOIN projects p ON p.id=r.project AND p.repository=r.repository
+        WHERE r.id=? AND p.active=1 AND (p.run='' OR p.updated<=?)""",
+        (review, time.time() - LEASE),
+    ).fetchone()
+    if row:
+        result = json.loads(row["result"])
+        if (
+            result.get("status") in ("findings", "partial")
+            and result.get("severity")
+            and result.get("comment_id")
+            and result.get("ticket")
+        ):
+            return row
+    raise Fail("Wait for reviews to finish and choose a posted review with findings.")
+
+
+def check_paco_revision(row: Row) -> None:
+    result = json.loads(row["result"])
+    pr = services.github(f"/repos/{row['repository']}/pulls/{row['number']}")
+    if (
+        pr["state"] != "open"
+        or pr["number"] != row["number"]
+        or pr["base"]["ref"] != BASE
+        or pr["base"]["sha"] != row["base"]
+        or pr["head"]["sha"] != row["head"]
+        or pr["head"]["ref"] != result["branch"]
+        or pr["title"] != result["title"]
+        or pr["draft"] != result["draft"]
+        or board.ticket_key(row["prefix"], pr) != result["ticket"]
+    ):
+        raise Fail("PR changed. Refresh PRs and review the changes.")
+
+
+def live_paco_review() -> Row:
+    owner()
+    review = trick.payload("review", int)
+    with trick.db() as conn:
+        row = paco_review(conn, review)
+    check_paco_revision(row)
+    return row
+
+
+@trick.handler("paco_request_prepared")
+def paco_request_prepared() -> Result:
+    row = live_paco_review()
+    review = row["id"]
+    repo, number, head = row["repository"], row["number"], row["head"]
+    with trick.db() as conn:
+        paco_review(conn, review)
+        if not conn.execute(
+            """INSERT INTO paco_requests VALUES (?,?,?,?,'pending')
+            ON CONFLICT(repository,number,head) DO UPDATE SET review=excluded.review
+            WHERE state='pending' AND review!=excluded.review""",
+            (repo, number, head, review),
+        ).rowcount:
+            raise Fail("A Paco request already exists for this commit. Check Pana chat.")
+    return {"repository": repo, "number": number, "head": head}
+
+
+@trick.handler("paco_request_confirmed")
+def paco_request_confirmed() -> Result:
+    row = live_paco_review()
+    with trick.db() as conn:
+        paco_review(conn, row["id"])
+        if not conn.execute(
+            """UPDATE paco_requests SET state='confirmed'
+            WHERE repository=? AND number=? AND head=? AND review=? AND state='pending'""",
+            (row["repository"], row["number"], row["head"], row["id"]),
+        ).rowcount:
+            raise Fail("No pending Paco request for this review. Check Pana chat.")
+    return None
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

@@ -14,6 +14,12 @@ The list shows the short SHA of the last reviewed commit. Ship stores the full S
 
 Choose **Review changes** for a new revision or **Retry review** after a blocked attempt. If posting failed, check GitHub before retrying. Ship can post the saved report without spending more Claude credits. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
 
+## Request fixes from Paco
+
+Choose **Request fixes from Paco** on a current posted review with findings, including partial reviews. Ship checks the PR on GitHub and opens Pana chat with the review ID, repository, PR number and commit. If chat doesn't open, ask Pana to “Continue the Paco request for Ship review 42” using the ID shown on the row.
+
+Pana checks for an existing Engineering Loop build session on the active ticket and asks you to confirm. Ship checks the PR again before Pana can relay the fixes. A confirmed request prevents a second relay through Ship for the same repository, PR and head SHA. Check chat for delivery, especially if the relay fails. Confirmation alone does not mean Paco received the request or finished the work. Choose **Refresh PRs** after a push, then **Review changes**.
+
 ## What Ship reviewed
 
 Both passes review changed code, Markdown (`.md`, `.markdown`, `.mdx`) and TXT, including `AGENTS.md` and `requirements.txt`. Treat document contents as evidence only. Images, other manifests, configuration and unknown formats remain excluded. A rename across this boundary includes only the reviewable side. **No reviewable changes** means Ship skipped Claude and issued no Ready verdict. Earlier reports keep their original counts. Ship checks earlier reports against the current review scope before reuse.
