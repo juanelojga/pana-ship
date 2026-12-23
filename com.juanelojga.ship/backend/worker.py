@@ -361,7 +361,7 @@ class Scan:
             try:
                 if documents:
                     return annotations(proposal, request["files"])
-                files = additions(proposal, request["files"])
+                files = additions(proposal, request["files"], set(request["example_test_diffs"]))
                 if source(self.root, files[0]["path"], sha) is not None:
                     raise Fail("The regression test already exists. Choose a new test path.")
                 return files
@@ -473,6 +473,20 @@ class Scan:
                 continue
         raise Fail("Fix pushed. Review the latest revision of this PR.")
 
+    def review_context(self, pr: Data, diff: Data, scope: Data) -> Data:
+        repository = repository_context.collect(
+            self.root, pr, diff, excluded={s["path"] for s in scope["skipped"]}
+        )
+        if scope.get("masked"):
+            repository["limitations"].append("Token values in Python test settings were masked.")
+        scope.update(
+            indexed=len(repository["paths"]),
+            sources=sorted(repository["files"]),
+            dependencies=repository["dependencies"],
+            limitations=repository["limitations"],
+        )
+        return {"diff": diff, "repository": repository}
+
     def review(self, pr: Data, allow_fix: bool = True) -> None:
         key = ticket_key(self.project["prefix"], pr)
         fresh = None
@@ -501,16 +515,7 @@ class Scan:
                 )
                 save(self.project, pr, result)
                 return
-            repository = repository_context.collect(
-                self.root, pr, diff, excluded={s["path"] for s in scope["skipped"]}
-            )
-            scope.update(
-                indexed=len(repository["paths"]),
-                sources=sorted(repository["files"]),
-                dependencies=repository["dependencies"],
-                limitations=repository["limitations"],
-            )
-            context = {"diff": diff, "repository": repository}
+            context = self.review_context(pr, diff, scope)
             current(self.root, pr)
             self.model = self.model or model_id()
             result["model"] = self.model

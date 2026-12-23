@@ -366,6 +366,112 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(host.jobs, 6)
         self.assertIn("test", host.inputs[3]["validation_error"])
 
+    def test_large_mixed_diff_keeps_the_last_source_in_both_passes(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [
+            {
+                "filename": f"file_{i}.{ext}",
+                "status": "added",
+                "changes": 1,
+                "patch": "@@ -0,0 +1 @@\n+" + "a" * 72000,
+            }
+            for i, ext in enumerate(("md", "py", "txt", "js"))
+        ]
+        host.pr["changed_files"] = 4
+        host.scan()
+        for request in host.inputs:
+            self.assertEqual(len(request["diff"]), 4)
+            self.assertIn("file_3.js", request["diff"])
+
+    def test_documentation_does_not_displace_changed_code_in_context(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.files = [
+            dict(host.files[0], filename=f"docs/part{i}.md") for i in range(8)
+        ] + host.files
+        host.pr["changed_files"] = len(host.files)
+        host.scan()
+        self.assertIn("src/app.py", host.inputs[0]["repository"]["files"])
+        self.assertEqual(len(host.inputs[0]["diff"]), 9)
+
+    def test_masks_test_token_setting_without_losing_the_rest_of_the_example(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        name = "src/test/test_example.py"
+        snippet = (
+            '@@ -0,0 +1,3 @@\n+    SERVICE_AUTH_TOKEN="private-test-value",  # fixture\n'
+            "+def test_timeout():\n+    assert elapsed()"
+        )
+        host.files.append({"filename": name, "status": "added", "patch": snippet, "changes": 3})
+        host.pr["changed_files"] = 2
+        host.scan()
+        self.assertEqual(host.calls.count("/graphql"), 1)
+        self.assertNotIn("private-test-value", json.dumps(host.inputs))
+        for request in host.inputs:
+            diff = request.get("diff", request.get("example_test_diffs", {}))
+            self.assertIn("test_timeout", diff[name]["patch"])
+            self.assertIn("masked", diff[name]["patch"])
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        self.assertEqual(row["result"]["scope"]["reviewed"], 2)
+        self.assertIn("masked", str(host.inputs[0]["repository"]["limitations"]))
+
+    def test_never_unmasks_a_source_token_or_a_second_secret_in_a_test(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        snippet = '@@ -0,0 +1 @@\n+    SERVICE_AUTH_TOKEN="private-test-value",'
+        host.files.extend(
+            [
+                {"filename": "src/settings.py", "status": "added", "patch": snippet, "changes": 1},
+                {
+                    "filename": "src/test/test_example.py",
+                    "status": "added",
+                    "patch": snippet + '\n+password = "hidden"',
+                    "changes": 2,
+                },
+            ]
+        )
+        host.pr["changed_files"] = 3
+        host.scan()
+        self.assertNotIn("private-test-value", json.dumps(host.inputs))
+        self.assertNotIn("hidden", json.dumps(host.inputs))
+        self.assertEqual(
+            self.call("dashboard")["projects"][0]["reviews"][0]["result"]["scope"]["reviewed"], 1
+        )
+
+    def test_python_regression_uses_local_test_package_on_first_attempt(self) -> None:
+        self.setup_project()
+        for folder, proposed in (
+            ("test", "backend/api/mail/test/test_window.py"),
+            ("tests", "tests/test_ship_window.py"),
+        ):
+            with self.subTest(folder=folder):
+                host = Host(self)
+                host.workflow = False
+                host.bug()
+                src = "backend/api/mail/schedule.py"
+                host.files[0]["filename"] = src
+                host.findings[0]["path"] = src
+                host.sources[src] = "def due():\n    return False"
+                path = f"backend/api/mail/{folder}/test_existing.py"
+                host.files.append({**host.files[0], "filename": path})
+                host.pr["changed_files"] = 2
+                test = "from api.mail.schedule import due\ndef test_window():\n    assert due()"
+                host.proposals = [
+                    {
+                        "edits": [{"path": src, "before": "return False", "after": "return True"}],
+                        "test_path": proposed,
+                        "test": test,
+                    }
+                ]
+                host.scan(refresh=True)
+                self.assertEqual(
+                    host.pushed.get(f"backend/api/mail/{folder}/test_ship_window.py"), test
+                )
+                self.assertEqual(host.calls.count("/graphql"), 1)
+                self.assertEqual(host.jobs, 5)
+
     def test_invalid_proposals_never_push_without_a_verifier(self) -> None:
         self.setup_project()
         for invalid in ("overlap", "traversal", "existing", "outside", "empty", "wrong_language"):

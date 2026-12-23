@@ -21,8 +21,11 @@ Use up to 20 short, non-overlapping edits across up to 4 files. Multiple edits p
 are allowed. Copy before verbatim from the original including indentation.
 Exercise the real behavior using the project's runner and imports in the example test
 diffs, which are read-only. For JS/TS use __tests__/ship_<name>.test.jsx next to an
-edited file (or js, ts, tsx). Otherwise use tests/test_ship_<name>.py or equivalent
-extension. Use letters, digits and underscores in <name>. No commands or placeholders.
+edited file (or js, ts, tsx). For Python, put test_ship_<name>.py in the closest
+test/ or tests/ package shown by example_test_diffs. Match its imports and fixtures.
+Do not copy masked settings, credentials or literal tokens. Mock external services.
+For other languages use tests/test_ship_<name> with the matching extension.
+Use letters, digits and underscores in <name>. No commands or placeholders.
 Return {} only if no safe tested change can be proposed. If validation_error is given,
 produce a fresh, corrected proposal from the original files."""
 MUTATION = """mutation ShipFix($input:CreateCommitOnBranchInput!) {
@@ -50,6 +53,33 @@ def editable(path: str) -> bool:
         and not sensitive(path)
         and not re.search(r"(^|/)(conftest\.|setup\.|pana_trick\.)", path)
     )
+
+
+def python_test_path(path: str, sources: set[str], examples: set[str]) -> str:
+    """Find an existing test package beside the edited module or its enclosing package."""
+    if not re.fullmatch(r"(?:[\w-]+/)*test_[a-zA-Z0-9_]+\.py", path):
+        raise Fail("Use a Python test file named test_ship_<name>.py.")
+    proposed = PurePosixPath(path)
+    available = {
+        PurePosixPath(name).parent
+        for name in examples
+        if re.fullmatch(r"(?:[\w-]+/)*tests?/test_[\w-]+\.py", name)
+    }
+    local = {
+        directory
+        for source in sources
+        if source.endswith(".py")
+        for directory in available
+        if directory.parent in PurePosixPath(source).parents
+    }
+    root = PurePosixPath("tests")
+    folder = proposed.parent
+    if folder in (root, PurePosixPath(".")):
+        folder = min(local, key=lambda p: (-len(p.parts), str(p)), default=root)
+    elif folder not in local:
+        raise Fail("Use the test package shown in the examples or tests/test_ship_<name>.py.")
+    name = proposed.name.removeprefix("test_").removeprefix("ship_")
+    return str(folder / ("test_ship_" + name))
 
 
 def test_location(path: str, sources: set[str]) -> bool:
@@ -169,14 +199,22 @@ def apply_edits(
     return files
 
 
-def additions(proposal: Data, originals: dict[str, str]) -> list[dict[str, str]]:
+def additions(
+    proposal: Data, originals: dict[str, str], examples: set[str]
+) -> list[dict[str, str]]:
     edits = proposal.get("edits")
     test_path = proposal.get("test_path")
     test = proposal.get("test")
     if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDITS:
         raise Fail("Provide 1 to 20 edits and a regression test for a concrete finding.")
     sources = apply_edits(edits, originals)
-    if not isinstance(test_path, str) or not test_location(test_path, set(sources)):
+    if (
+        isinstance(test_path, str)
+        and test_path.endswith(".py")
+        and any(p.endswith(".py") for p in sources)
+    ):
+        test_path = python_test_path(test_path, set(sources), examples)
+    elif not isinstance(test_path, str) or not test_location(test_path, set(sources)):
         raise Fail(
             "Use tests/test_ship_<name>.<ext> or an adjacent __tests__/ship_<name>.test.jsx."
         )

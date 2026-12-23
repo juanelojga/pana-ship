@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from urllib.parse import quote
 
 import services
@@ -9,8 +10,15 @@ from board import Data
 from pana_trick import Fail
 from repository_context import SECRET, is_code, sensitive
 
+# Mask only a single-line token keyword argument in a Python test diff.
+# A second secret, a compound expression or a private path still excludes the file.
+TEST_TOKEN = re.compile(
+    r"""^([+ -][ \t]*[A-Z][A-Z0-9_]*_TOKEN[ \t]*=[ \t]*)(["'])[a-zA-Z0-9._-]+\2,[ \t]*(?:#.*)?$""",
+    re.M,
+)
+
 MAX_RECOVERIES = 12
-DIFF_BUDGET = 280_000
+DIFF_BUDGET = 400_000
 FILE_BUDGET = 120_000
 
 
@@ -92,6 +100,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 change.get("previous_filename") and sensitive(change["previous_filename"])
             ):
                 raise Fail("Sensitive path excluded")
+            if re.search(r"(?:^|/)test_[\w-]+\.py$", name):
+                patch = TEST_TOKEN.sub(r"\1...,  # masked test setting", patch)
             if SECRET.search(patch):
                 raise Fail("Potentially sensitive content excluded")
             if (
@@ -111,6 +121,8 @@ def select(root: str, pr: Data, changes: list[Data], total: int) -> tuple[Data, 
                 raise Fail("Exceeds review size limit")
             remaining -= size
             diff[name] = entry
+            if "patch" in entry and patch != item.get("patch"):
+                scope["masked"] = True
             if "patch" not in entry:
                 scope["recovered"].append(name)
         except (Fail, ValueError, KeyError, TypeError, AttributeError) as exc:

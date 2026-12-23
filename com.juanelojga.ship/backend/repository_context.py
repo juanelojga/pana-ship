@@ -170,9 +170,14 @@ def collect(root: str, pr: Data, diff: Data, *, excluded: set[str] | None = None
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     paths = tree(root, head, limits) - (excluded or set())
     previous = tree(root, base, limits) - (excluded or set())
-    if len(diff) > MAX_DIFF:
-        limits.add("Only the first changed files have surrounding source.")
-    for name, change in list(diff.items())[:MAX_DIFF]:
+    changed = [
+        (name, change)
+        for name, change in diff.items()
+        if name in paths or (change.get("from") or name) in previous
+    ]
+    if len(changed) > MAX_DIFF:
+        limits.add("Only the first changed source files have surrounding source.")
+    for name, change in changed[:MAX_DIFF]:
         old = change.get("from") or name
         if sensitive(old) or sensitive(name):
             limits.add("Sensitive paths and oversized files are excluded.")
