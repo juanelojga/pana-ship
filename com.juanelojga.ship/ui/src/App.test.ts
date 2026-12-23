@@ -378,17 +378,41 @@ it('starts a fresh review on a new commit after confirmation', async () => {
   });
 });
 
+it('keeps a confirmed Paco request visible when only the title changes', async () => {
+  const api = setup();
+  const data = await api.dashboard();
+  data.projects[0].reviews.find((r) => r.number === 208)!.paco = 'confirmed';
+  api.dashboard = async () => data;
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  list.pulls.find((pr) => pr.number === 208)!.title = 'Update totals';
+  api.openPulls = async () => list;
+  render(App, { api });
+  const row = await screen.findByRole('article', { name: 'Update totals' });
+  expect(row.textContent).toContain('The PR title changed.');
+  expect(row.textContent).toContain('already confirmed');
+  expect(row.textContent).toContain('Check Pana chat');
+  expectPacoDisabled(208, /already confirmed/);
+});
+
 it('can list PRs during another project’s review without allowing a second review', async () => {
   const api = setup();
   const data = await api.dashboard();
   data.projects[1].run = 'active';
   data.projects[1].active_pr = 96;
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  list.pulls.find((pr) => pr.number === 205)!.head = 'c'.repeat(40);
+  api.openPulls = async () => list;
   data.projects[1].repository = 'example/docs';
   api.dashboard = async () => data;
   render(App, { api });
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' })).disabled,
   ).toBe(true);
+  for (const number of [205, 211]) {
+    const row = askPaco(number).closest('article')!;
+    expect(row.textContent).toContain('Wait for Ship to finish reviewing example/docs #96');
+    expect(row.textContent).toContain('Review');
+  }
   expectPacoDisabled(208, /example\/docs #96/);
   expect(askPaco(208).closest('article')!.textContent).toContain('example/docs #96');
   await fireEvent.click(screen.getByText('Repository settings'));

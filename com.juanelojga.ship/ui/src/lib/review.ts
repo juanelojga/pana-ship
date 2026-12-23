@@ -35,8 +35,12 @@ export function outdated(saved: Review, pr: Pull) {
 }
 
 export function previousReview(saved: Review, pr: Pull, verdict: string) {
-  if (saved.head === pr.head)
-    return revisionChange(saved, pr) + ' Choose Review to check this PR again before asking Paco.';
+  if (saved.head === pr.head) {
+    const change = revisionChange(saved, pr);
+    if (saved.paco === 'confirmed' || saved.paco === 'board_pending' || saved.paco === 'board_done')
+      return change + ' ' + pacoRestriction(saved);
+    return change + ' Choose Review to check this PR again before asking Paco.';
+  }
   const prior =
     saved.paco === 'confirmed'
       ? ' You confirmed a Paco request for that commit.'
@@ -57,11 +61,12 @@ export function canRetry({ result }: Review) {
 
 export function pacoRestriction(review: Review | undefined) {
   if (!review) return 'Review this PR before asking Paco. Ship posts the results on GitHub.';
+  const boardKey = review.ticket_key ? review.ticket_key + ' · ' : '';
   switch (review.paco) {
     case 'board_pending':
-      return 'A request may already exist for this commit. Check Board first.';
+      return boardKey + 'A request may already exist for this commit. Check Board first.';
     case 'board_done':
-      return 'A Board request already exists for this commit. Check Board first.';
+      return boardKey + 'A Board request already exists for this commit. Check Board first.';
     case 'pending':
       return `Continue in Pana chat. Ask for the Slack draft for Ship review ${review.id} and confirm it there.`;
     case 'confirmed':

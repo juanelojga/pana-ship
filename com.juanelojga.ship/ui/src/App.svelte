@@ -40,11 +40,16 @@
       : null,
   );
 
+  const reviewWait = $derived(
+    running
+      ? 'Wait for Ship to finish reviewing ' +
+          running.repository +
+          (running.active_pr ? ' #' + running.active_pr : '') +
+          '.'
+      : '',
+  );
   const pacoWait = $derived.by(() => {
-    if (running) {
-      const target = running.repository + (running.active_pr ? ' #' + running.active_pr : '');
-      return `Wait for Ship to finish reviewing ${target} before asking Paco.`;
-    }
+    if (reviewWait) return reviewWait;
     if (store.busy) return 'Wait for the current action to finish.';
     if (currentList?.loading) return 'Wait for the PR list to finish loading.';
     if (currentList?.failed) return 'Refresh PRs to check the latest revision.';
@@ -110,9 +115,12 @@
     findings: ['Needs fixes', 'error', 'alert-02'],
     historical: ['Earlier review', 'info', 'clock-01'],
   };
+  function failedCI(review: Review) {
+    return review.result.status === 'ci' && review.result.ci?.state === 'failed';
+  }
   function verdict(review: Review) {
-    return review.result.status === 'ci' && review.result.ci?.state === 'failed'
-      ? ['CI failed', 'error', 'cancel-circle']
+    return failedCI(review)
+      ? ['CI failed or cancelled', 'error', 'cancel-circle']
       : states[review.result.status];
   }
   const waiting = { icon: 'clock-01', status: 'warning' };
@@ -290,7 +298,7 @@
               {scope.reviewed === 1 ? 'file' : 'files'}
             </span>
           {/if}
-          {#if r.result.ci && (r.result.status !== 'ci' || r.result.ci.state !== 'failed')}
+          {#if r.result.ci && !failedCI(r)}
             {@const state = r.result.ci.state}
             {@const check = checkStates[state]}
             <span class="stat meta">
@@ -774,17 +782,22 @@
                         ? phaseLabel(project)
                         : ''}
                     {@const current = saved && !outdated(saved, pr) ? saved : undefined}
-                    {@const restriction =
-                      saved && !current
-                        ? 'This PR changed. Review the latest revision first.'
-                        : pacoRestriction(current)}
-                    {@const disabledReason =
-                      current?.paco === 'pending' && project.run
-                        ? pacoWait + ' ' + restriction
-                        : restriction || pacoWait}
-                    {@const noteId = 'next-' + pr.number}
                     {@const needsReview =
                       !current || !canRetry(current) || current.result.status === 'blocked'}
+                    {@const changed = saved && !current}
+                    {@const restriction = changed
+                      ? previousReview(saved, pr, verdict(saved)[0])
+                      : pacoRestriction(current)}
+                    {@const mustWait =
+                      reviewWait && (needsReview || (current?.paco === 'pending' && project.run))}
+                    {@const disabledReason = mustWait
+                      ? reviewWait + ' ' + restriction
+                      : restriction || pacoWait}
+                    {@const hint =
+                      changed && saved.head !== pr.head
+                        ? 'This PR changed. Review the latest revision first.'
+                        : disabledReason}
+                    {@const noteId = 'next-' + pr.number}
                     <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
                       <div class="identity">
                         <div class="references meta">
@@ -821,12 +834,12 @@
                         </div>
                       {/if}
                       {#if !progress}
-                        <p class="request-note" id={noteId} aria-live="polite">
-                          {#if saved && !current}
-                            {previousReview(saved, pr, verdict(saved)[0])}
-                          {:else if current?.paco === 'board_done' || current?.paco === 'board_pending'}
-                            {current.ticket_key ? current.ticket_key + ' · ' : ''}{restriction}
-                          {:else if disabledReason}
+                        <p
+                          class="request-note"
+                          id={noteId}
+                          aria-live={current?.paco ? 'polite' : 'off'}
+                        >
+                          {#if disabledReason}
                             {disabledReason}
                             {#if current?.result.status === 'ci' && current.result.ci && !current.paco}
                               Open Review details to recheck CI without using Claude credits.
@@ -863,7 +876,7 @@
                         >
                           Review
                         </button>
-                        {#key disabledReason}
+                        {#key hint}
                           <button
                             type="button"
                             class="pana-button pana-button--sm {disabledReason
@@ -872,9 +885,9 @@
                             aria-label="Ask Paco about PR #{pr.number} via Slack"
                             aria-disabled={!!disabledReason}
                             aria-describedby={progress ? undefined : noteId}
-                            data-pana-tooltip={disabledReason || undefined}
+                            data-pana-tooltip={hint || undefined}
                             data-placement="above"
-                            use:pana={['PanaTooltip', disabledReason]}
+                            use:pana={['PanaTooltip', hint]}
                             onclick={() => {
                               if (disabledReason || !current) return;
                               void store.act(() => api.pacoRequestPrepared({ review: current.id }));

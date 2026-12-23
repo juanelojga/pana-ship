@@ -1,6 +1,6 @@
 .page {
   box-sizing: content-box;
-  max-width: 760px;
+  max-width: 624px;
   margin-inline: auto;
   padding: var(--pana-space-6) var(--pana-space-8) calc(var(--pana-space-8) * 3.5);
   display: grid;
