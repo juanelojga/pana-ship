@@ -34,8 +34,9 @@ export function outdated(saved: Review, pr: Pull) {
 export function canRetry({ result }: Review) {
   return (
     result.status !== 'historical' &&
-    Number.isInteger(result.comment_id) &&
-    (result.comment_id ?? 0) > 0
+    ((Number.isInteger(result.comment_id) && (result.comment_id ?? 0) > 0) ||
+      result.publication === 'private' ||
+      result.publication === 'pending')
   );
 }
 
@@ -64,12 +65,22 @@ function fixRestriction({ result }: Review) {
   if (result.status === 'historical') return 'Review this PR again to get a current verdict.';
   if (result.status === 'no_code') return 'This PR has no reviewable changes.';
   if (!result.ticket) return 'Link this PR to a Board ticket and review it again.';
-  if (!result.comment_id) return 'Check GitHub first. Ship could not confirm the review comment.';
-  const { critical = 0, high = 0, medium = 0 } = result.severity ?? {};
+  if (!result.comment_id)
+    return result.publication === 'pending' || result.publication === 'private'
+      ? 'Ask Paco requires a published review.'
+      : 'Check GitHub first. Ship could not confirm the review comment.';
+  const levels = ['critical', 'high', 'medium', 'low'] as const;
+  const threshold = result.policy?.severity ?? 'medium';
+  const active = levels.slice(0, levels.indexOf(threshold) + 1);
   if (
-    (result.status !== 'findings' && result.status !== 'partial') ||
-    critical + high + medium <= 0
+    !['findings', 'partial'].includes(result.status) ||
+    !active.some((level) => result.severity?.[level])
   )
-    return 'Paco needs at least one Medium, High or Critical finding.';
+    return (
+      'Paco needs a blocking finding (' +
+      threshold[0].toUpperCase() +
+      threshold.slice(1) +
+      ' or higher).'
+    );
   return '';
 }

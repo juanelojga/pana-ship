@@ -7,14 +7,21 @@ import sys
 import time
 import uuid
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.client import HTTPException
 from pathlib import Path
 from sqlite3 import Connection, Row
 
 import board
+import configuration as config
+import pana_jobs
+import patches
+import providers
 import review_comment
 import services
 from pana_trick import Fail, Result, Trick
+from repository_context import SECRET, ignored
 
 MIGRATIONS = [
     """
@@ -70,8 +77,21 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
     UPDATE paco_requests SET state='earlier_draft' WHERE state='pending';
     UPDATE projects SET error='' WHERE error='Board requires intake. Check the new card in Board.';
     """,
+    config.MIGRATION,
 ]
-trick = Trick(MIGRATIONS)
+
+
+class ShipTrick(Trick):
+    @contextmanager
+    def db(self) -> Iterator[Connection]:
+        fresh = not (self.data_dir / "data.db").exists()
+        with super().db() as conn:
+            if fresh:
+                conn.execute("UPDATE configuration SET upgraded=0 WHERE revision=0")
+            yield conn
+
+
+trick = ShipTrick(MIGRATIONS)
 LEASE = 1800
 BASE = "release/next"
 PAGE = 100
@@ -138,7 +158,7 @@ def saved_review(row: Row) -> board.Data:
         term in result["reason"].lower() for term in ("fix", "push", "verifier")
     ):
         result["reason"] = "Earlier review. Review this PR again for a current verdict."
-    # Apply today's threshold to saved assessments without editing posted comments.
+    # Reuse the recorded blocking threshold. Older reports use Medium.
     if result["status"] == "findings" and result.get("complete") and result.get("severity"):
         result["status"] = review_comment.complete_verdict(result, row["head"])
     ci = result.get("ci") or {}
@@ -188,7 +208,8 @@ def dashboard() -> Result:
                 json_remove(r.result,'$.standards','$.requirements','$.scope.sources',
                 '$.scope.dependencies','$.scope.recovered','$.scope.limitations',
                 '$.security','$.performance','$.coverage','$.ux','$.ci.checks',
-                '$.trusted','$.push_fixes','$.fingerprint') AS result
+                '$.trusted','$.push_fixes','$.fingerprint','$.published_body','$.draft_body',
+                '$.executions','$.extra','$.audit','$.snapshot') AS result
                 FROM reviews r JOIN queue q ON q.review=r.id
                 LEFT JOIN paco_requests f ON f.repository=r.repository AND f.number=r.number
                 AND f.head=r.head
@@ -197,7 +218,8 @@ def dashboard() -> Result:
             )
             project["reviews"] = [dashboard_review(r) for r in rows]
             projects.append(project)
-    return {"projects": projects}
+        revision = conn.execute("SELECT revision FROM configuration").fetchone()[0]
+        return {"projects": projects, "revision": revision}
 
 
 @trick.handler("review_history")
@@ -215,7 +237,12 @@ def review_history() -> Result:
         ).fetchall()
     if not rows:
         raise Fail("Review changed. Refresh the queue.")
-    return {"reviews": [saved_review(r) for r in rows]}
+    reviews = [saved_review(r) for r in rows]
+    # Render from the latest CI evidence, including failed rechecks.
+    result = reviews[0]["result"]
+    if result.get("publication") == "pending":
+        result["draft_body"] = review_comment.render(reviews[0]["head"], result)
+    return {"reviews": reviews}
 
 
 @trick.handler("open_pulls")
@@ -256,10 +283,15 @@ def open_pulls() -> Result:
 @trick.handler("pr_review_started")
 def pr_review_started() -> Result:
     owner()
+    return start_review(trick.payload("refresh", bool))
+
+
+def start_review(
+    refresh: bool, workflow: str = "", revision: int | None = None, retry: int = 0
+) -> Result:
     project = trick.payload("project")
     repository = trick.payload("repository")
     number = trick.payload("number", int)
-    refresh = trick.payload("refresh", bool)
     if number < 1:
         raise Fail("Choose a positive PR number.")
     run = uuid.uuid4().hex
@@ -272,7 +304,16 @@ def pr_review_started() -> Result:
             (run, now, number, project, repository, now - LEASE),
         ).rowcount:
             raise Fail("Choose a connected project with no review running.")
-    return launch(run, number, str(int(refresh)))
+        if (
+            retry
+            and not conn.execute(
+                "SELECT 1 FROM queue WHERE review=? AND project=? AND repository=? AND number=?",
+                (retry, project, repository, number),
+            ).fetchone()
+        ):
+            raise Fail("Review changed. Refresh the queue.")
+        config.capture(conn, run, project, workflow, revision)
+    return launch(run, number, f"retry:{retry}" if retry else str(int(refresh)))
 
 
 def launch(run: str, number: int, mode: str) -> Result:
@@ -294,6 +335,7 @@ def launch(run: str, number: int, mode: str) -> Result:
         )
     except OSError:
         with trick.db() as conn:
+            conn.execute("DELETE FROM run_settings WHERE run=?", (run,))
             conn.execute("UPDATE projects SET run='',active_pr=NULL,phase=NULL WHERE run=?", (run,))
         raise Fail("Could not start the review worker.") from None
     return {"run": run}
@@ -347,6 +389,8 @@ def launch_saved_review(*, retry: bool) -> Result:
         ):
             kind = "posted" if retry else "completed"
             raise Fail(f"Select a current {kind} review and wait for any running review.")
+        if retry:
+            config.capture(conn, run, selected["project"])
     return launch(run, selected["number"], f"retry:{review}" if retry else "ci")
 
 
@@ -366,7 +410,7 @@ def fix_review(conn: Connection, review: int) -> Row:
             and result.get("ticket")
         ):
             return row
-    raise Fail("Choose a posted review with Medium or higher findings.")
+    raise Fail("Choose a posted review with blocking findings.")
 
 
 def revision(pr: board.Data) -> tuple[str, str, str, str, bool]:
@@ -484,6 +528,230 @@ def pr_squash_merged() -> Result:
     ):
         raise Fail("GitHub did not confirm the merge. Check the PR on GitHub.")
     return {"sha": reply["sha"]}
+
+
+@trick.handler("configuration")
+def configuration() -> Result:
+    owner()
+    with trick.db() as conn:
+        state = config.load(conn)
+        for p in state["providers"]:
+            p["available"] = providers.secret_path(trick.data_dir, p).is_file()
+            del p["credential"]
+        return {**state, "factory": config.defaults()}
+
+
+@trick.handler("settings_saved")
+def settings_saved() -> Result:
+    owner()
+    settings = config.decode(trick.payload("settings"))
+    with trick.db() as conn:
+        state = config.load(conn, trick.payload("revision", int))
+        try:
+            config.validate(settings, state["providers"])
+        except (TypeError, AttributeError, KeyError):
+            raise Fail("Invalid settings.") from None
+        state["settings"] = settings
+        config.write(conn, state)
+    return None
+
+
+def idle_providers(conn: Connection) -> None:
+    if conn.execute(
+        "SELECT 1 FROM projects WHERE run!='' AND updated>?", (time.time() - LEASE,)
+    ).fetchone():
+        raise Fail("Wait for the current review to finish before changing connections.")
+
+
+@trick.handler("provider_saved")
+def provider_saved() -> Result:
+    owner()
+    revision = trick.payload("revision", int)
+    with trick.db() as conn:
+        state = config.load(conn, revision)
+    p, key, old = providers.prepare(
+        trick.data_dir,
+        state,
+        config.decode(trick.payload("provider")),
+        trick.payload("key").strip(),
+    )
+    test = trick.payload("test", bool)
+    if test and not p["model"]:
+        return {"models": providers.models(p, key)}
+    config.check(p["model"], "Enter a model ID.")
+    checked = providers.generate(
+        p, key, p["model"], "Return JSON only.", 'Reply with {"ok":true}', probe=True
+    )
+    config.check(checked.get("ok") is True, "The model failed the JSON check.")
+    if test:
+        return {"models": [p["model"]]}
+    with trick.db() as conn:
+        idle_providers(conn)
+        state = config.load(conn, revision)
+        if old:
+            state["providers"].remove(old)
+        state["providers"].append(p)
+        providers.store_key(trick.data_dir, p, key)
+        config.write(conn, state)
+    if old:
+        providers.secret_path(trick.data_dir, old).unlink(missing_ok=True)
+    return {"id": p["id"]}
+
+
+@trick.handler("provider_removed")
+def provider_removed() -> Result:
+    owner()
+    provider = trick.payload("provider")
+    with trick.db() as conn:
+        idle_providers(conn)
+        state = config.load(conn, trick.payload("revision", int))
+        settings = state["settings"]
+        if settings["provider"] == provider or any(
+            s["provider"] == provider for w in settings["workflows"] for s in w["steps"]
+        ):
+            raise Fail("Reassign the default and workflow steps before removing this connection.")
+        old = next((p for p in state["providers"] if p["id"] == provider), None)
+        if not old:
+            raise Fail("Select a saved connection.")
+        state["providers"].remove(old)
+        config.write(conn, state)
+    providers.secret_path(trick.data_dir, old).unlink(missing_ok=True)
+    return None
+
+
+@trick.handler("review_job")
+def review_job() -> Result:
+    owner()
+    return pana_jobs.request(trick, trick.param("job"))
+
+
+@trick.handler("review_returned")
+def review_returned() -> Result:
+    owner()
+    pana_jobs.complete(trick, trick.payload("job"), trick.payload("report"))
+    return None
+
+
+@trick.handler("workflow_started")
+def workflow_started() -> Result:
+    owner()
+    return start_review(
+        False,
+        trick.payload("workflow"),
+        trick.payload("revision", int),
+        trick.payload("retry", int),
+    )
+
+
+def pending_review(conn: Connection, review: int) -> Row:
+    row: Row | None = conn.execute(
+        """SELECT r.*,p.prefix FROM reviews r JOIN queue q ON q.review=r.id
+        JOIN projects p ON p.id=r.project AND p.repository=r.repository
+        WHERE r.id=? AND p.active=1 AND p.run=''
+        AND json_extract(r.result,'$.publication')='pending'
+        AND json_extract(r.result,'$.comment_id') IS NULL""",
+        (review,),
+    ).fetchone()
+    if not row:
+        raise Fail("Choose a current unpublished draft and wait for any review to finish.")
+    return row
+
+
+@trick.handler("publication_decided")
+def publication_decided() -> Result:
+    owner()
+    review = trick.payload("review", int)
+    publish = trick.payload("publish", bool)
+    body = trick.payload("body")
+    with trick.db() as conn:
+        row = pending_review(conn, review)
+        if not publish:
+            conn.execute(
+                """UPDATE reviews SET result=json_remove(
+                json_set(result,'$.publication','private'),'$.draft_body') WHERE id=?""",
+                (review,),
+            )
+            return None
+    if not body.strip() or len(body.encode()) > review_comment.MAX_BYTES or SECRET.search(body):
+        raise Fail("Enter a comment under 60 KB without sensitive text.")
+    path = f"/repos/{row['repository']}"
+    result = json.loads(row["result"])
+    if result.get("fingerprint"):
+        card = board.Tickets(row["project"], timeout=3).get(result["ticket"])
+        if board.fingerprint(card) != result["fingerprint"]:
+            raise Fail("Ticket requirements changed. Review again before publishing.")
+    check_review_revision(row, services.github(f"{path}/pulls/{row['number']}", timeout=6))
+    with trick.db() as conn:
+        live = pending_review(conn, review)
+        if live["result"] != row["result"]:
+            raise Fail("Review changed. Check the draft again.")
+        conn.execute(
+            """UPDATE reviews SET result=json_set(result,'$.publication',
+            'unconfirmed','$.draft_body',?) WHERE id=?""",
+            (body, review),
+        )
+    return {"comment_id": deliver_comment(path, row["number"], review, body, timeout=6)}
+
+
+def deliver_comment(root: str, number: int, review: int, body: str, *, timeout: int = 25) -> int:
+    try:
+        reply = services.github(f"{root}/issues/{number}/comments", {"body": body}, timeout=timeout)
+        if not isinstance(reply, dict) or type(reply.get("id")) is not int or reply["id"] <= 0:
+            raise ValueError
+    except (Fail, HTTPException, OSError, ValueError):
+        raise Fail(
+            "Comment unconfirmed. Check the PR and GitHub comment permissions before retrying."
+        ) from None
+    with trick.db() as conn:
+        conn.execute(
+            """UPDATE reviews SET result=json_remove(json_set(result,'$.publication','posted',
+            '$.comment_id',?,'$.published_body',?),'$.draft_body') WHERE id=?""",
+            (reply["id"], body, review),
+        )
+    return int(reply["id"])
+
+
+@trick.handler("review_estimate")
+def review_estimate() -> Result:
+    owner()
+    project = trick.param("project")
+    repo = trick.param("repository")
+    number = trick.param("number", int)
+    choice = trick.param("workflow")
+    with trick.db() as conn:
+        if (
+            number <= 0
+            or not repo
+            or not conn.execute(
+                "SELECT 1 FROM projects WHERE id=? AND repository=? AND active=1", (project, repo)
+            ).fetchone()
+        ):
+            raise Fail("Choose a connected project.")
+        state = config.load(conn)
+        settings = state["settings"]
+    workflow = next((w for w in settings["workflows"] if w["id"] == choice), None)
+    if not workflow:
+        raise Fail("Select a saved workflow.")
+    policy = {**settings["defaults"], **workflow["overrides"]}
+    changes = services.github(f"/repos/{repo}/pulls/{number}/files?per_page={PAGE}&page=1")
+    if not isinstance(changes, list) or len(changes) >= PAGE:
+        raise Fail("Estimate unavailable for large PRs.")
+    diff = {}
+    for change in changes:
+        item = patches.reviewable_change(change)
+        if item and not any(
+            ignored(change.get(k, ""), policy["exclusions"])
+            for k in ("filename", "previous_filename")
+        ):
+            diff[item["filename"]] = {
+                "patch": item.get("patch") or "",
+                "from": item.get("previous_filename"),
+            }
+    count = len(patches.chunks(diff))
+    calls = sum(
+        count if s["phase"] == "chunk" else 1 for s in workflow["steps"] if s["enabled"] and count
+    )
+    return {"calls": calls, "chunks": count, "revision": state["revision"]}
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

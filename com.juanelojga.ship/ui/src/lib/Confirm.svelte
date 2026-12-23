@@ -1,0 +1,58 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  const id = $props.id();
+  let dialog = $state<HTMLDialogElement>();
+  let decision = $state<{
+    title: string;
+    description: string;
+    action: string;
+    destructive: boolean;
+    resolve: (ok: boolean) => void;
+  }>();
+  export function ask(title: string, description: string, action: string, destructive = false) {
+    return new Promise<boolean>((resolve) => {
+      decision = { title, description, action, destructive, resolve };
+      void tick().then(() => dialog?.showModal());
+    });
+  }
+</script>
+
+{#if decision}
+  <dialog
+    bind:this={dialog}
+    onclose={() => {
+      decision?.resolve(dialog?.returnValue === 'confirm');
+      decision = undefined;
+    }}
+    class="pana-dialog pana-dialog--alert"
+    {id}
+    role="alertdialog"
+    aria-labelledby="{id}-title"
+    aria-describedby="{id}-description"
+    style="--pana-dialog-width:400px"
+  >
+    <form method="dialog" class="pana-dialog__form">
+      <div class="pana-dialog__header">
+        <div class="pana-dialog__titles">
+          <h2 class="pana-dialog__title" id="{id}-title">{decision.title}</h2>
+        </div>
+      </div>
+      <div class="pana-dialog__content" id="{id}-description">{decision.description}</div>
+      <div class="pana-dialog__footer">
+        <!-- svelte-ignore a11y_autofocus -->
+        <button type="submit" class="pana-button pana-button--secondary" value="cancel" autofocus>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="pana-button {decision.destructive
+            ? 'pana-button--destructive'
+            : 'pana-button--primary'}"
+          value="confirm"
+        >
+          {decision.action}
+        </button>
+      </div>
+    </form>
+  </dialog>
+{/if}

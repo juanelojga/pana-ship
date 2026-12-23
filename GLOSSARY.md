@@ -65,17 +65,26 @@ One vertical slice of a **Spec**: a GitHub sub-issue that usually delivers one *
 **Board ticket**:
 The work item in Board that describes what a pull request should deliver. Its acceptance criteria guide the **Review**.
 
+**Review skill**:
+Shared instructions for assessing changes or validating findings. A skill specifies whether the model sees the Board ticket content.
+
+**Review workflow**:
+An ordered sequence of steps that use **Review skills**. Each step runs on each chunk or once on the entire review. The owner can choose a workflow for one review, assign one to a project or use the global default.
+
+**Review provider**:
+The service Ship asks to run a step. This can be Pana AI or a direct connection to an OpenAI-compatible or Anthropic-compatible service.
+
 **Review**:
-Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Each new review adds one comment with its findings and **Verdict**. Repeat requests for the same revision and requirements reuse that review unless the owner explicitly retries the current posted **Review**.
+Ship's assessment of the code, Markdown and text changes in one selected pull request revision against code conventions and its **Board ticket**. Its **Review workflow** determines whether Ship posts the findings and **Verdict**, asks the owner to approve a draft or keeps the report private. Repeat requests with unchanged inputs reuse the review unless the owner explicitly retries it.
 
 **Verdict**:
-Ship’s conclusion for a reviewed revision. A complete **Review** with no findings above Low and no reported CI failure earns **PASS** even when CI is unverified. All other outcomes are **NOT PASS**.
+Ship’s conclusion for a reviewed revision. A complete **Review** earns **PASS** if no active finding meets the saved blocking threshold and the saved CI policy is satisfied. By default, Medium and higher findings and reported CI failures block PASS. All other outcomes are **NOT PASS**.
 
 **Partial review**:
 A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It cannot receive a PASS. The owner can retry the review or inspect the remaining changes manually.
 
 **Paco fix request**:
-A Slack message asking Paco to address Medium, High and Critical findings from a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.
+A Slack message asking Paco to address active findings at or above the blocking threshold of a **Review** on the same pull request branch. The owner confirms the channel and message in **Pana** before sending.
 
 **Squash merge**:
 An owner-confirmed action that combines an open pull request’s changes into a single commit on `release/next` and closes the pull request. A **Review** never starts a squash merge.

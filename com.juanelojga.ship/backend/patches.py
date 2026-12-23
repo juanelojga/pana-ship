@@ -9,7 +9,7 @@ from urllib.parse import quote
 import services
 from board import Data
 from pana_trick import Fail
-from repository_context import SECRET, is_code, sensitive
+from repository_context import SECRET, ignored, is_code, sensitive
 
 # Mask only a single-line token keyword argument in a Python test diff.
 # A second secret, a compound expression or a private path still excludes the file.
@@ -86,7 +86,13 @@ def reviewable_change(item: Data) -> Data | None:
 
 
 def select(
-    root: str, pr: Data, changes: list[Data], total: int, heartbeat: Callable[[], None]
+    root: str,
+    pr: Data,
+    changes: list[Data],
+    total: int,
+    heartbeat: Callable[[], None],
+    *,
+    patterns: list[str] | None = None,
 ) -> tuple[Data, Data]:
     diff: Data = {}
     scope: Data = {
@@ -99,7 +105,13 @@ def select(
     }
     refs: Data = {}
     attempts = 0
-    items = [(c, item) for c in changes if (item := reviewable_change(c)) is not None]
+    items = [
+        (c, item)
+        for c in changes
+        if not ignored(c["filename"], patterns)
+        and not ignored(c.get("previous_filename") or c["filename"], patterns)
+        and (item := reviewable_change(c)) is not None
+    ]
     scope["excluded"] = len(changes) - len(items)
     scope["total"] = len(items)
     for change, item in items:

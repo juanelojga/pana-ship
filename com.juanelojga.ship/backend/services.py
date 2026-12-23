@@ -74,16 +74,3 @@ def github(
         "GitHub",
         method=method,
     )
-
-
-def connector(path: str, body: Data | None = None) -> Data:
-    data = request(
-        HTTPConnection("localhost", 8443, timeout=25),
-        "/tricks/com.turbo.claude-connector/_api/" + path,
-        body,
-        {},
-        "Claude Connector",
-    )
-    if not isinstance(data, dict) or data.get("ok") is not True:
-        raise Fail("Check the Claude Connector installation and tested keys.")
-    return data

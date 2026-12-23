@@ -3,7 +3,82 @@ import { canRetry, hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Review } from '../lib/api';
 
+import { preview, type Settings, type Configuration, type Provider } from '../lib/settings';
+const factory: Settings = {
+  provider: 'pana',
+  defaults: {
+    severity: 'medium',
+    ci: 'failures',
+    posting: 'always',
+    language: 'Auto',
+    exclusions: [],
+  },
+  skills: [
+    {
+      id: 'technical',
+      name: 'Technical review',
+      instructions:
+        'standards: correctness, regressions, error handling and observed code conventions. Trace callers,\nimports, tests and API contracts. Treat inferred dependencies as hints.\nsecurity: check adherence to documented defensive practices, approved libraries, access\ncontrol conventions, data handling and logging requirements. Never reproduce private data.\nperformance: identify avoidable work per input, database round trips, rendering and memory\ngrowth. State the workload. Do not invent measurements.\ncoverage: map behavior changes and failure paths to tests. Distinguish missing evidence\nfrom genuinely uncovered behavior. Never invent a coverage percentage.\nux: inspect user-facing changes for accessibility, focus, loading, empty/error states,\nresponsive behavior and consistency. Say when runtime or screenshot evidence is needed.',
+      ticket: false,
+    },
+    {
+      id: 'requirements',
+      name: 'Board requirements',
+      instructions:
+        'Compare behavior to the Board ticket. Cite missing or incorrect acceptance criteria and unintended scope.',
+      ticket: true,
+    },
+    {
+      id: 'validate',
+      name: 'Validate findings',
+      instructions:
+        'Check each earlier finding against the evidence. Dismiss duplicates or false positives and explain each decision.',
+      ticket: false,
+    },
+  ],
+  workflows: [
+    {
+      id: 'standard',
+      name: 'Standard',
+      overrides: {},
+      steps: [
+        {
+          skill: 'technical',
+          enabled: true,
+          required: true,
+          phase: 'chunk',
+          previous: false,
+          validation: false,
+          provider: '',
+          model: '',
+        },
+        {
+          skill: 'requirements',
+          enabled: true,
+          required: true,
+          phase: 'chunk',
+          previous: false,
+          validation: false,
+          provider: '',
+          model: '',
+        },
+      ],
+    },
+  ],
+  workflow: 'standard',
+  projects: {},
+};
+const conflict = { ok: false, error: 'Settings changed. Reload settings and try again.' };
+function configuration(db: Db) {
+  return (db.configuration ??= {
+    settings: structuredClone(factory),
+    providers: [],
+    revision: 0,
+    factory,
+  });
+}
 interface Db {
+  configuration?: Configuration;
   retry?: { review: number; started: number; updated: Review };
   merged?: string[];
   projects: Project[];
@@ -38,7 +113,7 @@ const sample = (
     ticket,
     branch: 'feature/' + ticket.toLowerCase(),
     draft: false,
-    model: 'Claude · demo',
+    model: 'Pana AI · demo',
     status,
     comment_id: 100 + id,
     ci: {
@@ -166,7 +241,7 @@ function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare') {
   if (!project || project.run || !row || !hasFixes(row))
     return {
       ok: false,
-      error: 'Choose a posted review with Medium or higher findings.',
+      error: 'Choose a posted review with blocking findings.',
     };
   const pr = availablePulls(db, project.repository).find((p) => p.number === row.number);
   if (!pr || outdated(row, pr))
@@ -198,6 +273,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
   query: {
     overview: (db) => ({ ok: true, count: db.projects.reduce((n, p) => n + p.reviews.length, 0) }),
     dashboard: (db) => ({
+      revision: configuration(db).revision,
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,
@@ -264,6 +340,20 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
         more: false,
       };
+    },
+    configuration: (db) => ({ ok: true, ...configuration(db) }),
+    review_job: () => ({ ok: false, error: 'Unknown or expired job.' }),
+    review_estimate: (db, { workflow }) => {
+      const c = configuration(db);
+      const w = c.settings.workflows.find((w) => w.id === workflow);
+      return w
+        ? {
+            ok: true,
+            calls: w.steps.filter((s) => s.enabled).length,
+            chunks: 1,
+            revision: c.revision,
+          }
+        : { ok: false, error: 'Select a saved workflow.' };
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
@@ -440,6 +530,115 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       project.active_pr = row.number;
       db.retry = { review: row.id, started: Date.now(), updated };
       return { ok: true, run: 'demo' };
+    },
+    settings_saved: (db, { settings, revision }) => {
+      const state = configuration(db);
+      if (state.revision !== revision) return conflict;
+      const parsed: Settings = JSON.parse(String(settings));
+      if (!parsed.provider) return { ok: false, error: 'Choose a default provider in Settings.' };
+      if (parsed.skills.some((s) => !s.instructions.trim()))
+        return { ok: false, error: 'Enter skill instructions (up to 12,000 characters).' };
+      for (const items of [parsed.skills, parsed.workflows]) {
+        if (
+          items.some((item) => !item.name.trim()) ||
+          new Set(items.map((s) => s.name.trim().toLowerCase())).size !== items.length
+        )
+          return { ok: false, error: 'Use unique, nonempty names.' };
+      }
+      for (const w of parsed.workflows) {
+        const steps = w.steps.filter((s) => s.enabled);
+        if (!steps.length) return { ok: false, error: 'Enable at least one review step.' };
+        if (steps.some((s, i) => s.validation && (!s.previous || !i)))
+          return {
+            ok: false,
+            error: 'Validation needs earlier findings and an enabled review step.',
+          };
+      }
+      state.settings = parsed;
+      state.revision++;
+      return { ok: true };
+    },
+    provider_saved: (db, { provider, revision, key, test }) => {
+      const state = configuration(db);
+      if (state.revision !== revision) return conflict;
+      const { id, name, base, model, format } = JSON.parse(String(provider)) as Provider;
+      const old = state.providers.find((p) => p.id === id);
+      if (!key && (!old || old.base !== base || old.format !== format))
+        return { ok: false, error: 'Enter a key for this endpoint.' };
+      if (!base.startsWith('https://'))
+        return {
+          ok: false,
+          error: 'Use a public HTTPS base URL without credentials or query parameters.',
+        };
+      if (!name.trim() || state.providers.some((p) => p.id !== id && p.name === name))
+        return { ok: false, error: 'Enter a unique connection name.' };
+      if (test) return { ok: true, models: model ? [model] : ['demo-fast', 'demo-pro'] };
+      const saved = { id: id || crypto.randomUUID(), name, base, model, format, available: true };
+      state.providers = state.providers.filter((p) => p.id !== id).concat(saved);
+      state.revision++;
+      return { ok: true, id: saved.id };
+    },
+    provider_removed: (db, { provider, revision }) => {
+      const state = configuration(db);
+      if (state.revision !== revision) return conflict;
+      if (
+        state.settings.provider === provider ||
+        state.settings.workflows.some((w) => w.steps.some((s) => s.provider === provider))
+      )
+        return {
+          ok: false,
+          error: 'Reassign the default and workflow steps before removing this connection.',
+        };
+      state.providers = state.providers.filter((p) => p.id !== provider);
+      state.revision++;
+      return { ok: true };
+    },
+    review_returned: () => ({ ok: false, error: 'Unknown or expired job.' }),
+    workflow_started: (db, input) => {
+      const state = configuration(db);
+      if (input.revision !== state.revision) return conflict;
+      const plan = preview(state, String(input.workflow));
+      if (!plan) return { ok: false, error: 'Select a saved workflow.' };
+      const out = input.retry
+        ? handlers.event.partial_review_retried(db, { review: input.retry })
+        : handlers.event.pr_review_started(db, { ...input, refresh: true });
+      const row = input.retry
+        ? db.retry?.updated
+        : db.projects
+            .find((p) => p.id === input.project)
+            ?.reviews.find((r) => r.current && r.number === input.number);
+      if (row && state.revision) {
+        const result = row.result;
+        result.policy = plan.policy;
+        result.workflow = plan.workflow.name;
+        result.workflow_id = plan.workflow.id;
+        result.model = plan.targets.join(', ');
+        result.publication =
+          plan.policy.posting === 'always'
+            ? 'posted'
+            : plan.policy.posting === 'ask'
+              ? 'pending'
+              : 'private';
+        if (result.publication !== 'posted') delete result.comment_id;
+        if (result.publication === 'pending')
+          result.draft_body = '## Ship review · ' + result.title;
+      }
+      return out;
+    },
+    publication_decided: (db, { review, publish, body }) => {
+      const { row } = currentReview(db, review);
+      if (!row || row.result.publication !== 'pending')
+        return {
+          ok: false,
+          error: 'Choose a current unpublished draft and wait for any review to finish.',
+        };
+      row.result.publication = publish ? 'posted' : 'private';
+      delete row.result.draft_body;
+      if (publish) {
+        row.result.comment_id = 100 + row.id;
+        row.result.published_body = String(body);
+      }
+      return { ok: true };
     },
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
