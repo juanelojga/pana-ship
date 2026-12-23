@@ -997,6 +997,45 @@ test("submit", () => expect(screen.getByRole("button")).toBeInTheDocument());"""
         self.assertEqual(host.jobs, 0)
         self.assertNotIn("/graphql", host.calls)
 
+    def test_observed_failure_fixes_only_selected_reviewed_sources(self) -> None:
+        self.setup_project()
+        first = Host(self)
+        first.workflow = False
+        first.bug()
+        first.scan()
+        row = self.call("dashboard")["projects"][0]["reviews"][0]
+        for target in ("src/outside.py", "src/app.py ../other.py", "src/app.py"):
+            with self.subTest(target=target):
+                repair = Host(self)
+                repair.pr = first.pr
+                repair.next_commit = "e" * 40
+                repair.workflow = False
+                repair.sources["src/app.py"] = "return x"
+                repair.proposals = [
+                    {
+                        "edits": [
+                            {"path": "src/app.py", "before": "return x", "after": "return x or 0"}
+                        ],
+                        "test_path": "tests/test_ship_empty.py",
+                        "test": "def test_empty(): assert value(None) == 0",
+                    }
+                ]
+                repair.scan(
+                    failure=(
+                        row["id"],
+                        f"Fix source {target}\nEmpty input returned None instead of zero.",
+                    )
+                )
+                if target != "src/app.py":
+                    self.assertFalse(repair.inputs)
+                    self.assertFalse(repair.pushed)
+                    continue
+                self.assertEqual(repair.pushed.get("src/app.py"), "return x or 0")
+                self.assertIn("tests/test_ship_empty.py", repair.pushed)
+                self.assertIn("Empty input returned None", str(repair.inputs[0]["findings"]))
+                self.assertEqual(repair.calls.count("/graphql"), 1)
+                self.assertEqual(repair.jobs, 3)
+
     def test_reported_failure_corrects_only_own_test_input_and_rechecks(self) -> None:
         self.setup_project()
         host = Host(self)

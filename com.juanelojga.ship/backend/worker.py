@@ -18,6 +18,7 @@ import repository_context
 from app import BASE, PAGE, trick
 from board import Data, Tickets, ticket_key
 from fixes import (
+    EDIT_LIMIT,
     FIX_TASK,
     NOTES_TASK,
     additions,
@@ -583,12 +584,17 @@ class Scan:
     def recover_test(self, pr: Data, feedback: Data) -> None:
         with trick.db() as db:
             row = db.execute(
-                """SELECT r.head,r.result FROM reviews r JOIN queue q ON q.review=r.id
+                """SELECT r.head,r.base,r.result FROM reviews r JOIN queue q ON q.review=r.id
                    WHERE r.id=? AND q.project=? AND q.repository=? AND q.number=?""",
                 (feedback["review"], self.project["id"], self.project["repository"], pr["number"]),
             ).fetchone()
         parent = unverified_parent(self.project, pr)
-        if not row or row["head"] != pr["head"]["sha"] or not parent:
+        if (
+            not row
+            or row["head"] != pr["head"]["sha"]
+            or row["base"] != pr["base"]["sha"]
+            or not parent
+        ):
             raise Fail("The selected Ship commit changed. Refresh the PR.")
         result = json.loads(row["result"])
         if (
@@ -600,7 +606,35 @@ class Scan:
         diff, scope = diff_for(self.root, pr)
         self.model = model_id()
         result.update(scope=scope, model=self.model)
-        files = self.fixture_files(pr, diff, parent, feedback["evidence"])
+        evidence = feedback["evidence"]
+        if evidence.startswith("Fix source "):
+            header, _, failure = evidence.partition("\n")
+            paths = header.removeprefix("Fix source ").split()
+            if (
+                not failure.strip()
+                or not 1 <= len(paths) <= EDIT_LIMIT
+                or any(
+                    p not in diff or not editable(p) or diff[p].get("status") == "removed"
+                    for p in paths
+                )
+            ):
+                raise Fail("List 1 to 4 reviewed paths and describe the failure on the next line.")
+            card = self.tickets.get(result["ticket"])
+            if fingerprint(card) != result["fingerprint"]:
+                raise Fail("Board requirements changed. Review this PR again before fixing.")
+            issues = [{"path": p, "evidence": failure} for p in paths]
+            files = self.proposed_files(pr, result, issues, card, diff)
+        else:
+            files = self.fixture_files(pr, diff, parent, evidence)
+        self.include_notes(pr, result, diff, files)
+        result["fix"] = self.push(pr, result, files)
+        result["status"] = "fixed"
+        save(self.project, pr, result)
+        self.review(self.after_push(pr, result["fix"]), allow_fix=False)
+
+    def include_notes(
+        self, pr: Data, result: Data, diff: Data, files: list[dict[str, str]]
+    ) -> None:
         # Include corrections only for documentation explicitly cited in saved findings.
         issues = distinct_findings(result)
         docs = [
@@ -620,10 +654,6 @@ class Scan:
                 files.extend(changes)
             except Fail:
                 result["reason"] = "Documentation corrections still need review."
-        result["fix"] = self.push(pr, result, files)
-        result["status"] = "fixed"
-        save(self.project, pr, result)
-        self.review(self.after_push(pr, result["fix"]), allow_fix=False)
 
     def fixture_files(
         self, pr: Data, diff: Data, parent: str, evidence: str

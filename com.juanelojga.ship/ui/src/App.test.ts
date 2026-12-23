@@ -385,6 +385,10 @@ it('reports a failed regression against the selected Ship revision', async () =>
   await fireEvent.click(await screen.findByText('Fix pushed · ready for review'));
   await fireEvent.click(await screen.findByText('Report a failing Ship test'));
   const input = await screen.findByLabelText('Test failure');
+  await fireEvent.input(input, {
+    target: { value: 'Fix source src/app.py\nEmpty input returns None' },
+  });
+  expect(screen.getByRole('button', { name: 'Fix source and add test' })).toBeTruthy();
   await fireEvent.input(input, { target: { value: 'Fixture should be empty' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Repair test' }));
   expect(send).toHaveBeenCalledExactlyOnceWith({ review: 3, evidence: 'Fixture should be empty' });

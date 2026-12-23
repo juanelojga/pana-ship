@@ -145,6 +145,7 @@
   const severityColors = { critical: 'error', high: 'error', medium: 'warning', low: 'info' };
   let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
   const expanded = new SvelteSet<number>();
+  const sourceFix = new SvelteMap<number, boolean>();
   const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
@@ -373,6 +374,11 @@
                         class="pana-text-area__control"
                         id="failure-{r.id}"
                         name="failure"
+                        oninput={(event) =>
+                          sourceFix.set(
+                            r.id,
+                            event.currentTarget.value.trimStart().startsWith('Fix source '),
+                          )}
                         rows="4"
                         required
                         maxlength="2000"
@@ -380,15 +386,17 @@
                     </div>
                   </div>
                   <p class="meta" id="failure-info-{r.id}">
-                    Describe the failed case without secrets. Ship uses Claude credits to correct
-                    test inputs and related review notes, push one commit and review it again.
+                    Describe the failure without secrets. To fix code, start with
+                    <code>Fix source src/app.py</code> using the reviewed paths separated by spaces. Put
+                    the failure on the next line. Otherwise Ship repairs test inputs and related notes.
+                    Ship uses Claude credits, pushes one fix and reviews it again.
                   </p>
                   <button
                     type="submit"
                     disabled={busy}
                     class="pana-button pana-button--secondary pana-button--sm"
                   >
-                    Repair test
+                    {sourceFix.get(r.id) ? 'Fix source and add test' : 'Repair test'}
                   </button>
                 </form>
               </details>
