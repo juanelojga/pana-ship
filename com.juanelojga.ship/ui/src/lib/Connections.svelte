@@ -52,7 +52,7 @@
   let failed = $state(false);
   let issue = $state<Issue>();
   let original = '';
-  let keyEdit: 'typing' | 'deleting' | undefined;
+  let keyEdit: 'typing' | { erasing: string } | undefined;
   const sensitiveModel = $derived(
     key.trim() ? models.find((id) => id.includes(key.trim())) : undefined,
   );
@@ -82,12 +82,13 @@
     failed = false;
     issue = undefined;
   }
-  // Check against the old key before changing accounts. Never keep a second copy.
-  function clearCopiesOfKey(exactOnly = false) {
-    const secret = key.trim();
+  // Remove any copies of the previous credential before changing accounts.
+  function clearCopiesOfKey(secret = key.trim(), correcting = false) {
     if (secret && edit) {
+      // When correcting a word in progress, "de" in "demo" is not a copy.
+      const word = correcting && /^[a-z0-9]+$/i.test(secret);
       const copied = (value: string) =>
-        exactOnly ? value.trim() === secret : value.includes(secret);
+        word ? value.split(/[^a-z0-9]+/i).includes(secret) : value.includes(secret);
       if (copied(edit.name)) edit.name = '';
       if (!presets[preset].base && copied(edit.base)) edit.base = '';
       if (copied(custom)) custom = '';
@@ -98,19 +99,28 @@
       }
     }
   }
+  function finishKeyEdit() {
+    if (typeof keyEdit === 'object') clearCopiesOfKey(keyEdit.erasing);
+    keyEdit = undefined;
+  }
   function changeKey(value: string, inputType: string) {
-    // Compare the old key on the first deletion, before only fragments remain.
     const typing =
       inputType === 'insertText' && value.length === key.length + 1 && value.startsWith(key);
     const deleting = inputType.startsWith('delete');
-    if (!keyEdit || (keyEdit === 'typing' && !typing)) {
-      // Undoing the first keystroke must not erase every field containing that letter.
-      const undoFirstLetter = keyEdit === 'typing' && key.length === 1 && deleting;
-      clearCopiesOfKey(undoFirstLetter);
-    }
+    // Defer a correction until typing resumes, the key is erased or replaced,
+    // or the field loses focus. Never compare intermediate deletion fragments.
+    const erasing = typeof keyEdit === 'object' ? keyEdit.erasing : undefined;
+    const prior = erasing ?? key.trim();
+    const continuing = !!keyEdit && deleting && !!value;
+    if (!continuing && !(keyEdit === 'typing' && typing))
+      clearCopiesOfKey(
+        prior,
+        (erasing !== undefined && typing) || (keyEdit === 'typing' && deleting),
+      );
     key = value;
     resetDiscovery();
-    keyEdit = deleting ? 'deleting' : typing ? 'typing' : undefined;
+    if (deleting && value) keyEdit = { erasing: continuing ? prior : '' };
+    else if (typing) keyEdit = 'typing';
   }
   async function showIssue(problem: Issue) {
     clearCopiesOfKey();
@@ -388,7 +398,7 @@
                     event.currentTarget.value,
                     event instanceof InputEvent ? event.inputType : '',
                   )}
-                onblur={() => (keyEdit = undefined)}
+                onblur={finishKeyEdit}
               />
             </div>
           </div>

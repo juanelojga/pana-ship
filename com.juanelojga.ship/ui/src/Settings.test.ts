@@ -321,6 +321,16 @@ async function newConnection() {
   return vi.spyOn(api, 'providerSaved');
 }
 
+async function typeKey(text: string) {
+  const password = field('API key');
+  password.focus();
+  for (const char of text)
+    await fireEvent.input(password, {
+      inputType: 'insertText',
+      target: { value: password.value + char },
+    });
+}
+
 it('focuses a required key before any prompt, preserving other fields through server validation', async () => {
   const send = await newConnection();
   await enter('Model ID', 'my-model');
@@ -623,16 +633,9 @@ it.each([
     const password = field('API key');
     password.focus();
     let value = 'dummy-key-d';
-    if (method === 'paste') {
+    if (method === 'paste')
       await fireEvent.input(password, { inputType: 'insertFromPaste', target: { value } });
-    } else {
-      for (const char of value) {
-        await fireEvent.input(password, {
-          inputType: 'insertText',
-          target: { value: password.value + char },
-        });
-      }
-    }
+    else await typeKey(value);
     while (value) {
       value = inputType === 'deleteContentBackward' ? value.slice(0, -1) : value.slice(1);
       await fireEvent.input(password, { inputType, target: { value } });
@@ -655,18 +658,60 @@ it.each([
   },
 );
 
+it.each(['correct', 'blur', 'paste'])(
+  'never repeats a copied model after a partial deletion and %s',
+  async (action) => {
+    const send = await newConnection();
+    const secret = 'dummy-key';
+    await enter('Model ID', secret);
+    const password = field('API key');
+    await typeKey(secret);
+    await fireEvent.input(password, {
+      inputType: 'deleteContentBackward',
+      target: { value: secret.slice(0, -1) },
+    });
+    if (action === 'correct') await typeKey('z');
+    if (action === 'blur') await fireEvent.blur(password);
+    if (action === 'paste')
+      await fireEvent.input(password, {
+        inputType: 'insertFromPaste',
+        target: { value: 'other-key' },
+      });
+    await click('Test');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(field('Model ID').value).toBe('');
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps the manual connection when correcting a typo in a partially typed key', async () => {
+  const send = await newConnection();
+  await select('API format', '2');
+  await enter('Connection name', 'dev');
+  await enter('HTTPS base URL', 'https://dev.example.com');
+  await enter('Model ID', 'demo');
+  await click('Add model');
+  const password = field('API key');
+  await typeKey('de');
+  await fireEvent.input(password, { inputType: 'deleteContentBackward', target: { value: 'd' } });
+  await typeKey('ummy-key-d');
+  expect(field('Connection name').value).toBe('dev');
+  expect(field('HTTPS base URL').value).toBe('https://dev.example.com');
+  expect(field('Default model').value).toBe('demo');
+  await click('Test');
+  expect((await dialog()).textContent).toContain('demo.');
+  await decide('cancel');
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('keeps unrelated model details when typing a longer password with the same prefix', async () => {
   await newConnection();
   await enter('Model ID', 'demo');
   const password = field('API key');
-  password.focus();
-  await fireEvent.input(password, { inputType: 'insertText', target: { value: 'd' } });
+  await typeKey('d');
   await fireEvent.input(password, { inputType: 'deleteContentBackward', target: { value: '' } });
-  let value = '';
-  for (const char of 'demo-credentials') {
-    value += char;
-    await fireEvent.input(password, { inputType: 'insertText', target: { value } });
-  }
+  const value = 'demo-credentials';
+  await typeKey(value);
   expect(field('Model ID').value).toBe('demo');
   await click('Test');
   expect((await dialog()).textContent).toContain('demo.');
