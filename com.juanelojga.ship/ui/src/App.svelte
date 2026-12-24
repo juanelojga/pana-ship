@@ -1208,17 +1208,19 @@
         >
           <Icon name="settings-01" />Settings
         </button>
-        {#if store.status === 'ready' && project}
-          <button
-            class="pana-button pana-button--secondary"
-            type="button"
-            disabled={busy}
-            aria-busy={syncing}
-            onclick={syncBoard}
-          >
-            <Icon name="refresh-01" />{syncing ? 'Syncing Board…' : 'Sync Board'}
-          </button>
-        {/if}
+        <!-- Reserve the action's width so loading the queue cannot move Settings mid-click. -->
+        <button
+          class="pana-button pana-button--secondary"
+          class:reserve-space={!project}
+          type="button"
+          disabled={!project || busy}
+          aria-hidden={!project}
+          aria-busy={syncing}
+          aria-label={syncing ? 'Syncing Board…' : undefined}
+          onclick={syncBoard}
+        >
+          <Icon name="refresh-01" />Sync Board
+        </button>
       </div>
     </header>
     <Status

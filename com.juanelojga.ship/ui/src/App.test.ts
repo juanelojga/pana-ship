@@ -169,7 +169,7 @@ it('announces a single explicit Board sync including when the project list is un
   expect(status?.textContent?.trim()).toBe('');
   await fireEvent.click(button);
   expect(button.getAttribute('aria-busy')).toBe('true');
-  expect(button.textContent).toMatch(/Syncing/);
+  expect(screen.getByRole('button', { name: 'Syncing Board…' })).toBe(button);
   await fireEvent.click(button);
   expect(sync).toHaveBeenCalledTimes(1);
   waiting.resolve({ ok: true, count: 2 });

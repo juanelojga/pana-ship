@@ -29,6 +29,23 @@ async function open(t, width = 320, height = 568) {
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
+test('Settings stays under the pointer when Sync Board becomes available', async (t) => {
+  const page = await open(t, 375, 650);
+  await page.evaluate(() => localStorage.setItem('mockMode', 'slow'));
+  await page.reload();
+  await page.getByLabel('Loading reviews').waitFor();
+  const settings = button(page, 'Settings');
+  const sync = button(page, 'Sync Board');
+  assert.equal(await sync.count(), 0);
+  const before = await settings.boundingBox();
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await sync.waitFor();
+  await page.mouse.up();
+  await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  assert(await page.locator('h1').evaluate((el) => el === document.activeElement));
+});
+
 test('project selection keeps a single listbox, its active option and trigger focus', async (t) => {
   const page = await open(t);
   const picker = page.locator('#project');

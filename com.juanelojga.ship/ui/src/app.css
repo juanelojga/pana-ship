@@ -71,6 +71,9 @@ h3 {
 .spread {
   justify-content: space-between;
 }
+.reserve-space {
+  visibility: hidden;
+}
 .toolbar {
   align-items: flex-end;
 }
