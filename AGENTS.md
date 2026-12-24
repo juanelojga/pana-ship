@@ -26,6 +26,7 @@ npm run trick:verify -- com.you.todo    # before every commit
 
 ## Rules
 
+- **Apply the [UI and UX standards](docs/ui-ux-standards.md) to every new or changed trick interface.** Use them during design, implementation and review. Run the [review checklist](docs/ui-ux-standards.md#review-checklist) on affected flows. Block approval for MUST violations, require a reason for SHOULD exceptions and keep CONSIDER suggestions optional.
 - **`manifest.json` is the source of truth for handlers.** Add events and queries with `npm run trick:add` and remove them with `npm run trick:remove`, never by hand. Each handler appears in six files: manifest, `backend/app.py`, `ui/src/lib/api.ts`, `ui/src/dev/mock-sdk.ts`, `SKILL.md` and `tests/backend/test_handlers.py`.
 - **Keep the `pana:<marker>` comments.** `trick:add` inserts code above them.
 - **Never edit `gui/`, including `gui/design/`.** It is build output: edit `ui/`, run `npm run trick:build`, and commit `ui/` and `gui/` together. Backstage runs no build.

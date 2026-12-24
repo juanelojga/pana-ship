@@ -74,7 +74,7 @@ Before you write any code, write down:
 - **Events**, which change something: `todo_added { text }`, `todo_done { id, done }`, `todo_removed { id }`.
 - **Queries**, which only read: `list_todos`, plus `overview`: a cheap count you can call after every install to see that the trick and its data are alive (a convention; Pana does not require it).
 - **What the person asks Pana in chat** for each event and query. This becomes `SKILL.md`.
-- **What the screen shows**, and which handlers it calls.
+- **What the screen shows**, and which handlers it calls. Apply the [UI and UX standards](ui-ux-standards.md) to each new or changed flow. Record the entry point, primary action, chosen surface, confirmation if needed, and what happens on failure, Cancel and Back. For example, keep configuration on a page and open at most one confirmation over it.
 
 Rules ([backend §1-2](backend.md#1-manifest-fields)):
 
@@ -176,7 +176,7 @@ The source is in `ui/src/`. The build writes `gui/`, which you never edit.
    ```
 2. **Call the backend only through `api.ts`.** `trick:add` wrote a typed method, such as `api.todoAdded({ text })` or `api.listTodos()`. Replace each `XxxReply` type marked `TODO(trick:add)` with the real fields, and unwrap the reply the way `listNotes` does.
 3. **Screen state** goes in a class with `$state` fields, like [`notes.svelte.ts`](../templates/svelte-trick/ui/src/lib/notes.svelte.ts). It refreshes on Pana's `mano-trick-data-changed` message, when the page becomes visible, and every 10 s, and it never overlaps loads ([frontend §4](frontend.md#4-data-flow-and-freshness)).
-4. **Design every state**: loading (Skeleton), empty (EmptyState that says what to ask Pana), error (Banner with **Try again**), and ready ([frontend §5](frontend.md#5-every-state-is-designed)).
+4. **Design every state.** Follow the [feedback rules](ui-ux-standards.md#feedback) and [frontend §5](frontend.md#5-every-state-is-designed). Distinguish an initial failure from a failed refresh. Keep existing data and show a retry banner when a refresh fails.
 5. **Components whose JS binds to an element** (Tooltip, Tabs, Slider, Table, …) need `use:pana={['PanaTooltip', 'label']}`. Declare each global you call in `ui/src/pana.d.ts` ([svelte §4](svelte.md#4-svelte-and-the-design-system)).
 6. **Render data as text** (`{todo.text}`), never with `{@html}`. Data can come from anyone the agent talked to.
 7. Check light and dark (`?theme=dark`), and widths of 375 px and desktop.
@@ -219,6 +219,8 @@ curl http://127.0.0.1:8766/tricks/com.you.todo/_api/queries/list_todos
 ```
 
 Open the URL printed by `trick:dev` or `trick:preview` in a browser. Pass `--port <number>` to either command if you need a different port. When scaffolding for Claude's browser pane, pass `--claude-launch` to `new-trick` to add the optional dev and preview entries to `.claude/launch.json`.
+
+For every UI change, run the [UI and UX review checklist](ui-ux-standards.md#review-checklist) during preview. Record the flows tested, results, any gaps and the reasons for SHOULD exceptions. Fix MUST violations and recheck before approval. The strict check cannot verify interaction behavior.
 
 Before you commit, the strict check must pass. It fails on any `TODO(trick:add)` left:
 

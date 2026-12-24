@@ -20,6 +20,8 @@ For an existing trick, read its `manifest.json` and `SKILL.md` first. The design
 - **Chat**: what the person will say to Pana for each event and query. This becomes `SKILL.md`.
 - **Screen**: what it shows, which handlers it calls, and which design components fit. Read `docs/README.md` and the matching `docs/components/<id>.md` pages, or the `vendor/pana-design-system/design/DESIGN.md` picker.
 
+For a new or changed UI, apply the [UI and UX standards](../../../docs/ui-ux-standards.md) before settling the screen design. Walk the affected journey from entry to success, failure, Cancel and Back. Choose the surface, protect drafts and focus, and plan any required confirmation with at most one active modal. Carry the applicable rule IDs, observable checks and reasons for SHOULD exceptions into the agreed design or spec so implementation can verify them.
+
 Platform facts are looked up (`docs/`, then `ask-pana`), never asked of Juan and never guessed.
 
 ## 2. Size it
