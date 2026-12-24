@@ -907,6 +907,53 @@ it('requires a Slack draft before confirming an older request', async () => {
   expect(await sdk.sendEvent('paco_request_confirmed', { review: 4 })).toEqual({ ok: true });
 });
 
+it('shows the Slack destination before an Area click and requests immediate delivery only once', async () => {
+  const sdk = Trick({ id: 'com.juanelojga.ship' });
+  const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
+  const api = createApi(sdk);
+  const { projects } = await api.dashboard();
+  const { pulls } = await api.openPulls({ project: projects[0].id, page: '1' });
+  projects[0].repository = 'TuGestion-com/Area-CDMX';
+  projects[0].prefix = 'ARE';
+  const result = projects[0].reviews.find((r) => r.number === 208)!.result;
+  result.ticket = 'ARE-84';
+  result.publication = 'posted';
+  pulls.find((pr) => pr.number === 208)!.ticket = 'ARE-84';
+  writeMockDb({ projects, pulls });
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: /Ask Paco about PR #208/ });
+  expect(button.closest('article')!.textContent).toContain('#internal-squad-are');
+  expect(notify).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await fireEvent.click(button);
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  const [message, options] = notify.mock.calls[0];
+  expect(options).toEqual({ spawnSession: true, showChat: false });
+  expect(message).toMatch(/send now/i);
+  expect(message).toContain('@Paco');
+  expect(message).toContain('#internal-squad-are');
+  expect(message).not.toMatch(/ask me to confirm|after my yes|invoice/i);
+  expect(message.length).toBeLessThanOrEqual(500);
+  await screen.findByText(/Check Pana chat for delivery/);
+  expectPacoDisabled(208, /delivery/);
+  const request = message.match(/request ([a-f0-9]{32})/i)?.[1];
+  expect(request).toBeTruthy();
+  const claim = await sdk.sendEvent<{ ok: boolean; channel: string; text: string }>(
+    'paco_send_claimed',
+    { request },
+  );
+  expect(claim.text).toContain('pull/208#issuecomment-104 (ARE-84)');
+  expect(await sdk.sendEvent('paco_send_claimed', { request })).toMatchObject({ ok: false });
+  expect(
+    await sdk.sendEvent('paco_sent', { request, channel: claim.channel, ts: '1800000000.123456' }),
+  ).toEqual({ ok: true });
+  cleanup();
+  render(App, { api });
+  await screen.findByText(/Pana reported delivery/);
+  expectPacoDisabled(208, /reported delivery/);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
 it('opens Pana for Paco request owner confirmation once per posted review with findings', async () => {
   const sdk = Trick({ id: 'com.test' });
   const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();

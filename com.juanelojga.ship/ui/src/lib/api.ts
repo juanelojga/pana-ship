@@ -14,7 +14,16 @@ export interface Review {
   head: string;
   base: string;
   current: number;
-  paco?: 'earlier_draft' | 'pending' | 'confirmed' | 'board_pending' | 'board_done' | null;
+  paco?:
+    | 'queued'
+    | 'claimed'
+    | 'sent'
+    | 'earlier_draft'
+    | 'pending'
+    | 'confirmed'
+    | 'board_pending'
+    | 'board_done'
+    | null;
   ticket_key?: string | null;
   created: number;
   result: {
@@ -205,6 +214,21 @@ export function createApi(trick: TrickSdk) {
       number: string;
       workflow: string;
     }) => call(trick.query<ReviewEstimateReply>('review_estimate', input)),
+    pacoSendRequested: async (input: { review: number }) => {
+      const { request } = await call(
+        trick.sendEvent<Result & { request: string }>('paco_send_requested', input),
+      );
+      try {
+        await trick.notify(
+          `Ship direct Paco request ${request}. Use ${trick.id} SKILL.md. If the standing rule matches, claim with paco_send_claimed and send now to @Paco in #internal-squad-are on Slack. Record paco_sent only with the Slack receipt. Report the link or blocker. Never retry.`,
+          { spawnSession: true, showChat: false },
+        );
+      } catch {
+        throw new Error(
+          'Could not confirm Pana received the request. Check Pana chat and Slack before trying again.',
+        );
+      }
+    },
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

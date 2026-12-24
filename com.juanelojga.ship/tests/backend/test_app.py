@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import json
 import sqlite3
@@ -252,6 +254,99 @@ class Ship(unittest.TestCase):
             self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
             self.assertEqual(self.call("dashboard")["projects"][0]["reviews"][0]["paco"], "pending")
             self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
+
+    def area_review(self) -> Host:
+        with patch("board.projects", return_value=[("a", "ARE", "TuGestion-com/Area-CDMX")]):
+            self.assertTrue(self.call("projects_synced")["ok"])
+        host = Host(self)
+        host.ticket = "ARE-1"
+        host.pr["head"]["ref"] = "feature/are-1"
+        host.pr["head"]["repo"]["full_name"] = "TuGestion-com/Area-CDMX"
+        host.bug()
+        host.scan()
+        return host
+
+    def test_paco_direct_one_live_claim_then_receipt(self) -> None:
+        host = self.area_review()
+
+        def state() -> str:
+            return str(self.call("dashboard")["projects"][0]["reviews"][0]["paco"])
+
+        with patch("services.github", side_effect=host.github):
+            result = self.call("paco_send_requested", review=1)
+            self.assertTrue(result["ok"], result)
+            request = result["request"]
+            self.assertEqual(state(), "queued")
+            self.assertFalse(self.call("paco_send_requested", review=1)["ok"])
+            self.assertFalse(self.call("paco_request_confirmed", review=1)["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+            receipt = {"request": request, "channel": "C09LT1XTP0T", "ts": "1800000000.123456"}
+            self.assertFalse(self.call("paco_sent", **receipt)["ok"])
+            with patch.dict(host.pr["head"], {"sha": "f" * 40}):
+                self.assertIn(
+                    "PR changed", self.call("paco_send_claimed", request=request)["error"]
+                )
+            claimed = self.call("paco_send_claimed", request=request)
+            self.assertEqual(claimed["channel"], receipt["channel"])
+            self.assertIn(
+                "https://github.com/TuGestion-com/Area-CDMX/pull/7#issuecomment-123 (ARE-1)",
+                claimed["text"],
+            )
+            self.assertIn("at or above medium", claimed["text"])
+            self.assertIn("a" * 40, claimed["text"])
+            self.assertNotIn("Missing y", claimed["text"])
+            self.assertEqual(state(), "claimed")
+            self.assertFalse(self.call("paco_send_claimed", request=request)["ok"])
+            self.assertFalse(self.call("paco_sent", **(receipt | {"channel": "other"}))["ok"])
+            self.assertEqual(self.call("paco_sent", **receipt), {"ok": True})
+            self.assertEqual(state(), "sent")
+            self.assertFalse(self.call("paco_sent", **receipt)["ok"])
+            self.assertFalse(self.call("paco_send_requested", review=1)["ok"])
+            self.assertFalse(self.call("paco_request_prepared", review=1)["ok"])
+
+    def test_paco_direct_expires_without_converting_a_draft(self) -> None:
+        host = self.area_review()
+        with patch("services.github", side_effect=host.github):
+            with patch("time.time", return_value=1000):
+                request = self.call("paco_send_requested", review=1)["request"]
+            self.assertFalse(self.call("paco_send_claimed", request=request)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertFalse(self.call("paco_send_requested", review=1)["ok"])
+            self.assertFalse(self.call("paco_send_claimed", request=request)["ok"])
+            self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
+
+    def test_paco_direct_rejects_other_projects(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        with patch("services.github", side_effect=host.github):
+            self.assertIn("Area-CDMX", self.call("paco_send_requested", review=1)["error"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+
+    def test_paco_legacy_comment_requires_a_confirmed_draft(self) -> None:
+        host = self.area_review()
+        with closing(sqlite3.connect(Path(self.folder) / "data.db", autocommit=True)) as conn:
+            conn.execute("""UPDATE reviews SET result=json_remove(
+                result,'$.publication','$.published_body') WHERE id=1""")
+        host.writes[-1][1]["body"] += "\nAdditional instructions"
+        with patch("services.github", side_effect=host.github):
+            self.assertFalse(self.call("paco_send_requested", review=1)["ok"])
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+
+    def test_paco_direct_checks_published_comment_before_claim(self) -> None:
+        host = self.area_review()
+        with patch("services.github", side_effect=host.github):
+            request = self.call("paco_send_requested", review=1)["request"]
+            host.writes[-1][1]["body"] = "Edited after publication"
+            self.assertIn(
+                "comment changed", self.call("paco_send_claimed", request=request)["error"]
+            )
+            self.assertFalse(
+                self.call(
+                    "paco_sent", request=request, channel="C09LT1XTP0T", ts="1800000000.123456"
+                )["ok"]
+            )
 
     def test_paco_prepares_one_request_for_a_posted_review_with_findings(self) -> None:
         self.setup_project()
@@ -1443,6 +1538,7 @@ class Ship(unittest.TestCase):
 class Host:
     def __init__(self, test: Ship) -> None:
         self.test = test
+        self.ticket = "APP-1"
         self.diffs = self.jobs = 0
         self.inputs: list[dict[str, Any]] = []
         self.files: list[dict[str, Any]] = [
@@ -1502,6 +1598,11 @@ class Host:
                 if self.reject_comment:
                     raise Fail("GitHub returned HTTP 403.")
                 return {"id": 123}
+        if path.endswith("/issues/comments/123"):
+            return {
+                "body": self.writes[-1][1]["body"],
+                "issue_url": "https://api.github.com/repos/TuGestion-com/Area-CDMX/issues/7",
+            }
         if "/check-runs?" in path:
             runs = (
                 []
@@ -1590,9 +1691,9 @@ class Host:
         if self.board_offline:
             raise Fail("Board is unavailable. Check your Board share and try again.")
         if name == "board":
-            return {"lanes": [{"cards": [{"key": "APP-1", "id": "1"}]}]}
+            return {"lanes": [{"cards": [{"key": self.ticket, "id": "1"}]}]}
         assert name == "card" and params["id"] == "1"
-        return {"key": "APP-1", "description": self.requirement}
+        return {"key": self.ticket, "description": self.requirement}
 
     def scan(
         self,
@@ -1617,7 +1718,7 @@ class Host:
                 assert self.test.call(
                     "pr_review_started",
                     project="a",
-                    repository="acme/app",
+                    repository=self.pr["head"]["repo"]["full_name"],
                     number=number,
                     refresh=refresh,
                 )["ok"]

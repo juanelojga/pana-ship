@@ -39,9 +39,15 @@ Choose **Review** for a new revision or to retry a blocked attempt. If posting f
 
 Each PR shows its next step above the actions. **PR changed** means the saved verdict applies to an earlier version of the PR. If the commit changed, Ship shows both commit IDs and whether you confirmed a Paco request for the earlier one. Choose **Review** to check the latest changes. If another review is running, wait for it to finish before asking Paco.
 
-Every PR shows **Ask Paco**. Hover over a disabled button, focus it with the keyboard or tap it to see why it is unavailable. Choose **Ask Paco** on a current, posted review with blocking findings. Partial reviews qualify with a coverage warning. Ship checks the live PR and opens Pana chat. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” using the ID on the row.
+Choose **Ask Paco** on a current, posted review with blocking findings. Partial reviews qualify with a coverage warning. A disabled button explains why when you hover, focus or tap it.
 
-Pana shows the Slack destination and exact message for your confirmation. The draft links the specific GitHub comment and asks @Paco to address only active findings at or above the saved threshold on the same branch, stop if the reviewed SHA changed, and report the pushed commit without opening a new PR or merging. Ship checks the revision again before Pana can send. Only one confirmation is allowed per repository, PR and head. Check Pana chat for delivery. A confirmed request does not prove that Slack received it or that Paco finished the work.
+**Area-CDMX with an ARE ticket** uses one-click delivery. First give Pana standing permission in chat for Ship to send the fixed request once per reviewed commit to @Paco in #internal-squad-are from your account. Have Pana pin the workspace, account, channel and recipient. Revoke the rule in Pana chat. Ship's host treats owner calls from the agent and GUI alike. Pana checks the standing rule separately. A notification by itself grants no permission.
+
+The button queues one request and wakes Pana in the background. Before sending, Ship checks the live PR and published comment again. The message links that comment and asks Paco to fix only active findings at or above the saved threshold on the same branch, stop on a changed SHA, run relevant tests and reply with the commit. It forbids a new PR or merge.
+
+Check Pana chat for the Slack link or a blocker. A busy Pana may take time. An unclaimed request expires after ten minutes and needs a new click. Once claimed, Ship blocks duplicates even if delivery is uncertain. Only a Slack receipt changes the status to sent. If the published comment is incomplete or changed, use a confirmed draft in chat after the request expires.
+
+**Chat requests, reviews from before Ship saved published text, and other destinations** still need confirmation. Pana shows the Slack destination and text. If chat fails to open, ask Pana to “Continue the Slack draft for Ship review 42” with the ID on the row. Ship rechecks the revision immediately before confirmation. Check Pana chat for delivery.
 
 Board is read-only. Existing Board requests and previously confirmed requests still prevent duplicate work. Older unconfirmed drafts need a new Slack preview and confirmation. Refresh PRs after a push and choose **Review**.
 

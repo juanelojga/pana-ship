@@ -223,6 +223,30 @@ class Handlers(unittest.TestCase):
         )
         self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
 
+    def test_paco_send_requested_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_send_requested", review=1)
+        self.assertEqual(
+            reply, {"ok": False, "error": "Choose a posted review with blocking findings."}
+        )
+
+    def test_paco_send_claimed_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_send_claimed", request="unknown")
+        self.assertEqual(
+            reply, {"ok": False, "error": "No matching active Paco request. Check Pana chat."}
+        )
+
+    def test_paco_sent_replies(self) -> None:
+        reply = self.run_handler("EVENT", "paco_sent", request="unknown", channel="other", ts="x")
+        self.assertEqual(reply, {"ok": False, "error": "Invalid Slack receipt."})
+
+    def test_direct_paco_rejects_guests(self) -> None:
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        for event in ("paco_send_requested", "paco_send_claimed", "paco_sent"):
+            self.assertEqual(
+                self.run_handler("EVENT", event),
+                {"ok": False, "error": "Only the owner can use Ship."},
+            )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 
