@@ -83,26 +83,31 @@
     issue = undefined;
   }
   // Check against the old key before changing accounts. Never keep a second copy.
-  function clearCopiesOfKey() {
+  function clearCopiesOfKey(exactOnly = false) {
     const secret = key.trim();
     if (secret && edit) {
-      if (edit.name.includes(secret)) edit.name = '';
-      if (!presets[preset].base && edit.base.includes(secret)) edit.base = '';
-      if (custom.includes(secret)) custom = '';
-      if (models.some((id) => id.includes(secret))) {
-        manual = manual.filter((id) => !id.includes(secret));
-        models = models.filter((id) => !id.includes(secret));
-        selectModels(selected.filter((id) => !id.includes(secret)));
+      const copied = (value: string) =>
+        exactOnly ? value.trim() === secret : value.includes(secret);
+      if (copied(edit.name)) edit.name = '';
+      if (!presets[preset].base && copied(edit.base)) edit.base = '';
+      if (copied(custom)) custom = '';
+      if (models.some(copied)) {
+        manual = manual.filter((id) => !copied(id));
+        models = models.filter((id) => !copied(id));
+        selectModels(selected.filter((id) => !copied(id)));
       }
     }
   }
   function changeKey(value: string, inputType: string) {
-    // Only compare complete keys. A prefix or suffix left while typing or
-    // deleting may match unrelated fields. Pasting can replace a key without blur.
+    // Compare the old key on the first deletion, before only fragments remain.
     const typing =
       inputType === 'insertText' && value.length === key.length + 1 && value.startsWith(key);
     const deleting = inputType.startsWith('delete');
-    if (!keyEdit || (keyEdit === 'typing' && !typing && !deleting)) clearCopiesOfKey();
+    if (!keyEdit || (keyEdit === 'typing' && !typing)) {
+      // Undoing the first keystroke must not erase every field containing that letter.
+      const undoFirstLetter = keyEdit === 'typing' && key.length === 1 && deleting;
+      clearCopiesOfKey(undoFirstLetter);
+    }
     key = value;
     resetDiscovery();
     keyEdit = deleting ? 'deleting' : typing ? 'typing' : undefined;

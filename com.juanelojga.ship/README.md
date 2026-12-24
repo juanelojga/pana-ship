@@ -89,4 +89,4 @@ The [optional browser, visual and coverage workflow](verification/README.md) run
 
 ## Browser regression tests
 
-Run `node --test com.juanelojga.ship/tests/e2e/ship.e2e.mjs` at the repo root with Playwright Chromium installed. The tests start a local Vite server with sample data and isolated browser contexts. They cover keyboard navigation, long review and provider confirmations, narrow layouts, composer clearance and project menu cleanup.
+Run `node --test com.juanelojga.ship/tests/e2e/ship.e2e.mjs` at the repo root with Playwright Chromium installed. The tests start a local Vite server with sample data and isolated browser contexts. They cover keyboard navigation, long review and provider confirmations, key replacement, narrow layouts, composer clearance and project menu cleanup.

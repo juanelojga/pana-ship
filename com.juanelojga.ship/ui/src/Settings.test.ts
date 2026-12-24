@@ -605,9 +605,14 @@ it('removes a copied key when a paste replaces the password without blur', async
   expect(send).not.toHaveBeenCalled();
 });
 
-it.each(['deleteContentBackward', 'deleteContentForward'])(
-  'keeps manual connection details through repeated %s while removing copies of the full key',
-  async (inputType) => {
+it.each([
+  ['paste', 'deleteContentBackward'],
+  ['paste', 'deleteContentForward'],
+  ['type', 'deleteContentBackward'],
+  ['type', 'deleteContentForward'],
+])(
+  'preserves manual details and removes copies of the whole key on %s then repeated %s',
+  async (method, inputType) => {
     const send = await newConnection();
     await select('API format', '2');
     await enter('Connection name', 'dev');
@@ -618,7 +623,16 @@ it.each(['deleteContentBackward', 'deleteContentForward'])(
     const password = field('API key');
     password.focus();
     let value = 'dummy-key-d';
-    await fireEvent.input(password, { inputType: 'insertFromPaste', target: { value } });
+    if (method === 'paste') {
+      await fireEvent.input(password, { inputType: 'insertFromPaste', target: { value } });
+    } else {
+      for (const char of value) {
+        await fireEvent.input(password, {
+          inputType: 'insertText',
+          target: { value: password.value + char },
+        });
+      }
+    }
     while (value) {
       value = inputType === 'deleteContentBackward' ? value.slice(0, -1) : value.slice(1);
       await fireEvent.input(password, { inputType, target: { value } });

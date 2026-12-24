@@ -142,6 +142,24 @@ test('a long provider destination is readable above visible confirmation control
   assert(await opener.evaluate((el) => el === document.activeElement));
 });
 
+test('erasing a typed key removes its duplicate before the next provider confirmation', async (t) => {
+  const page = await open(t);
+  for (const action of ['Settings', 'Models', 'Add connection']) await button(page, action).click();
+  const model = page.getByLabel('Model ID', { exact: true });
+  const password = page.getByLabel('API key', { exact: true });
+  const key = 'dummy-key-d';
+  await model.fill(key);
+  await password.pressSequentially(key);
+  for (const _ of key) await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('replacement');
+  assert.equal(await password.inputValue(), 'replacement');
+  await button(page, 'Test').click();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await model.inputValue(), '');
+  assert.equal(await model.getAttribute('aria-invalid'), 'true');
+  assert(await model.evaluate((el) => el === document.activeElement));
+});
+
 test('mobile dialog controls clear the composer even when the viewport shrinks', async (t) => {
   const page = await open(t, 320, 526);
   const check = async (name) => {
