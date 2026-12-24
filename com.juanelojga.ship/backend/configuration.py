@@ -230,6 +230,9 @@ def capture(
     if not workflow:
         raise Fail("Select a saved workflow.")
     providers = {p["id"]: p for p in state["providers"]}
+    # Saved choices are editor suggestions. Only the resolved model belongs in the review.
+    for provider in providers.values():
+        provider.pop("models", None)
     providers["pana"] = {"id": "pana", "name": "Pana AI", "model": "Pana AI", "format": "pana"}
     skills = {skill["id"]: skill for skill in settings["skills"]}
     steps = []

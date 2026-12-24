@@ -24,6 +24,10 @@
   let preset = $state(0);
   let key = $state('');
   let models = $state<string[]>([]);
+  let selected = $state<string[]>([]);
+  let custom = $state('');
+  const model = $derived(selected.length ? edit?.model : custom.trim());
+  const needsAdd = $derived(selected.length > 0 && !!custom.trim());
   let busy = $state(false);
   let message = $state('');
   let failed = $state(false);
@@ -35,10 +39,26 @@
     edit = p
       ? { id: p.id, name: p.name, format: p.format, base: p.base, model: p.model }
       : { id: '', name: t.base ? t.name : '', format: t.format, base: t.base, model: '' };
-    models = [];
+    resetModels(p);
     key = '';
     message = '';
     failed = false;
+  }
+  function resetModels(p?: Provider) {
+    custom = '';
+    models = p ? (p.models ?? [p.model]) : [];
+    selectModels([...models]);
+  }
+  function selectModels(ids: string[]) {
+    selected = ids;
+    if (edit && !ids.includes(edit.model)) edit.model = ids[0] ?? '';
+  }
+  function addModel() {
+    const id = custom.trim();
+    if (!id) return;
+    if (!models.includes(id)) models = [...models, id];
+    if (!selected.includes(id)) selectModels([...selected, id]);
+    custom = '';
   }
   function cancel() {
     key = '';
@@ -61,8 +81,9 @@
             action === 'discover'
               ? 'Ship sends your API key to this endpoint to list models.'
               : 'Ship sends your API key and a sample request to ' +
-                  edit.model +
+                  model +
                   '. This may use credits.' +
+                  (selected.length > 1 ? ' Only the default model is tested.' : '') +
                   (action === 'save' ? ' Ship saves the connection after verification.' : ''),
             action === 'discover' ? 'Find models' : action === 'test' ? 'Test' : 'Verify and save',
           );
@@ -76,13 +97,18 @@
       } else {
         const result = await api.providerSaved({
           revision,
-          provider: JSON.stringify({ ...edit, model: action === 'discover' ? '' : edit.model }),
+          provider: JSON.stringify({
+            ...edit,
+            model: action === 'discover' ? '' : model,
+            models: action === 'save' ? selected : undefined,
+          }),
           key,
           test: action !== 'save',
         });
         if (action === 'discover') {
-          models = result.models ?? [];
-          message = models.length ? models.length + ' models found.' : 'Enter a model ID manually.';
+          const found = result.models ?? [];
+          models = [...new Set([...selected, ...found])];
+          message = found.length ? '' : 'Enter a model ID manually.';
           return;
         }
         if (action === 'test') {
@@ -134,9 +160,8 @@
               preset = i;
               edit.format = presets[i].format;
               edit.base = presets[i].base;
-              edit.model = '';
               key = '';
-              models = [];
+              resetModels();
             } else open(undefined, i);
           }}
         >
@@ -173,7 +198,7 @@
               bind:value={edit.base}
               oninput={() => {
                 key = '';
-                models = [];
+                resetModels();
               }}
             />
           </div>
@@ -202,7 +227,7 @@
         Only use a trusted destination. Ship sends the key to this endpoint and never displays it
         again. A new URL requires a new key.
       </p>
-      <div class="row">
+      <div class="toolbar model-picker">
         <div class="pana-field picker setting-field">
           <div class="pana-field__labels">
             <label class="pana-field__label" for="ship-model-id">Model ID</label>
@@ -211,51 +236,103 @@
             <div class="pana-text-input">
               <input
                 id="ship-model-id"
+                aria-describedby={needsAdd ? 'ship-model-hint' : undefined}
                 class="pana-text-input__input"
-                list="model-options"
                 maxlength="180"
                 placeholder="Enter a model ID"
-                bind:value={edit.model}
+                bind:value={custom}
               />
             </div>
           </div>
         </div>
-        <datalist id="model-options">
-          {#each models as model (model)}<option value={model}></option>{/each}
-        </datalist>
-        <button
-          type="button"
-          class="pana-button pana-button--secondary"
-          onclick={() => run('discover')}
-        >
-          Find models
-        </button>
+        <div class="row model-actions">
+          <button
+            type="button"
+            class="pana-button pana-button--secondary"
+            disabled={!custom.trim()}
+            onclick={addModel}
+          >
+            Add model
+          </button>
+          <button
+            type="button"
+            class="pana-button pana-button--secondary"
+            onclick={() => run('discover')}
+          >
+            Find models
+          </button>
+        </div>
       </div>
       {#if models.length}
-        <label class="setting-field">
-          Available models<select
-            value={edit.model}
-            onchange={(e) => {
-              if (edit) edit.model = e.currentTarget.value;
-            }}
-          >
-            <option value="">Select model</option>{#each models as id (id)}<option value={id}>
-                {id}
-              </option>{/each}
-          </select>
-        </label>
+        <div class="pana-field pana-checkbox-list">
+          <span class="pana-field__label" id="ship-models-label">
+            Available models · {selected.length} of {models.length} selected
+          </span>
+          <div class="model-list">
+            <ul class="pana-checkbox-list__items" role="group" aria-labelledby="ship-models-label">
+              <li class="pana-checkbox-list__item">
+                <label class="pana-checkbox-input__row">
+                  <input
+                    type="checkbox"
+                    class="pana-checkbox"
+                    checked={selected.length === models.length}
+                    indeterminate={selected.length > 0 && selected.length < models.length}
+                    onchange={(e) => selectModels(e.currentTarget.checked ? [...models] : [])}
+                  />
+                  <span class="pana-checkbox-input__labels">
+                    <span class="pana-checkbox-input__label">Select all</span>
+                  </span>
+                </label>
+              </li>
+              {#each models as id (id)}
+                <li class="pana-checkbox-list__item">
+                  <label class="pana-checkbox-input__row">
+                    <input
+                      type="checkbox"
+                      class="pana-checkbox"
+                      checked={selected.includes(id)}
+                      onchange={(e) =>
+                        selectModels(
+                          e.currentTarget.checked
+                            ? [...selected, id]
+                            : selected.filter((item) => item !== id),
+                        )}
+                    />
+                    <span class="pana-checkbox-input__labels">
+                      <span class="pana-checkbox-input__label">{id}</span>
+                    </span>
+                  </label>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </div>
+        {#if selected.length}
+          <label class="setting-field">
+            Default model<select bind:value={edit.model}>
+              {#each selected as id (id)}<option value={id}>{id}</option>{/each}
+            </select>
+          </label>
+          <p class="meta">
+            Each workflow step uses one model. You can choose another saved model in Workflows.
+          </p>
+        {/if}
       {/if}
+      {#if needsAdd}<p id="ship-model-hint" role="status">
+          Choose Add model or clear the Model ID field to continue.
+        </p>{/if}
       <p class="meta">
-        Testing and saving send a short sample request that may use credits. No PR data is sent.
+        Testing and saving send a short sample request to the default model only. This may use
+        credits. No PR data is sent.
       </p>
       {#if failed}<p role="alert">{message}</p>{:else if message || busy}<p role="status">
           {busy ? 'Checking connection…' : message}
         </p>{/if}
-      <div class="row">
+      <div class="row connection-actions">
         <button
           type="button"
           class="pana-button pana-button--primary"
-          disabled={!edit.model}
+          disabled={!model || needsAdd}
           onclick={() => run('save')}
         >
           Verify and save
@@ -263,7 +340,7 @@
         <button
           type="button"
           class="pana-button pana-button--secondary"
-          disabled={!edit.model}
+          disabled={!model || needsAdd}
           onclick={() => run('test')}
         >
           Test
@@ -298,7 +375,10 @@
           <div class="pana-group__row">
             <div>
               <strong>{p.name}</strong>
-              <p class="meta">{p.model} · {p.available ? 'Key saved' : 'Key missing'}</p>
+              <p class="meta">
+                {p.model}{#if p.models && p.models.length > 1}
+                  + {p.models.length - 1} more{/if} · {p.available ? 'Key saved' : 'Key missing'}
+              </p>
               <p class="meta">{p.base}</p>
             </div>
             <button

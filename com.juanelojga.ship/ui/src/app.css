@@ -385,3 +385,23 @@ summary {
   border-radius: var(--pana-radius-container);
   background: var(--pana-color-background-card);
 }
+.model-picker .picker {
+  flex-basis: 180px;
+}
+.model-actions > button {
+  flex: 1;
+}
+.model-list {
+  max-height: 14rem;
+  overflow-y: auto;
+  border-block: 1px solid var(--pana-color-border-subtle);
+}
+@media (max-width: 540px) {
+  .connection-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .connection-actions > :first-child:nth-last-child(3) {
+    grid-column: 1 / -1;
+  }
+}

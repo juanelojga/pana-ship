@@ -116,6 +116,62 @@ class Settings(unittest.TestCase):
         self.assertFalse((self.folder / "keys").exists())
         self.assertEqual(self.call("configuration")["providers"], [])
 
+    def test_discovery_includes_every_page_and_rejects_repeated_cursors(self) -> None:
+        spec = {
+            "id": "",
+            "name": "Team",
+            "format": "anthropic",
+            "base": "https://gateway.example/v1",
+            "model": "",
+        }
+        first = {"data": [{"id": "org/a+b"}], "has_more": True, "last_id": "org/a+b"}
+        last = {"data": [{"id": "z"}, {"id": "org/a+b"}], "has_more": False}
+        with patch("services.request", side_effect=[first, last, first, first]) as request:
+            reply = self.call(
+                "provider_saved", revision=0, provider=json.dumps(spec), key="demo-key", test=True
+            )
+            self.assertEqual(reply["models"], ["org/a+b", "z"])
+            self.assertEqual(request.call_args.args[1], "/v1/models?after_id=org%2Fa%2Bb")
+            reply = self.call(
+                "provider_saved", revision=0, provider=json.dumps(spec), key="demo-key", test=True
+            )
+            self.assertFalse(reply["ok"])
+
+    def test_connection_saves_multiple_choices_and_probes_only_the_default(self) -> None:
+        spec = {
+            "id": "",
+            "name": "Team",
+            "format": "openai",
+            "base": "https://gateway.example/v1",
+            "model": "custom",
+            "models": ["fast", "custom", "fast"],
+        }
+        with patch(
+            "services.request",
+            return_value={
+                "choices": [{"finish_reason": "stop", "message": {"content": '{"ok":true}'}}]
+            },
+        ) as request:
+            saved = self.call(
+                "provider_saved", revision=0, provider=json.dumps(spec), key="demo-key", test=False
+            )
+            self.assertTrue(saved["ok"], saved)
+            connection = self.call("configuration")["providers"][0]
+            self.assertEqual(connection["model"], "custom")
+            self.assertEqual(connection["models"], ["custom", "fast"])
+            self.assertEqual(request.call_args.args[2]["model"], "custom")
+            spec["id"] = saved["id"]
+            for invalid in ("fast", [123], [" "], ["demo-key"]):
+                reply = self.call(
+                    "provider_saved",
+                    revision=1,
+                    provider=json.dumps(dict(spec, models=invalid)),
+                    key="",
+                    test=False,
+                )
+                self.assertFalse(reply["ok"])
+            self.assertEqual(request.call_count, 1)
+
     def test_disallow_insecure_endpoints(self) -> None:
         spec = {"id": "", "name": "Service", "model": "demo", "format": "openai"}
         with patch("socket.create_connection") as connect:

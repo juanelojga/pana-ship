@@ -568,10 +568,25 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     provider_saved: (db, { provider, revision, key, test }) => {
       const state = configuration(db);
       if (state.revision !== revision) return conflict;
-      const { id, name, base, model, format } = JSON.parse(String(provider)) as Provider;
+      const {
+        id,
+        name,
+        base,
+        model,
+        models = [],
+        format,
+      } = JSON.parse(String(provider)) as Provider;
       const old = state.providers.find((p) => p.id === id);
-      if (!key && (!old || old.base !== base || old.format !== format))
+      const secret = String(key).trim();
+      if (!secret && (!old || old.base !== base || old.format !== format))
         return { ok: false, error: 'Enter a key for this endpoint.' };
+      const validModel = (value: string) =>
+        typeof value === 'string' && !!value.trim() && value.length <= 180 && !value.includes('\0');
+      if (!Array.isArray(models) || !models.every(validModel))
+        return { ok: false, error: 'Enter valid model IDs.' };
+      if ((!test || model) && !validModel(model)) return { ok: false, error: 'Enter a model ID.' };
+      if (secret && [name, base, model, ...models].some((value) => value.includes(secret)))
+        return { ok: false, error: 'Keep the key out of connection details.' };
       if (!base.startsWith('https://'))
         return {
           ok: false,
@@ -580,7 +595,15 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (!name.trim() || state.providers.some((p) => p.id !== id && p.name === name))
         return { ok: false, error: 'Enter a unique connection name.' };
       if (test) return { ok: true, models: model ? [model] : ['demo-fast', 'demo-pro'] };
-      const saved = { id: id || crypto.randomUUID(), name, base, model, format, available: true };
+      const saved = {
+        id: id || crypto.randomUUID(),
+        name,
+        base,
+        model,
+        models: [...new Set([model, ...models])],
+        format,
+        available: true,
+      };
       state.providers = state.providers.filter((p) => p.id !== id).concat(saved);
       state.revision++;
       return { ok: true, id: saved.id };
