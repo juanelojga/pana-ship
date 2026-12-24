@@ -605,11 +605,49 @@ it('removes a copied key when a paste replaces the password without blur', async
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each(['deleteContentBackward', 'deleteContentForward'])(
+  'keeps manual connection details through repeated %s while removing copies of the full key',
+  async (inputType) => {
+    const send = await newConnection();
+    await select('API format', '2');
+    await enter('Connection name', 'dev');
+    await enter('HTTPS base URL', 'https://dev.example.com');
+    await enter('Model ID', 'demo');
+    await click('Add model');
+    await enter('Model ID', 'dummy-key-d');
+    const password = field('API key');
+    password.focus();
+    let value = 'dummy-key-d';
+    await fireEvent.input(password, { inputType: 'insertFromPaste', target: { value } });
+    while (value) {
+      value = inputType === 'deleteContentBackward' ? value.slice(0, -1) : value.slice(1);
+      await fireEvent.input(password, { inputType, target: { value } });
+    }
+    await fireEvent.input(password, {
+      inputType: 'insertFromPaste',
+      target: { value: 'alternative' },
+    });
+    expect(field('Connection name').value).toBe('dev');
+    expect(field('HTTPS base URL').value).toBe('https://dev.example.com');
+    expect(field('Default model').value).toBe('demo');
+    expect(field('Model ID').value).toBe('');
+    await click('Test');
+    const summary = (await dialog()).textContent;
+    expect(summary).toContain('https://dev.example.com');
+    expect(summary).toContain('demo.');
+    expect(summary).not.toMatch(/dummy-key|alternative/);
+    await decide('cancel');
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
 it('keeps unrelated model details when typing a longer password with the same prefix', async () => {
   await newConnection();
   await enter('Model ID', 'demo');
   const password = field('API key');
   password.focus();
+  await fireEvent.input(password, { inputType: 'insertText', target: { value: 'd' } });
+  await fireEvent.input(password, { inputType: 'deleteContentBackward', target: { value: '' } });
   let value = '';
   for (const char of 'demo-credentials') {
     value += char;

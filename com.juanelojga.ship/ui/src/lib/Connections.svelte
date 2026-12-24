@@ -52,7 +52,7 @@
   let failed = $state(false);
   let issue = $state<Issue>();
   let original = '';
-  let typingKey = false;
+  let keyEdit: 'typing' | 'deleting' | undefined;
   const sensitiveModel = $derived(
     key.trim() ? models.find((id) => id.includes(key.trim())) : undefined,
   );
@@ -77,7 +77,7 @@
     resetDiscovery();
   }
   function clearFeedback() {
-    typingKey = false;
+    keyEdit = undefined;
     message = '';
     failed = false;
     issue = undefined;
@@ -97,14 +97,15 @@
     }
   }
   function changeKey(value: string, inputType: string) {
-    // Typing a longer key can briefly match a valid ID. A paste, replacement
-    // or autofill can switch credentials without leaving the password field.
-    const appending =
+    // Only compare complete keys. A prefix or suffix left while typing or
+    // deleting may match unrelated fields. Pasting can replace a key without blur.
+    const typing =
       inputType === 'insertText' && value.length === key.length + 1 && value.startsWith(key);
-    if (!typingKey || !appending) clearCopiesOfKey();
+    const deleting = inputType.startsWith('delete');
+    if (!keyEdit || (keyEdit === 'typing' && !typing && !deleting)) clearCopiesOfKey();
     key = value;
     resetDiscovery();
-    typingKey = appending;
+    keyEdit = deleting ? 'deleting' : typing ? 'typing' : undefined;
   }
   async function showIssue(problem: Issue) {
     clearCopiesOfKey();
@@ -382,7 +383,7 @@
                     event.currentTarget.value,
                     event instanceof InputEvent ? event.inputType : '',
                   )}
-                onblur={() => (typingKey = false)}
+                onblur={() => (keyEdit = undefined)}
               />
             </div>
           </div>
