@@ -467,3 +467,16 @@ summary {
     grid-column: 1 / -1;
   }
 }
+
+.conflict-request {
+  display: grid;
+  justify-items: start;
+  gap: var(--pana-space-3);
+  padding-bottom: var(--pana-space-3);
+}
+.conflict-request button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: var(--pana-space-8);
+}

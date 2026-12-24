@@ -94,6 +94,12 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
         notify INTEGER NOT NULL DEFAULT 0, wake_error TEXT NOT NULL DEFAULT ''
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS conflict_confirmations(
+        repository TEXT COLLATE NOCASE, number INTEGER, head TEXT, base TEXT,
+        PRIMARY KEY(repository,number,head,base)
+    );
+    """,
 ]
 
 
@@ -292,10 +298,13 @@ def open_pulls() -> Result:
         raise Fail("Choose a connected project.")
     repo = row["repository"]
     items = services.github(
-        f"/repos/{repo}/pulls?state=open&base=release%2Fnext&per_page={PAGE}&page={page}"
+        f"/repos/{repo}/pulls?state=open&base=release%2Fnext&per_page={PAGE}&page={page}",
+        timeout=16,
     )
     if not isinstance(items, list):
         raise Fail("GitHub did not return a complete list.")
+    listed = [pr for pr in items if pr["state"] == "open" and pr["base"]["ref"] == BASE]
+    statuses = services.conflict_statuses(listed)
     pulls = [
         {
             "number": pr["number"],
@@ -303,12 +312,16 @@ def open_pulls() -> Result:
             "base": pr["base"]["sha"],
             "title": pr["title"],
             "draft": pr["draft"],
+            "conflicts": services.has_conflicts(pr, statuses),
             "ticket": board.ticket_key(row["prefix"], pr),
             "approval": board.approval(project, repo, row["prefix"], pr),
         }
-        for pr in items
-        if pr["state"] == "open" and pr["base"]["ref"] == BASE
+        for pr in listed
     ]
+    with trick.db() as conn:
+        for pull in pulls:
+            if pull["conflicts"]:
+                pull["conflict_confirmed"] = conflict_confirmed(conn, repo, pull)
     return {"repository": repo, "pulls": pulls, "more": len(items) == PAGE}
 
 
@@ -590,6 +603,8 @@ def pr_squash_merged() -> Result:
         or pr["head"]["sha"] != head
     ):
         raise Fail("PR or target changed. Refresh open PRs and check the revision.")
+    if pr.get("mergeable") is False:
+        raise Fail("Resolve merge conflicts with release/next and refresh PRs before merging.")
     try:
         reply = services.github(
             path + "/merge", {"merge_method": "squash", "sha": head}, method="PUT", timeout=12
@@ -1120,6 +1135,86 @@ def review_preflight() -> Result:
         ),
         "blockers": blockers,
     }
+
+
+def conflict_confirmed(conn: Connection, repo: str, pull: board.Data) -> bool:
+    return (
+        conn.execute(
+            """SELECT 1 FROM conflict_confirmations
+        WHERE repository=? AND number=? AND head=? AND base=?""",
+            (repo, pull["number"], pull["head"], pull["base"]),
+        ).fetchone()
+        is not None
+    )
+
+
+DUPLICATE_CONFLICT = "Conflict request already confirmed. Check Pana chat and Slack."
+
+
+def live_conflict(project: str, number: int, approval: str) -> board.Data:
+    with trick.db() as conn:
+        row = chosen_project(conn, project)
+    repo = row["repository"]
+    if number < 1:
+        raise Fail("Choose an open PR targeting release/next.")
+    pr = services.github(f"/repos/{repo}/pulls/{number}", timeout=12)
+    if (
+        pr["number"] != number
+        or pr["state"] != "open"
+        or pr["base"]["ref"] != BASE
+        or board.approval(row["id"], repo, row["prefix"], pr) != approval
+    ):
+        raise Fail("PR or target changed. Refresh open PRs and check the revision.")
+    if pr.get("mergeable") is not False:
+        raise Fail("GitHub did not confirm merge conflicts. Refresh PRs and check GitHub.")
+    head, base, branch, _, _ = board.revision(pr)
+    return {
+        "project": row["id"],
+        "repository": repo,
+        "number": number,
+        "head": head,
+        "base": base,
+        "branch": branch,
+        "ticket": board.ticket_key(row["prefix"], pr),
+        "text": (
+            f"@Paco please check https://github.com/{repo}/pull/{number}. "
+            f"Resolve only the merge conflicts with {BASE} on the same PR branch. "
+            f"If the head differs from {head} or the target differs from {base}, "
+            "stop and tell me first. "
+            "Run relevant tests. Don't open a new PR or merge this PR. "
+            "Reply here with the pushed commit."
+        ),
+    }
+
+
+@trick.handler("paco_conflict_draft")
+def paco_conflict_draft() -> Result:
+    owner()
+    draft = live_conflict(
+        trick.param("project"), trick.param("number", int), trick.param("approval")
+    )
+    with trick.db() as conn:
+        if conflict_confirmed(conn, draft["repository"], draft):
+            raise Fail(DUPLICATE_CONFLICT)
+    return draft
+
+
+@trick.handler("paco_conflict_confirmed")
+def paco_conflict_confirmed() -> Result:
+    owner()
+    draft = live_conflict(
+        trick.payload("project"), trick.payload("number", int), trick.payload("approval")
+    )
+    with trick.db() as conn:
+        if chosen_project(conn, draft["project"])["repository"] != draft["repository"]:
+            raise Fail("PR or target changed. Refresh open PRs and check the revision.")
+        if not conn.execute(
+            """INSERT INTO conflict_confirmations(repository,number,head,base)
+            VALUES(?,?,?,?) ON CONFLICT DO NOTHING""",
+            (draft["repository"], draft["number"], draft["head"], draft["base"]),
+        ).rowcount:
+            raise Fail(DUPLICATE_CONFLICT)
+    return None
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

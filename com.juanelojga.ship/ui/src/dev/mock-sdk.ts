@@ -84,6 +84,7 @@ interface Db {
   configuration?: Configuration;
   retry?: { review: number; started: number; updated: Review };
   merged?: string[];
+  conflictConfirmations?: string[];
   projects: Project[];
   pulls?: Omit<Pull, 'approval'>[];
   requests?: Record<
@@ -201,7 +202,7 @@ function seed(): Db {
     ],
   };
 }
-const openPulls = [
+const openPulls: Omit<Pull, 'approval'>[] = [
   {
     number: 211,
     title: 'Add a payment reminder',
@@ -232,20 +233,60 @@ function availablePulls(db: Db, repository: string) {
 }
 
 // Opaque to the GUI, just like the revision fingerprint supplied by the host.
+const approvals = new Map<string, string>();
 function approvedPull(project: Project, pr: Omit<Pull, 'approval'>): Pull {
   const { number, head, base, title, ticket, draft } = pr;
+  const key = JSON.stringify([
+    project.id,
+    project.repository,
+    number,
+    head,
+    base,
+    title,
+    ticket,
+    draft,
+  ]);
+  const approval = approvals.get(key) ?? crypto.randomUUID();
+  approvals.set(key, approval);
+  return { ...pr, approval };
+}
+
+function conflictKey(project: Project, pr: Omit<Pull, 'approval'>) {
+  return [project.repository.toLowerCase(), pr.number, pr.head, pr.base].join(':');
+}
+
+function conflictRequest(db: Db, input: Record<string, unknown>, confirm: boolean) {
+  const p = db.projects.find((p) => p.id === input.project);
+  if (!p?.repository) return { ok: false, error: 'Choose a connected project.' };
+  const number = Number(input.number);
+  if (!Number.isInteger(number) || number < 1)
+    return { ok: false, error: 'Choose an open PR targeting release/next.' };
+  const pr = availablePulls(db, p.repository).find((pr) => pr.number === number);
+  if (!pr || approvedPull(p, pr).approval !== input.approval)
+    return { ok: false, error: 'PR or target changed. Refresh open PRs and check the revision.' };
+  if (!pr.conflicts)
+    return {
+      ok: false,
+      error: 'GitHub did not confirm merge conflicts. Refresh PRs and check GitHub.',
+    };
+  const key = conflictKey(p, pr);
+  if (db.conflictConfirmations?.includes(key))
+    return { ok: false, error: 'Conflict request already confirmed. Check Pana chat and Slack.' };
+  if (confirm) {
+    (db.conflictConfirmations ??= []).push(key);
+    return { ok: true };
+  }
+  const { head, base, ticket } = pr;
   return {
-    ...pr,
-    approval: JSON.stringify([
-      project.id,
-      project.repository,
-      number,
-      head,
-      base,
-      title,
-      ticket,
-      draft,
-    ]),
+    ok: true,
+    project: p.id,
+    repository: p.repository,
+    number,
+    head,
+    base,
+    ticket,
+    branch: 'feature/' + number,
+    text: `@Paco please check https://github.com/${p.repository}/pull/${number}. Resolve only the merge conflicts with release/next on the same PR branch. If the head differs from ${head} or the target differs from ${base}, stop and tell me first. Run relevant tests. Don't open a new PR or merge this PR. Reply here with the pushed commit.`,
   };
 }
 
@@ -430,7 +471,16 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         repository: p.repository,
         pulls:
           Number(page) === 1
-            ? availablePulls(db, p.repository).map((pr) => approvedPull(p, pr))
+            ? availablePulls(db, p.repository).map((pr) => ({
+                conflicts: false,
+                ...approvedPull(p, pr),
+                ...(pr.conflicts
+                  ? {
+                      conflict_confirmed:
+                        db.conflictConfirmations?.includes(conflictKey(p, pr)) ?? false,
+                    }
+                  : {}),
+              }))
             : [],
         more: false,
       };
@@ -452,6 +502,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     // Only the agent calls these two. The mock keeps no runs and answers like an empty Ship.
     run_status: () => ({ ok: false, error: 'Unknown review run.' }),
     review_preflight: () => ({ ok: false, error: 'Choose a connected project.' }),
+    paco_conflict_draft: (db, input) => conflictRequest(db, input, false),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -580,6 +631,11 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         return {
           ok: false,
           error: 'PR or target changed. Refresh open PRs and check the revision.',
+        };
+      if (pr.conflicts)
+        return {
+          ok: false,
+          error: 'Resolve merge conflicts with release/next and refresh PRs before merging.',
         };
       (db.merged ??= []).push(p.repository.toLowerCase() + '#' + pr.number);
       return { ok: true, sha: ('abc' + pr.number).padEnd(40, '0') };
@@ -783,6 +839,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       entry.ts = input.ts;
       return { ok: true };
     },
+    paco_conflict_confirmed: (db, input) => conflictRequest(db, input, true),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

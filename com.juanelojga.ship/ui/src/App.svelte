@@ -218,6 +218,15 @@
       : null,
   );
 
+  const openedConflictDrafts = new SvelteSet<string>();
+  async function draftConflict(pr: Pull) {
+    if (pacoWait || pr.conflict_confirmed || !pr.conflicts) return;
+    const target = targetFor(pr.number);
+    const input = { project: target.project, number: String(pr.number), approval: pr.approval };
+    if (await store.act('conflict', () => api.pacoConflictDraft(input), target))
+      openedConflictDrafts.add(input.approval);
+  }
+
   const reviewWait = $derived(
     running
       ? 'Wait for Ship to finish reviewing ' +
@@ -267,6 +276,8 @@
         return;
       }
       request.failed = false;
+      if (request === currentList && store.failure?.action === 'conflict')
+        store.failure = undefined;
       request.page = page;
       request.data = data;
     } catch {
@@ -507,6 +518,7 @@
       store.stale ||
       !pr ||
       pr.draft ||
+      pr.conflicts ||
       pr.head !== request.head ||
       pr.base !== request.base
     )
@@ -1456,6 +1468,10 @@
                       message to @Paco in #internal-squad-are. For other projects, confirm the draft
                       in Pana.
                     </p>
+                    <p>
+                      Merge conflicts have a separate Slack draft. Confirm it in Pana even for
+                      Area-CDMX. No review is required.
+                    </p>
                   </details>
                   <div class="queue">
                     {#each data.pulls as pr (pr.number)}
@@ -1467,6 +1483,8 @@
                           : ''}
                       {@const current = saved && !outdated(saved, pr) ? saved : undefined}
                       {@const direct = current && directPaco(project, current)}
+                      {@const showFixes =
+                        !pr.conflicts || (current && (!pacoRestriction(current) || current.paco))}
                       {@const needsReview =
                         !current || !canRetry(current) || current.result.status === 'blocked'}
                       {@const changed = saved && !current}
@@ -1508,6 +1526,11 @@
                               />
                             </a>
                             <span>{pr.ticket || 'No ticket'}</span>
+                            {#if pr.conflicts}
+                              <span class="pana-badge pana-badge--red">Merge conflicts</span>
+                            {:else if pr.conflicts === null}
+                              <span>Conflict status unknown. Refresh PRs to check again.</span>
+                            {/if}
                             {#if pr.draft}<span class="pana-badge">Draft</span>{/if}
                             {#if saved && saved.head === pr.head}
                               <span class="sha" title={saved.head}>
@@ -1527,7 +1550,39 @@
                             <span class="pana-badge pana-badge--info">{progress}</span>
                           </div>
                         {/if}
-                        {#if !progress}
+                        {#if pr.conflicts}
+                          <div class="request-note conflict-request">
+                            <p id="conflict-{pr.number}" role="status">
+                              {#if pr.conflict_confirmed}
+                                Conflict request confirmed. Check Pana chat for delivery and refresh
+                                PRs after the fix.
+                              {:else if openedConflictDrafts.has(pr.approval)}
+                                Draft opened in Pana. Confirm the conflict request there before
+                                sending it to Slack.
+                              {:else}
+                                Resolve conflicts with release/next before merging. Confirm the
+                                separate Slack draft in Pana.
+                              {/if}
+                              {#if pacoWait && !pr.conflict_confirmed}{pacoWait}{/if}
+                            </p>
+                            {#if !pr.conflict_confirmed}
+                              <button
+                                type="button"
+                                class="pana-button pana-button--primary pana-button--sm"
+                                aria-label="Ask Paco to resolve conflicts on PR #{pr.number}"
+                                aria-describedby="conflict-{pr.number}"
+                                aria-disabled={!!pacoWait}
+                                aria-busy={action === 'conflict'}
+                                onclick={() => void draftConflict(pr)}
+                              >
+                                {action === 'conflict'
+                                  ? 'Opening draft…'
+                                  : 'Ask Paco to resolve conflicts'}
+                              </button>
+                            {/if}
+                          </div>
+                        {/if}
+                        {#if !progress && showFixes}
                           <p
                             class="request-note"
                             id={noteId}
@@ -1539,10 +1594,11 @@
                                 Open Review details to recheck CI without using AI credits.
                               {/if}
                             {:else if direct}
-                              Ask Paco tells Pana to message @Paco in #internal-squad-are without
-                              asking again.
+                              {pr.conflicts ? 'Ask Paco for fixes' : 'Ask Paco'} tells Pana to message
+                              @Paco in #internal-squad-are without asking again.
                             {:else}
-                              Choose Ask Paco to draft a request. Confirm the Slack draft in Pana.
+                              Choose {pr.conflicts ? 'Ask Paco for fixes' : 'Ask Paco'} to draft a request.
+                              Confirm the Slack draft in Pana.
                             {/if}
                           </p>
                         {/if}
@@ -1557,7 +1613,7 @@
                           aria-label="Actions for PR #{pr.number}"
                         >
                           <button
-                            class="pana-button pana-button--sm {needsReview
+                            class="pana-button pana-button--sm {needsReview && !pr.conflicts
                               ? 'pana-button--primary'
                               : 'pana-button--secondary'}"
                             type="button"
@@ -1586,36 +1642,42 @@
                           >
                             {action === 'review' ? 'Starting…' : 'Review'}
                           </button>
-                          {#key hint}
-                            <button
-                              type="button"
-                              class="pana-button pana-button--sm {disabledReason
-                                ? 'pana-button--secondary'
-                                : 'pana-button--primary'}"
-                              aria-label="Ask Paco about PR #{pr.number} via Slack"
-                              aria-busy={action === 'paco'}
-                              aria-disabled={!!disabledReason}
-                              aria-describedby={progress ? undefined : noteId}
-                              data-pana-tooltip={hint || undefined}
-                              data-placement="above"
-                              use:pana={['PanaTooltip', hint]}
-                              onclick={() => {
-                                if (disabledReason || !current) return;
-                                void store.act(
-                                  'paco',
-                                  () =>
-                                    direct
-                                      ? api.pacoSendRequested({ review: current.id })
-                                      : api.pacoRequestPrepared({ review: current.id }),
-                                  targetFor(pr.number),
-                                );
-                              }}
-                            >
-                              <Icon name="message-01" />{action === 'paco'
-                                ? 'Requesting…'
-                                : 'Ask Paco'}
-                            </button>
-                          {/key}
+                          {#if showFixes}
+                            {#key hint}
+                              <button
+                                type="button"
+                                class="pana-button pana-button--sm {disabledReason || pr.conflicts
+                                  ? 'pana-button--secondary'
+                                  : 'pana-button--primary'}"
+                                aria-label="Ask Paco {pr.conflicts
+                                  ? 'for fixes on'
+                                  : 'about'} PR #{pr.number} via Slack"
+                                aria-busy={action === 'paco'}
+                                aria-disabled={!!disabledReason}
+                                aria-describedby={progress ? undefined : noteId}
+                                data-pana-tooltip={hint || undefined}
+                                data-placement="above"
+                                use:pana={['PanaTooltip', hint]}
+                                onclick={() => {
+                                  if (disabledReason || !current) return;
+                                  void store.act(
+                                    'paco',
+                                    () =>
+                                      direct
+                                        ? api.pacoSendRequested({ review: current.id })
+                                        : api.pacoRequestPrepared({ review: current.id }),
+                                    targetFor(pr.number),
+                                  );
+                                }}
+                              >
+                                <Icon name="message-01" />{action === 'paco'
+                                  ? 'Requesting…'
+                                  : pr.conflicts
+                                    ? 'Ask Paco for fixes'
+                                    : 'Ask Paco'}
+                              </button>
+                            {/key}
+                          {/if}
                           <button
                             type="button"
                             class="pana-button pana-button--ghost merge pana-button--sm"
@@ -1626,6 +1688,7 @@
                               currentList.loading ||
                               currentList.failed ||
                               !!currentList.mergeError ||
+                              !!pr.conflicts ||
                               pr.draft}
                             onclick={(event) => askMerge(event.currentTarget, pr, saved)}
                           >

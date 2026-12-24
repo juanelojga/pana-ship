@@ -99,6 +99,7 @@ class Ship(ShipCase):
             github.assert_not_called()
             for live_change in (
                 {"draft": True},
+                {"mergeable": False},
                 {"state": "closed"},
                 {"number": 9},
                 {"base": {"ref": "main", "sha": "c" * 40}},
@@ -270,6 +271,73 @@ class Ship(ShipCase):
         host.bug()
         host.scan()
         return host
+
+    def test_conflict_request_without_review_rechecks_revision_and_claims_once(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.pr["mergeable"] = False
+        env = {"TRICK_CALLER_ROLE": "owner"}
+
+        def listed() -> dict[str, Any]:
+            page = trick.call(
+                "open_pulls", app_support=self.folder, env=env, params={"project": "a", "page": "1"}
+            )
+            return dict(page["pulls"][0])
+
+        with patch("services.github", side_effect=host.github):
+            approval = listed()["approval"]
+            fields = {"project": "a", "number": 7, "approval": approval}
+
+            def draft() -> dict[str, Any]:
+                return trick.call(
+                    "paco_conflict_draft",
+                    app_support=self.folder,
+                    env=env,
+                    params={"project": "a", "number": "7", "approval": approval},
+                )
+
+            result = draft()
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["ticket"], "APP-1")
+            self.assertIn("https://github.com/acme/app/pull/7", result["text"])
+            self.assertIn("Resolve only the merge conflicts with release/next", result["text"])
+            self.assertIn("a" * 40, result["text"])
+            self.assertIn("c" * 40, result["text"])
+            self.assertNotIn("issuecomment", result["text"])
+            for change in (
+                {"mergeable": True},
+                {"mergeable": None},
+                {"state": "closed"},
+                {"title": "Changed"},
+                {"base": {"ref": "release/next", "sha": "e" * 40}},
+                {"head": {"ref": "APP-1", "sha": "e" * 40}},
+            ):
+                with patch.dict(host.pr, change):
+                    self.assertFalse(draft()["ok"])
+                    self.assertFalse(self.call("paco_conflict_confirmed", **fields)["ok"])
+            self.assertEqual(self.call("paco_conflict_confirmed", **fields), {"ok": True})
+            self.assertTrue(listed()["conflict_confirmed"])
+            self.assertFalse(self.call("paco_conflict_confirmed", **fields)["ok"])
+            self.assertFalse(draft()["ok"])
+            self.assertEqual(host.writes, [])
+
+    def test_conflict_confirmation_is_independent_of_review_fix_requests(self) -> None:
+        self.setup_project()
+        host = Host(self)
+        host.bug()
+        host.scan()
+        host.pr["mergeable"] = False
+        with patch("services.github", side_effect=host.github):
+            self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
+            self.assertTrue(
+                self.call(
+                    "paco_conflict_confirmed",
+                    project="a",
+                    number=7,
+                    approval=board.approval("a", "acme/app", "APP", host.pr),
+                )["ok"]
+            )
+            self.assertTrue(self.call("paco_request_confirmed", review=1)["ok"])
 
     def test_paco_direct_one_live_claim_then_receipt(self) -> None:
         host = self.area_review()
@@ -1209,6 +1277,35 @@ class Ship(ShipCase):
             self.call("dashboard")["projects"][0]["reviews"][0]["result"]["status"], "blocked"
         )
 
+    def test_conflicts_match_the_listed_head_and_base_or_remain_unknown(self) -> None:
+        self.setup_project()
+        pr = Host(self).pr
+        items = [pr | {"node_id": str(n), "number": n} for n in range(7, 12)]
+        node = {"headRefOid": "a" * 40, "baseRefOid": "c" * 40, "mergeable": "CONFLICTING"}
+        nodes = [
+            node | {"id": "7"},
+            node | {"id": "8", "mergeable": "MERGEABLE"},
+            node | {"id": "9", "mergeable": "UNKNOWN"},
+            node | {"id": "10", "headRefOid": "b" * 40},
+            node | {"id": "11", "baseRefOid": "b" * 40},
+        ]
+        for batch, expected in (
+            ({"data": {"nodes": nodes}}, [True, False, None, None, None]),
+            (Fail("Unavailable"), [None] * 5),
+        ):
+            with patch("services.github", side_effect=[items, batch]) as github:
+                result = trick.call(
+                    "open_pulls",
+                    app_support=self.folder,
+                    env={"TRICK_CALLER_ROLE": "owner"},
+                    params={"project": "a", "page": "1"},
+                )
+                self.assertEqual([p["conflicts"] for p in result["pulls"]], expected)
+                self.assertEqual(github.call_args.args[0], "/graphql")
+                self.assertEqual(
+                    github.call_args.args[1]["variables"]["ids"], ["7", "8", "9", "10", "11"]
+                )
+
     def test_listing_open_prs_never_starts_a_review(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1234,6 +1331,7 @@ class Ship(ShipCase):
                         "number": 7,
                         "title": "Fix wallet",
                         "approval": board.approval("a", "acme/app", "APP", host.pr),
+                        "conflicts": None,
                         "draft": False,
                         "ticket": "APP-1",
                         "head": "a" * 40,

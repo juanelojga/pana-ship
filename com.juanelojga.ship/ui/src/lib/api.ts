@@ -124,6 +124,8 @@ export type DashboardReply = Result & { projects: Project[]; revision?: number }
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
 export type Pull = {
+  conflicts?: boolean | null;
+  conflict_confirmed?: boolean;
   approval: string;
   number: number;
   head: string;
@@ -137,6 +139,17 @@ export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more:
 export type ConfigurationReply = Result & Configuration;
 
 export type ReviewEstimateReply = Result & { calls: number; chunks: number; revision: number };
+export type PacoConflictDraftReply = Result & {
+  project: string;
+  repository: string;
+  number: number;
+  ticket: string;
+  head: string;
+  base: string;
+  branch: string;
+  text: string;
+};
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
@@ -241,6 +254,19 @@ export function createApi(trick: TrickSdk) {
       body: string;
       draft_revision: string;
     }) => call(trick.sendEvent<Result>('publication_decided', input)),
+    pacoConflictDraft: async (input: { project: string; number: string; approval: string }) => {
+      const { project, number } = await call(
+        trick.query<PacoConflictDraftReply>('paco_conflict_draft', input),
+      );
+      const prompt = `Draft a Slack request to @Paco to resolve only merge conflicts with release/next for PR #${number}. Use ${trick.id} SKILL.md and paco_conflict_draft with project ${project}, number ${number}, approval ${input.approval}. Show destination and exact text. Only send after my explicit yes and paco_conflict_confirmed succeeds. Never use direct send.`;
+      try {
+        await trick.notify(prompt, { spawnSession: true, showChat: true });
+      } catch {
+        throw new HandlerError(
+          `Could not open Pana chat. Ask Pana for the conflict draft for PR #${number}.`,
+        );
+      }
+    },
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

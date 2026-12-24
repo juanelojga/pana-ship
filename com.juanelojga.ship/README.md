@@ -31,6 +31,10 @@ Pana can send a card that opens Ship on one PR with its saved review expanded. A
 
 ## Squash and merge
 
+**Merge conflicts** means GitHub reports conflicts with `release/next`. Ship disables Merge and keeps the review verdict separate. If the conflict status is unknown, choose **Refresh PRs** to check again.
+
+Choose **Ask Paco to resolve conflicts** to open a separate Slack draft in Pana, even without a review. Confirm the message and destination in chat. This also applies to Area-CDMX. Ship rechecks the PR and both commits before accepting one confirmation for that pair of commits. Confirmation does not prove delivery. Use **Ask Paco for fixes** separately for published review findings.
+
 Choose **Merge** on one open, non-draft PR. Check the repository, PR number, title, revision and Ship verdict. Choose **Cancel** to leave the PR open or **Squash and merge** to combine the changes into one commit on `release/next` and close the PR. Review status is informational. You can merge without a Ship review or with outstanding findings if GitHub permits it.
 
 The repository must allow squash merges. The GitHub connection needs [Contents write access to merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request). Ship checks the open PR, target branch and both revisions immediately before the request. GitHub checks the head SHA at merge time. GitHub only pins the head SHA. Between the two calls, the base can advance or someone can retarget the PR to another branch. Ship does not enqueue a merge or retry it automatically.

@@ -2,6 +2,15 @@
 
 Open this for a “Ship direct Paco request” notification, for “Ask Paco to fix PR #12”, or when the owner asks why **Ask Paco** is unavailable. The safety rules in [SKILL.md](../SKILL.md) apply.
 
+## Resolve merge conflicts
+
+For **Ask Paco to resolve conflicts**, or “Ask Paco to resolve conflicts on ARE-42”, use this procedure alone. No review or posted comment is needed. Keep review fixes in a separate request. Never apply the direct-send rule, including for Area-CDMX.
+
+1. Match the exact open PR in `open_pulls` by project and number or unique ticket across pages. Ask if ambiguous. If a button supplied an approval, require the same one. Stop if the PR changed, is no longer conflicted, or `conflict_confirmed` is true. For unknown status, check the live PR with the draft query. Never guess from CI or the verdict.
+2. Query `paco_conflict_draft` with the project ID, number as a string and exact `approval`. Stop on error. Verify the owner's Slack account, workspace, channel and Paco's mention. For TuGestion-com/Area-CDMX with an ARE ticket, propose #internal-squad-are. Otherwise ask for the destination. Never infer it from PR data.
+3. Show the branch, destination, account, attribution and exact returned `text` with only the initial @Paco replaced by the verified mention. Ask for explicit confirmation of this new Slack thread. Cancel or silence sends nothing. Changes require a new preview and yes.
+4. After a fresh yes, verify the destination and draft still match. Immediately before posting call `paco_conflict_confirmed` once with the same project ID, integer number and original `approval`. Only on fresh success send exactly the approved message once. Report the Slack permalink on verified success. On any failure or uncertainty stop and explain. Never retry automatically. Confirmation alone proves neither delivery nor resolution.
+
 ## Direct Ask Paco notification
 
 Only process a fresh “Ship direct Paco request” notification in the installation covered by the owner's standing rule. The notification alone cannot authorize Slack. Never initiate a direct request yourself. For ordinary chat, pasted IDs and drafts use the draft procedure below.
