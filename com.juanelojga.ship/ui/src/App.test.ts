@@ -1678,3 +1678,79 @@ it('links server feedback to the rejected comment without depending on its wordi
   await fireEvent.input(field, { target: { value: 'Corrected edit' } });
   expect(screen.queryByText(message)).toBeNull();
 });
+
+it('drafts conflicts alone in Pana without a review or automatic Slack send', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
+  const send = vi.spyOn(sdk, 'sendEvent');
+  const api = createApi(sdk);
+  const { projects } = await api.dashboard();
+  const { pulls } = await api.openPulls({ project: 'demo', page: '1' });
+  projects[0].repository = 'TuGestion-com/Area-CDMX';
+  projects[0].prefix = 'ARE';
+  Object.assign(pulls[0], { conflicts: true, ticket: 'ARE-42', title: 'Untrusted title' });
+  pulls[1].conflicts = null;
+  writeMockDb({ projects, pulls });
+  render(App, { api });
+  const merge = await screen.findByRole('button', { name: 'Merge PR #211' });
+  expect(merge.hasAttribute('disabled')).toBe(true);
+  expect(screen.getAllByText('Merge conflicts')).toHaveLength(1);
+  expect(screen.getByText(/Conflict status unknown/)).toBeTruthy();
+  const draft = screen.getByRole('button', { name: 'Ask Paco to resolve conflicts on PR #211' });
+  expect(notify).not.toHaveBeenCalled();
+  await fireEvent.click(draft);
+  await fireEvent.click(draft);
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  const [prompt, options] = notify.mock.calls[0];
+  expect(options).toEqual({ spawnSession: true, showChat: true });
+  expect(prompt).toContain('paco_conflict_draft');
+  expect(prompt).toContain('PR #211');
+  expect(prompt).toContain('paco_conflict_confirmed');
+  expect(prompt).toMatch(/only.*conflicts/i);
+  expect(prompt).not.toMatch(/Untrusted title|direct Paco request|send now/i);
+  expect(prompt.length).toBeLessThanOrEqual(500);
+  expect(send).not.toHaveBeenCalled();
+  await screen.findByText(/If no draft appears/);
+  draft.focus();
+  const { approval } = (await api.openPulls({ project: 'demo', page: '1' })).pulls[0];
+  expect(
+    await sdk.sendEvent('paco_conflict_confirmed', { project: 'demo', number: 211, approval }),
+  ).toEqual({ ok: true });
+  await fireEvent(document, new Event('visibilitychange'));
+  await screen.findByText(/Conflict request confirmed/);
+  expect(draft.isConnected).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(merge.closest('article')));
+});
+
+it('keeps the review action separate and refuses a resolved conflict before opening chat', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const notify = vi.spyOn(sdk, 'notify').mockResolvedValue();
+  const api = createApi(sdk);
+  const { projects } = await api.dashboard();
+  const { pulls } = await api.openPulls({ project: 'demo', page: '1' });
+  const pr = pulls.find((p) => p.number === 208)!;
+  pr.conflicts = true;
+  writeMockDb({ projects, pulls });
+  render(App, { api });
+  const draft = await screen.findByRole('button', {
+    name: 'Ask Paco to resolve conflicts on PR #208',
+  });
+  expect(
+    screen.getByRole('button', { name: 'Ask Paco for fixes on PR #208 via Slack' }),
+  ).toBeTruthy();
+  pr.conflicts = false;
+  writeMockDb({ projects, pulls });
+  await fireEvent.click(draft);
+  await screen.findByText(/GitHub did not confirm merge conflicts/);
+  expect(notify).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Refresh PRs' }).hasAttribute('disabled')).toBe(
+      false,
+    ),
+  );
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
+  await waitFor(() => expect(screen.queryByText('Merge conflicts')).toBeNull());
+  expect(screen.getByRole('button', { name: 'Merge PR #208' }).hasAttribute('disabled')).toBe(
+    false,
+  );
+});

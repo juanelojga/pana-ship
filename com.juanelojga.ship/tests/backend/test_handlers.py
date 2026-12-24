@@ -249,7 +249,12 @@ class Handlers(unittest.TestCase):
 
     def test_direct_paco_rejects_guests(self) -> None:
         self.env["TRICK_CALLER_ROLE"] = "guest"
-        for event in ("paco_send_requested", "paco_send_claimed", "paco_sent"):
+        for event in (
+            "paco_send_requested",
+            "paco_send_claimed",
+            "paco_sent",
+            "paco_conflict_confirmed",
+        ):
             self.assertEqual(
                 self.run_handler("EVENT", event),
                 {"ok": False, "error": "Only the owner can use Ship."},
@@ -262,6 +267,18 @@ class Handlers(unittest.TestCase):
     def test_review_preflight_replies(self) -> None:
         reply = self.run_handler(
             "QUERY", "review_preflight", project="APP", number="4", workflow="@default"
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
+
+    def test_paco_conflict_draft_replies(self) -> None:
+        reply = self.run_handler(
+            "QUERY", "paco_conflict_draft", project="a", number="7", approval="revision"
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
+
+    def test_paco_conflict_confirmed_replies(self) -> None:
+        reply = self.run_handler(
+            "EVENT", "paco_conflict_confirmed", project="a", number=7, approval="revision"
         )
         self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
 

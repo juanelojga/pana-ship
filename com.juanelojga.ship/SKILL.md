@@ -1,6 +1,6 @@
 ---
 name: com.juanelojga.ship
-description: "Use Ship to review a GitHub pull request into release/next against its Board ticket: “review PR 12 in ARE”, “what did Ship find on PR 12?”, “which PRs are open or need fixes?”, “recheck CI”, “publish the draft”, “merge PR 12”, “ask Paco to fix it”, review workflow and model settings. Also for any message that starts with “Ship review ended”, “Ship background review job” or “Ship direct Paco request”."
+description: "Use Ship to review a GitHub pull request into release/next against its Board ticket: “review PR 12 in ARE”, “what did Ship find on PR 12?”, “which PRs are open or need fixes?”, “recheck CI”, “publish the draft”, “merge PR 12”, “ask Paco to fix it”, “ask Paco to resolve merge conflicts”, review workflow and model settings. Also for any message that starts with “Ship review ended”, “Ship background review job” or “Ship direct Paco request”."
 ---
 
 # Ship
@@ -12,7 +12,7 @@ Ship answers failures with `{ok:false,error}` and HTTP 200, so read the body eve
 | Open | When |
 | --- | --- |
 | [references/results.md](references/results.md) | Before reporting findings, a verdict or CI state |
-| [references/paco.md](references/paco.md) | A “Ship direct Paco request” notification, or anything about asking Paco for fixes |
+| [references/paco.md](references/paco.md) | A “Ship direct Paco request” notification, or asking Paco for fixes or a separate conflict request |
 | [references/settings.md](references/settings.md) | Workflows, models, providers, posting policy, first setup, connecting a repository |
 
 ## Review a PR
@@ -58,7 +58,7 @@ send_trick.sh com.juanelojga.ship --title "PR #12" --params '{"project":"13","pr
 It opens Ship on that PR with its saved review expanded and starts nothing. Use it whenever the next step is GUI only. Find the project ID in `dashboard`, and ask if the PR number exists in several projects.
 
 - “Publish the draft for PR 12”: check in `dashboard` that `result.publication` is `pending`, then send the card and ask the owner to edit and publish it under **Review details**.
-- “Merge PR 12”: only open, non-draft PRs can be merged. Send the card and ask the owner to choose **Merge**.
+- “Merge PR 12”: check `open_pulls` and send the card for an open PR. If conflicted, point to **Ask Paco to resolve conflicts** and explain that it opens a separate draft. If the status is unknown, ask the owner to refresh PRs. For a draft PR, explain it must be ready first. Only direct the owner to **Merge** for a non-draft PR without conflicts.
 
 The card shows only open PRs. For a closed one, report the saved review in chat instead.
 
@@ -80,14 +80,14 @@ Each line says who may call it. **chat**: when the owner asks. **GUI only**: nev
 - Query `run_status` (**chat**) takes `{run:string}` and returns `{ok,state,phase,chunk,project,repository,number,review,reused,error,wake_error}`, plus `{head,status,reason,ticket,severity,publication,comment_id}` once that run has a review. The only reliable link between a run and its review. `wake_error` says why Ship could not message you when the run ended.
 - Query `dashboard` (**chat**) takes no fields. For “Which saved reviews need me?”. Returns `{ok,projects}` with the latest review of each PR and any active run.
 - Query `review_history` (**chat**) takes `{review:string}`, the latest review ID. For “Show me the findings on PR 12”. Returns `{ok,reviews}`, the current assessment first.
-- Query `open_pulls` (**chat**) takes `{project:string,page:string}`. For “Show open PRs in APP” use the Board ID and start with page "1". Returns `{ok,repository,pulls,more}` with number, title, draft, ticket, head SHA, base SHA and the revision identifier `approval` for each open PR targeting release/next. Increment page while more is true. Link each number to https://github.com/{repository}/pull/{number}. Uses no AI credits and posts nothing.
+- Query `open_pulls` (**chat**) takes `{project:string,page:string}`. For “Show open PRs in APP” use the Board ID and start with page "1". Returns `{ok,repository,pulls,more}` with number, title, draft, ticket, head SHA, base SHA and the revision identifier `approval` for each open PR targeting release/next. Report `conflicts` separately from the review. True means merge conflicts with release/next, false means none reported and null means unknown. `conflict_confirmed` on a conflicted PR records approval only. Increment page while more is true. Link each number to https://github.com/{repository}/pull/{number}. Uses no AI credits and posts nothing.
 - Event `ci_refreshed` (**chat**) takes `{review:integer}` and returns `{ok,run}`. For “Recheck CI on APP PR #12” use the current review ID with status ready, suggestions, findings or ci and existing CI evidence. Check `run_status` for the outcome. It sends no message when it ends, calls no model and never touches a comment. If inputs changed, explain that a fresh review is needed.
 - Query `review_estimate` (**chat**) takes `{project:string,repository:string,number:string,workflow:string}` and returns `{ok,calls,chunks,revision}`. `review_preflight` already includes this. Use it only to compare workflows. On large PRs give the formula: per-chunk steps times chunk count plus final steps. Reuse, exclusions and patch recovery can change the total.
 - Query `overview` (**chat**) returns `{ok,count}` for “How many reviews has Ship saved?”. It counts stored assessments, including older attempts.
 - Event `pr_review_started` (**GUI only**) takes `{project:string,repository:string,number:integer,refresh:boolean,approval:string}`. Starts the project workflow for the revision from `open_pulls` without binding the settings revision. Use `workflow_started`.
 - Event `partial_review_retried` (**GUI only**) takes `{review:integer}`. Reruns the project workflow with fresh model calls. From chat use `workflow_started` with `retry`.
 - Event `publication_decided` (**GUI only**) takes `{review:integer,publish:boolean,body:string,draft_revision:string}`. Copy `draft_revision` from the pending result in `review_history`. A changed comment needs a fresh decision. The owner edits and publishes a pending draft or keeps it private. Never publish a private report or add a second comment.
-- Event `pr_squash_merged` (**GUI only**) takes `{project:string,repository:string,number:integer,head:string,base:string}` and returns `{ok,sha}`. For “Merge APP PR #12” send the card and ask the owner to choose **Merge** and check the displayed revision. If the outcome is uncertain, check GitHub and refresh the list. Never retry.
+- Event `pr_squash_merged` (**GUI only**) takes `{project:string,repository:string,number:integer,head:string,base:string}` and returns `{ok,sha}`. For “Merge APP PR #12” follow the card instructions above. Ask the owner to check the displayed revision before confirming a merge. If the outcome is uncertain, check GitHub and refresh the list. Never retry.
 
 ### Settings ([references/settings.md](references/settings.md))
 
@@ -105,4 +105,6 @@ Each line says who may call it. **chat**: when the owner asks. **GUI only**: nev
 - Event `paco_send_requested` (**GUI only**) takes `{review:integer}`.
 - Event `paco_send_claimed` (**background only**) takes `{request:string}`.
 - Event `paco_sent` (**background only**) takes `{request:string,channel:string,ts:string}`.
+- Query `paco_conflict_draft` (**chat and GUI**) takes `{project:string,number:string,approval:string}` from `open_pulls`. Returns `{ok,project,repository,number,head,base,branch,ticket,text}` for “Ask Paco to resolve conflicts on PR #12”. No review required. Follow [the conflict procedure](references/paco.md#resolve-merge-conflicts) separately from review fixes.
+- Event `paco_conflict_confirmed` (**chat only**) takes `{project:string,number:integer,approval:string}` from that same revision and returns `{ok}`. Only after a fresh yes for the exact conflict-only message and destination. Never use the direct send rule.
 <!-- pana:handlers (npm run trick:add inserts new handlers above this line) -->

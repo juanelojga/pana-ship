@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import sys
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -74,3 +74,31 @@ def github(
         "GitHub",
         method=method,
     )
+
+
+def conflict_statuses(pulls: list[Data]) -> dict[str, Data]:
+    """Fetch mergeability in one batch per page. Keep the list usable on failure."""
+    ids = [pr["node_id"] for pr in pulls if pr.get("node_id")]
+    if not ids:
+        return {}
+    query = """query($ids: [ID!]!) {
+        nodes(ids: $ids) { id ... on PullRequest { headRefOid baseRefOid mergeable } }
+    }"""
+    try:
+        result = github("/graphql", {"query": query, "variables": {"ids": ids}}, timeout=6)
+    except (Fail, HTTPException):
+        return {}
+    data = result.get("data") if isinstance(result, dict) else None
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    if not isinstance(nodes, list):
+        return {}
+    return {node["id"]: node for node in nodes if isinstance(node, dict) and node.get("id")}
+
+
+def has_conflicts(pr: Data, statuses: dict[str, Data]) -> bool | None:
+    if isinstance(pr.get("mergeable"), bool):
+        return pr["mergeable"] is False
+    node = statuses.get(pr.get("node_id", ""), {})
+    if node.get("headRefOid") != pr["head"]["sha"] or node.get("baseRefOid") != pr["base"]["sha"]:
+        return None
+    return {"CONFLICTING": True, "MERGEABLE": False}.get(node.get("mergeable", ""))

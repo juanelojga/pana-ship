@@ -15,6 +15,7 @@ const failures = {
   private:
     'Could not confirm the review stayed private. Check the saved review before trying again.',
   ci: 'Could not confirm the CI recheck. Check the latest results before trying again.',
+  conflict: 'Could not open the conflict draft. Refresh PRs and try again.',
   paco: 'Could not confirm the request. Check Pana chat and Slack before trying again.',
 };
 type Action = keyof typeof failures;

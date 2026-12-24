@@ -89,5 +89,8 @@ A **Review** with an incomplete GitHub file list or at least one unassessed chan
 **Paco fix request**:
 A Slack message asking Paco to address active findings at or above the blocking threshold of a **Review** on the same pull request branch. For Area-CDMX with an ARE ticket, the owner can authorize the fixed message to @Paco in #internal-squad-are with a standing rule and an **Ask Paco** click. Chat requests and other destinations require confirmation in **Pana**.
 
+**Paco conflict request**:
+A separate Slack message asking Paco to resolve merge conflicts with `release/next` on the same pull request branch. It requires the owner's confirmation in **Pana**, even when a standing rule allows a **Paco fix request**. It needs no **Review**.
+
 **Squash merge**:
 An owner-confirmed action that combines an open pull request’s changes into a single commit on `release/next` and closes the pull request. A **Review** never starts a squash merge.

@@ -5,10 +5,7 @@
   "icon": "hugeicons:security-check",
   "entrypoint": "gui/index.html",
   "app_support_dir": "com.juanelojga.ship",
-  "links": {
-    "project": "Board ID, from dashboard",
-    "pr": "PR number, from open_pulls"
-  },
+  "links": { "project": "Board ID, from dashboard", "pr": "PR number, from open_pulls" },
   "events": {
     "projects_synced": { "schema": {}, "handler": "scripts/run.sh" },
     "project_saved": {
@@ -82,6 +79,10 @@
     "paco_sent": {
       "schema": { "request": "string", "channel": "string", "ts": "string" },
       "handler": "scripts/run.sh"
+    },
+    "paco_conflict_confirmed": {
+      "schema": { "project": "string", "number": "integer", "approval": "string" },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {
@@ -120,6 +121,11 @@
     },
     "review_preflight": {
       "params": { "project": "string", "number": "string", "workflow": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "paco_conflict_draft": {
+      "params": { "project": "string", "number": "string", "approval": "string" },
       "handler": "scripts/run.sh",
       "returns": "object"
     }
