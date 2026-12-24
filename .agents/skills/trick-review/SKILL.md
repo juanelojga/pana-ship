@@ -41,6 +41,7 @@ In this repo the list always includes:
 
 - The **Rules** section of [AGENTS.md](../../../AGENTS.md)
 - `docs/backend.md`, `docs/frontend.md`, `docs/svelte.md`, `docs/testing.md` (§15 Common mistakes)
+- [UI and UX standards](../../../docs/ui-ux-standards.md) for every new or changed trick interface
 - `docs/components/<id>.md` for each design component the diff's markup uses
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
@@ -73,6 +74,12 @@ Use the briefs below for each pass. If delegating, submit both calls together an
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
+For UI changes, include these instructions in the **Standards** pass, including when delegating:
+
+- Apply the [UI and UX review checklist](../../../docs/ui-ux-standards.md#review-checklist) to the affected journeys. Check the implementation, test results and available preview evidence. Inspect modal transitions, cancellation, focus and draft recovery beyond what a screenshot shows. Scope findings to the change.
+- Cite the rule ID, level, source location, reproduction steps, impact and expected behavior. A MUST violation blocks approval. For a SHOULD exception, check the reason and user impact. Request a fix or justification when missing. CONSIDER suggestions are optional.
+- Report any unverified applicable MUST with the evidence still needed. Keep approval pending until verified. Distinguish missing evidence from an observed violation. Do not omit a blocking finding to meet the word target.
+
 **Spec sub-agent prompt** should include:
 
 - Both diff commands and the commit list.
@@ -84,6 +91,8 @@ If the spec is missing, skip the Spec pass and note this in the final report.
 ### 5. Aggregate
 
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
+
+For UI changes, include a UI verdict within **Standards**. Use **Blocked** for any MUST violation, **Pending** for unresolved MUST checks or missing SHOULD justifications, and **Pass** otherwise. Use the most restrictive applicable verdict. Only Pass permits UI approval. A passing Spec report cannot override this decision.
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
 

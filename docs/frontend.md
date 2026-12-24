@@ -2,6 +2,8 @@
 
 The [getting-started guide](getting-started.md) is the short path to a trick screen. [Building a trick backend](backend.md) covers the handlers behind it. This page goes deeper on the **frontend**: the page Pana shows in an iframe next to the chat. It covers how that page talks to Pana and to its backend, what the iframe can and cannot do, and the practices that make a GUI feel like part of Pana.
 
+Use the [UI and UX standards](ui-ux-standards.md) for every new or changed trick screen. Start with [choosing a surface](ui-ux-standards.md#overlays) when a task might need a dialog, sheet or new view. A trick can have only one active modal.
+
 **Sources.** The SDK source was read directly (`/sdk/trick.v3.js` on the staging control plane, Dec 5 2026). The rest comes from Pana's reading of the trick server, the validator and the built-in tricks (asked on staging the same day), from the app's DOM, and from the [pinned design system](https://github.com/ultr4nerd/pana-design-system/tree/v0.1.0). Each claim carries a tag:
 
 | Tag | Meaning |
@@ -192,7 +194,8 @@ Never a blank screen, an endless spinner, or a failure shown as empty. [DOC]
 | Empty | Icon, a title, and the exact thing to send Pana ("Ask Pana: *Save this link*") | [EmptyState](components/emptystate.md) |
 | Error, nothing loaded | What failed in plain words, and **Try again** | [EmptyState](components/emptystate.md) with an action |
 | Error, data already shown | Keep the data; a quiet notice with a retry | [Banner](components/banner.md) |
-| Action succeeded or failed | A short message tied to what the person just did | [Toast](components/toast.md) |
+| Action succeeded | Show the changed result or a short message if it is offscreen | [Toast](components/toast.md) |
+| Action failed | Keep the draft and show a persistent explanation with a safe next step | Field error or [Banner](components/banner.md) |
 | Long work (up to the 30 s limit) | Progress in the control that started it | [Spinner](components/spinner.md), [ProgressBar](components/progressbar.md) |
 
 Because a handler can take up to 30 s before a 504 [SRV], put a long job behind an event that returns at once and have the GUI poll a status query, rather than holding a spinner open.
@@ -469,6 +472,8 @@ Notes:
 Then open `http://localhost:8765/?theme=light` and `?theme=dark` at 375px and at desktop widths, and walk every state: loading (`slow`), empty, error, list, detail, Back.
 
 ## 17. Review checklist
+
+For a UI change, run the [UI and UX review checklist](ui-ux-standards.md#review-checklist) alongside these platform checks. Resolve MUST violations and document any SHOULD exceptions before approval.
 
 **Blockers** [DOC]
 
