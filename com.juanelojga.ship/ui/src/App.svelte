@@ -3,7 +3,14 @@
   import { onMount, tick } from 'svelte';
   import Confirm from './lib/Confirm.svelte';
   import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
-  import { canRetry, outdated, previousReview, pacoRestriction, skippedGroups } from './lib/review';
+  import {
+    canRetry,
+    directPaco,
+    outdated,
+    previousReview,
+    pacoRestriction,
+    skippedGroups,
+  } from './lib/review';
   import Settings from './lib/Settings.svelte';
   import { type Configuration, preview, projectWorkflow, severityLabels } from './lib/settings';
   import { Queue } from './lib/queue.svelte';
@@ -1084,8 +1091,10 @@
                       Review dialog. Check the workflow and publishing policy before starting.
                     </p>
                     <p>
-                      Ask Paco requires a posted review with blocking findings. Pana asks you to
-                      confirm before sending anything to Slack.
+                      Ask Paco requires a posted review with blocking findings. For Area-CDMX with
+                      an ARE ticket and a standing rule in Pana, the button requests one Slack
+                      message to @Paco in #internal-squad-are. For other projects, confirm the draft
+                      in Pana.
                     </p>
                   </details>
                   <div class="queue">
@@ -1096,6 +1105,7 @@
                           ? phaseLabel(project)
                           : ''}
                       {@const current = saved && !outdated(saved, pr) ? saved : undefined}
+                      {@const direct = current && directPaco(project, current)}
                       {@const needsReview =
                         !current || !canRetry(current) || current.result.status === 'blocked'}
                       {@const changed = saved && !current}
@@ -1158,6 +1168,9 @@
                               {#if current?.result.status === 'ci' && current.result.ci && !current.paco}
                                 Open Review details to recheck CI without using AI credits.
                               {/if}
+                            {:else if direct}
+                              Ask Paco tells Pana to message @Paco in #internal-squad-are without
+                              asking again.
                             {:else}
                               Choose Ask Paco to draft a request. Confirm the Slack draft in Pana.
                             {/if}
@@ -1211,7 +1224,9 @@
                               onclick={() => {
                                 if (disabledReason || !current) return;
                                 void store.act(() =>
-                                  api.pacoRequestPrepared({ review: current.id }),
+                                  direct
+                                    ? api.pacoSendRequested({ review: current.id })
+                                    : api.pacoRequestPrepared({ review: current.id }),
                                 );
                               }}
                             >

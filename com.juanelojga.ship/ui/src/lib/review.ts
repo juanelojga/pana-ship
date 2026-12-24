@@ -1,5 +1,5 @@
 import { severityLabels } from './settings';
-import type { Pull, Review } from './api';
+import type { Project, Pull, Review } from './api';
 
 export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['skipped'] = []) {
   const groups = new Map<string, string[]>();
@@ -38,10 +38,12 @@ export function outdated(saved: Review, pr: Pull) {
 export function previousReview(saved: Review, pr: Pull, verdict: string) {
   if (saved.head === pr.head) {
     const change = revisionChange(saved, pr);
-    if (saved.paco === 'confirmed' || saved.paco === 'board_pending' || saved.paco === 'board_done')
+    if (saved.paco && saved.paco !== 'pending' && saved.paco !== 'earlier_draft')
       return change + ' ' + pacoRestriction(saved);
     return change + ' Choose Review to check this PR again before asking Paco.';
   }
+  if (saved.paco === 'queued' || saved.paco === 'claimed' || saved.paco === 'sent')
+    return `The Paco request covers ${saved.head.slice(0, 8)} only. Choose Review to check ${pr.head.slice(0, 8)}.`;
   const prior =
     saved.paco === 'confirmed'
       ? ' You confirmed a Paco request for that commit.'
@@ -61,10 +63,25 @@ export function canRetry({ result }: Review) {
   );
 }
 
+export function directPaco(project: Project, review: Review) {
+  return (
+    project.repository.toLowerCase() === 'tugestion-com/area-cdmx' &&
+    project.prefix === 'ARE' &&
+    review.result.publication === 'posted' &&
+    /^ARE-[0-9]+$/.test(review.result.ticket)
+  );
+}
+
 export function pacoRestriction(review: Review | undefined) {
   if (!review) return 'Review this PR before asking Paco. Only published reviews qualify.';
   const boardKey = review.ticket_key ? review.ticket_key + ' · ' : '';
   switch (review.paco) {
+    case 'queued':
+      return 'Waiting for Pana to claim this request. Check Pana chat for delivery. Unclaimed requests expire after 10 minutes.';
+    case 'claimed':
+      return 'Pana claimed this request. Check Pana chat for delivery before taking any further action.';
+    case 'sent':
+      return 'Pana reported delivery to @Paco in #internal-squad-are. Check Pana chat for the Slack link.';
     case 'board_pending':
       return boardKey + 'A request may already exist for this commit. Check Board first.';
     case 'board_done':
