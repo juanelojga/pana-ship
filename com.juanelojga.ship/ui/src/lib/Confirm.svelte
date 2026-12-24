@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
+  import { cycleDialogFocus } from './design';
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
   let decision = $state<{
@@ -9,7 +10,9 @@
     destructive: boolean;
     resolve: (ok: boolean) => void;
   }>();
+  onDestroy(() => decision?.resolve(false));
   export function ask(title: string, description: string, action: string, destructive = false) {
+    if (decision) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       decision = { title, description, action, destructive, resolve };
       void tick().then(() => dialog?.showModal());
@@ -20,6 +23,7 @@
 {#if decision}
   <dialog
     bind:this={dialog}
+    use:cycleDialogFocus
     onclose={() => {
       decision?.resolve(dialog?.returnValue === 'confirm');
       decision = undefined;

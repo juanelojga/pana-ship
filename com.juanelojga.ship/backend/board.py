@@ -59,6 +59,19 @@ def revision(pr: Data) -> tuple[str, str, str, str, bool]:
     return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
 
 
+def approval(project: str, repository: str, prefix: str, pr: Data) -> str:
+    """Identify the exact pull shown in open_pulls or review_preflight without echoing its title."""
+    return fingerprint(
+        {
+            "project": project,
+            "repository": repository,
+            "number": pr["number"],
+            "revision": revision(pr),
+            "ticket": ticket_key(prefix, pr),
+        }
+    )
+
+
 BOARD_VIEWS = 2
 
 

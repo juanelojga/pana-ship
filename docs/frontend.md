@@ -313,6 +313,7 @@ The short version of [`DESIGN.md`](https://github.com/ultr4nerd/pana-design-syst
 
 - **Native HTML first**: `<button>`, `<dialog>`, `<input>`, `<table>`, headings.
 - **Copy the documented markup** and change only content, ids and documented modifiers. Keep every `role`, `aria-*` and `data-*` attribute.
+- When integrating [CheckboxList](components/checkboxlist.md), put its `role="group"` and `aria-labelledby` on the wrapper around the `ul`. This preserves the group name and gives each `li` a native list parent. See [Ship's model picker](../com.juanelojga.ship/ui/src/lib/Connections.svelte).
 - **Tokens for everything**: color, space, radius, type, shadow, motion. No hex values. See [Tokens](tokens.md).
 - **Your CSS lays out; it never restyles a component.** Set only documented custom properties such as `--pana-dialog-width`.
 - **Never edit `gui/design/`.** Changes go into the design system and arrive with a new version.

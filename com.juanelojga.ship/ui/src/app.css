@@ -1,3 +1,7 @@
+:root {
+  color: var(--pana-color-text-primary);
+  background: var(--pana-color-background-body);
+}
 .page {
   box-sizing: content-box;
   max-width: 624px;
@@ -11,6 +15,21 @@
 .identity,
 .picker {
   min-width: 0;
+}
+.page,
+.stack,
+.identity,
+.picker {
+  grid-template-columns: minmax(0, 1fr);
+}
+.identity h2,
+.branch,
+#review-description {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.pana-selector-layer:has(#project-options) {
+  max-width: calc(100dvw - 2 * var(--pana-space-4));
 }
 h1,
 h2,
@@ -319,7 +338,12 @@ summary {
   padding-inline-start: var(--pana-space-5);
 }
 
+.pana-dialog__content:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: calc(-1 * var(--pana-space-1));
+}
 #review-description {
+  grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
 
@@ -376,10 +400,14 @@ summary {
 .panel[open] > summary {
   margin-bottom: var(--pana-space-4);
 }
+@media (min-height: 42rem) {
+  .save-row {
+    position: sticky;
+    bottom: var(--pana-space-3);
+    z-index: 1;
+  }
+}
 .save-row {
-  position: sticky;
-  bottom: var(--pana-space-3);
-  z-index: 1;
   padding: var(--pana-space-3);
   border: 1px solid var(--pana-color-border-subtle);
   border-radius: var(--pana-radius-container);

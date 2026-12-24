@@ -89,6 +89,7 @@ class Handlers(unittest.TestCase):
         reply = self.run_handler(
             "EVENT",
             "pr_review_started",
+            approval="a" * 64,
             project="a",
             repository="acme/app",
             number=7,
@@ -189,6 +190,7 @@ class Handlers(unittest.TestCase):
         reply = self.run_handler(
             "EVENT",
             "workflow_started",
+            approval="a" * 64,
             project="a",
             repository="demo/app",
             number=1,

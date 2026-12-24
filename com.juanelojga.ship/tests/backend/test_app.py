@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import board
 import worker
 from app import trick
 from pana_trick import Fail
@@ -416,7 +417,12 @@ class Ship(ShipCase):
         with patch("services.github", side_effect=host.github), patch("subprocess.Popen"):
             self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
             started = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=8, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=8,
+                refresh=False,
             )
             self.assertTrue(started["ok"])
             for event in ("paco_request_prepared", "paco_request_confirmed"):
@@ -508,12 +514,14 @@ class Ship(ShipCase):
         host.scan(error="PR changed during review. Review this PR again.")
         self.assertEqual(host.writes, [])
 
-    def test_review_requires_only_selected_pr_and_refresh(self) -> None:
+    def test_selected_review_requires_approval(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            result = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
-            )
+            fields = {"project": "a", "repository": "acme/app", "number": 7, "refresh": False}
+            self.assertFalse(self.call("pr_review_started", **fields)["ok"])
+            self.assertFalse(self.call("pr_review_started", approval="", **fields)["ok"])
+            start.assert_not_called()
+            result = self.call("pr_review_started", approval="a" * 64, **fields)
             self.assertTrue(result["ok"])
             start.assert_called_once()
 
@@ -868,7 +876,7 @@ class Ship(ShipCase):
         self.setup_project()
         self.assertTrue(self.call("project_saved", project="a", repository="other/app")["ok"])
         with patch("subprocess.Popen") as start:
-            args = {"project": "a", "number": 7, "refresh": False}
+            args = {"project": "a", "number": 7, "refresh": False, "approval": "a" * 64}
             self.assertFalse(self.call("pr_review_started", **args, repository="acme/app")["ok"])
             start.assert_not_called()
             self.assertTrue(self.call("pr_review_started", **args, repository="other/app")["ok"])
@@ -884,6 +892,7 @@ class Ship(ShipCase):
             ):
                 reply = self.call(
                     "pr_review_started",
+                    approval="a" * 64,
                     project=project,
                     repository=repo,
                     number=number,
@@ -1224,6 +1233,7 @@ class Ship(ShipCase):
                     {
                         "number": 7,
                         "title": "Fix wallet",
+                        "approval": board.approval("a", "acme/app", "APP", host.pr),
                         "draft": False,
                         "ticket": "APP-1",
                         "head": "a" * 40,
@@ -1339,6 +1349,7 @@ class Ship(ShipCase):
         ):
             run = self.call(
                 "workflow_started",
+                approval=board.approval("a", "acme/app", "APP", host.pr),
                 project="a",
                 repository="acme/app",
                 number=7,
@@ -1724,6 +1735,12 @@ class Host:
                     "pr_review_started",
                     project="a",
                     repository=self.pr["head"]["repo"]["full_name"],
+                    approval=board.approval(
+                        "a",
+                        self.pr["head"]["repo"]["full_name"],
+                        self.ticket.split("-")[0],
+                        {**self.pr, "number": number},
+                    ),
                     number=number,
                     refresh=refresh,
                 )["ok"]

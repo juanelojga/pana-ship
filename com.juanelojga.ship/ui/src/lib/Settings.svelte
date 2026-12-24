@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import FieldError from './FieldError.svelte';
+  import { invalid, settingsProblem } from './validation';
   import { HandlerError, type Api, type Project } from './api';
   import {
     type Configuration,
@@ -13,16 +15,35 @@
   import WorkflowEditor from './WorkflowEditor.svelte';
   import Icon from './Icon.svelte';
   import Confirm from './Confirm.svelte';
-  let confirmation: Confirm;
+  let confirmation = $state<Confirm>();
+  let connections: Connections;
+  let editingConnection = $state(false);
+  function focusHeading(node: HTMLElement) {
+    node.focus();
+  }
+  let saveRow = $state<HTMLElement>();
+  function keepFocusVisible(event: FocusEvent) {
+    const field = event.target;
+    if (!(field instanceof HTMLElement) || !saveRow || saveRow.contains(field)) return;
+    // Let the browser scroll first, then account for the actual (possibly wrapped) bar.
+    requestAnimationFrame(() => {
+      if (field !== document.activeElement || !saveRow) return;
+      const { top, bottom } = field.getBoundingClientRect();
+      const limit = Math.min(window.innerHeight, saveRow.getBoundingClientRect().top);
+      if (top < 4 || bottom > limit - 4) field.scrollIntoView?.({ block: 'center' });
+    });
+  }
   let {
     api,
     initial,
+    active,
     projects,
     close,
     updated,
   }: {
     api: Api;
     initial: Configuration;
+    active: boolean;
     projects: Project[];
     close: () => void;
     updated: (config: Configuration) => void;
@@ -45,31 +66,96 @@
     projects.filter((p) => uses.some((w) => w.id === projectWorkflow(draft, p.id))),
   );
   let dirty = $derived(JSON.stringify(draft) !== JSON.stringify(current.settings));
-  let busy = $state(false),
-    message = $state(''),
-    error = $state('');
-  async function refresh(text: string) {
-    current = await api.configuration();
+  let attempted = $state(false);
+  const problem = $derived(attempted ? settingsProblem(draft) : undefined);
+  const issue = $derived(
+    problem?.section === tab &&
+      (!problem.record || problem.record === (tab === 'Skills' ? skillId : workflowId))
+      ? problem
+      : undefined,
+  );
+  async function revealProblem() {
+    if (!problem) return;
+    tab = problem.section;
+    if (problem.record) {
+      if (tab === 'Skills') skillId = problem.record;
+      else workflowId = problem.record;
+    }
+    await tick();
+    const control = document.getElementById(problem.field);
+    const step = control?.closest('details');
+    if (step) step.open = true;
+    control?.focus();
+    control?.scrollIntoView?.({ block: 'center' });
+  }
+  let connectionBusy = $state(false);
+  let saving = $state(false);
+  let reloading = $state(false);
+  let message = $state('');
+  let error = $state('');
+  let pendingReload = $state('');
+  const busy = $derived(saving || connectionBusy || reloading);
+  const changedElsewhere = $derived(initial.revision > current.revision);
+
+  export function updating() {
+    return busy || !!pendingReload;
+  }
+
+  function replace(data: Configuration) {
+    attempted = false;
+    current = clone(data);
     draft = clone(current.settings);
-    updated(current);
+    if (!draft.skills.some((s) => s.id === skillId)) skillId = draft.skills[0].id;
+    if (!draft.workflows.some((w) => w.id === workflowId)) workflowId = draft.workflow;
     error = '';
-    message = text;
+    pendingReload = '';
+  }
+  $effect(() => {
+    if (changedElsewhere && !updating() && !dirty && !editingConnection) {
+      untrack(() => replace(initial));
+    }
+  });
+
+  // A confirmed write must never be retried just because the following read failed.
+  async function reload(text: string, afterWrite = true) {
+    if (reloading) return;
+    reloading = true;
+    message = error = '';
+    try {
+      const next = await api.configuration();
+      if (afterWrite && next.revision <= current.revision) {
+        pendingReload = text;
+        return;
+      }
+      if (!afterWrite) connections.cancel();
+      replace(next);
+      updated(next);
+      message = text;
+    } catch {
+      if (afterWrite) pendingReload = text;
+      else error = 'Could not reload settings. Your edits are still here.';
+    } finally {
+      reloading = false;
+    }
   }
   async function discardAndReload() {
+    if (busy || pendingReload) return;
     if (
-      await confirmation.ask(
+      await confirmation?.ask(
         'Reload settings?',
         'Any unsaved edits will be lost.',
         'Discard and reload',
         true,
       )
     )
-      await refresh('Settings reloaded.').catch(() => (error = 'Could not reload settings.'));
+      await reload('Settings reloaded.', false);
   }
   async function save() {
-    busy = true;
-    message = '';
-    error = '';
+    if (updating()) return;
+    message = error = '';
+    attempted = true;
+    if (problem) return revealProblem();
+    saving = true;
     try {
       const settings = clone(draft);
       for (const policy of [settings.defaults, ...settings.workflows.map((w) => w.overrides)]) {
@@ -77,17 +163,19 @@
           policy.exclusions = policy.exclusions.map((s) => s.trim()).filter(Boolean);
       }
       await api.settingsSaved({ revision: current.revision, settings: JSON.stringify(settings) });
-      await refresh('Settings saved.');
+      await reload('Settings saved.');
     } catch (e) {
-      error = e instanceof HandlerError ? e.message : 'Could not save settings.';
+      error =
+        e instanceof HandlerError
+          ? e.message
+          : 'Could not confirm the save. Check the connection and reload settings to check the result.';
     } finally {
-      busy = false;
+      saving = false;
     }
   }
   function select(section: (typeof tabs)[number]) {
     tab = section;
     message = '';
-    error = '';
   }
   function addSkill(source?: Skill) {
     skillId = crypto.randomUUID();
@@ -108,8 +196,8 @@
   }
   async function discard(leave = false) {
     if (
-      dirty &&
-      !(await confirmation.ask(
+      (dirty || editingConnection) &&
+      !(await confirmation?.ask(
         'Discard unsaved settings?',
         'You will lose changes in all settings sections.',
         'Discard',
@@ -117,15 +205,14 @@
       ))
     )
       return;
-    draft = clone(current.settings);
-    skillId = draft.skills[0].id;
-    workflowId = draft.workflow;
+    connections.cancel();
+    replace(initial);
     message = error = '';
     if (leave) close();
   }
   async function reset() {
     if (
-      !(await confirmation.ask(
+      !(await confirmation?.ask(
         'Reset configuration?',
         'Saving will remove custom skills, workflows and assignments and restore the default review policy.',
         'Reset',
@@ -140,51 +227,91 @@
   }
 </script>
 
-<Confirm bind:this={confirmation} />
+{#if active}
+  <Confirm bind:this={confirmation} />
 
-<header class="row spread">
-  <div>
-    <h1>Settings</h1>
-    <p class="meta">Ship · Review configuration</p>
-  </div>
-  <button
-    type="button"
-    class="pana-button pana-button--secondary"
-    disabled={busy}
-    onclick={() => discard(true)}
-  >
-    <Icon name="arrow-left-01" />Open PRs
-  </button>
-</header>
-<nav class="row settings-nav" aria-label="Settings sections">
-  {#each tabs as section (section)}
+  <header class="row spread">
+    <div>
+      <h1 tabindex="-1" use:focusHeading>Settings</h1>
+      <p class="meta">Ship · Review configuration</p>
+    </div>
     <button
       type="button"
-      class="pana-button pana-button--sm {tab === section
-        ? 'pana-button--primary'
-        : 'pana-button--secondary'}"
-      aria-pressed={tab === section}
-      disabled={busy}
-      onclick={() => select(section)}
-    >
-      {section}
-    </button>
-  {/each}
-</nav>
-{#if message && !dirty}<p role="status">{message}</p>{/if}
-{#if error}<div role="alert" class="row">
-    {error}<button
-      type="button"
       class="pana-button pana-button--secondary"
-      onclick={() => discardAndReload()}
+      disabled={busy}
+      onclick={() => (pendingReload ? close() : discard(true))}
     >
-      Discard and reload
+      <Icon name="arrow-left-01" />Open PRs
     </button>
-  </div>{/if}
-{#if tab === 'Models' && !dirty}
-  <Connections {api} providers={current.providers} revision={current.revision} changed={refresh} />
-{:else}
-  <fieldset class="stack" disabled={busy} aria-label={tab} aria-busy={busy}>
+  </header>
+  <nav class="row settings-nav" aria-label="Settings sections">
+    {#each tabs as section (section)}
+      <button
+        type="button"
+        class="pana-button pana-button--sm {tab === section
+          ? 'pana-button--primary'
+          : 'pana-button--secondary'}"
+        aria-pressed={tab === section}
+        disabled={busy || !!pendingReload}
+        onclick={() => select(section)}
+      >
+        {section}
+      </button>
+    {/each}
+  </nav>
+  {#if pendingReload}
+    <div class="stack panel" role="alert">
+      <p>{pendingReload} Ship could not reload settings. Reload to see the saved changes.</p>
+      <button
+        class="pana-button pana-button--primary"
+        type="button"
+        disabled={busy}
+        aria-busy={reloading}
+        onclick={() => reload(pendingReload)}
+      >
+        {reloading ? 'Reloading settings…' : 'Reload settings'}
+      </button>
+    </div>
+  {:else if error || problem || changedElsewhere}
+    <div role="alert" class="row">
+      {#if problem}
+        <span>{problem.section} · {problem.message}</span>
+        <button type="button" class="pana-button pana-button--secondary" onclick={revealProblem}>
+          Go to field
+        </button>
+      {:else}{error ||
+          'Settings changed elsewhere. Your edits are still here. Reload before saving.'}{/if}
+      <button
+        type="button"
+        class="pana-button pana-button--secondary"
+        disabled={busy}
+        onclick={() => discardAndReload()}
+      >
+        Discard and reload
+      </button>
+    </div>
+  {:else if message && !dirty}<p role="status">{message}</p>
+  {/if}
+{/if}
+<Connections
+  bind:this={connections}
+  bind:editing={editingConnection}
+  bind:busy={connectionBusy}
+  active={active && !pendingReload && tab === 'Models' && !dirty}
+  {api}
+  providers={current.providers}
+  revision={current.revision}
+  stale={changedElsewhere}
+  changed={reload}
+/>
+{#if active && !pendingReload && (tab !== 'Models' || dirty)}
+  <fieldset
+    class="stack"
+    disabled={busy}
+    aria-label={tab}
+    aria-busy={busy}
+    onfocusin={keepFocusVisible}
+  >
     {#if tab === 'Defaults'}
       <section class="panel stack">
         <h2>Review defaults</h2>
@@ -221,7 +348,7 @@
             Reset policy
           </button>
         </div>
-        <PolicyFields values={draft.defaults} />
+        <PolicyFields {issue} values={draft.defaults} />
         <p class="meta">The blocking severity also determines which findings Ask Paco includes.</p>
       </section>
       <details class="panel">
@@ -288,11 +415,13 @@
             <div class="pana-text-input">
               <input
                 id="ship-skill-name"
+                {...invalid(issue, 'ship-skill-name')}
                 class="pana-text-input__input"
                 maxlength="80"
                 bind:value={skill.name}
               />
             </div>
+            <FieldError error={issue} field="ship-skill-name" />
           </div>
         </div>
         <div class="pana-field setting-field">
@@ -305,12 +434,14 @@
             <div class="pana-text-area">
               <textarea
                 id="ship-review-instructions"
+                {...invalid(issue, 'ship-review-instructions')}
                 rows="7"
                 maxlength="12000"
                 class="pana-text-area__control"
                 bind:value={skill.instructions}
                 placeholder="Describe what to inspect and what evidence to report."></textarea>
             </div>
+            <FieldError error={issue} field="ship-review-instructions" />
           </div>
         </div>
         <div class="pana-checkbox-input">
@@ -374,7 +505,7 @@
               Remove workflow
             </button>{/if}
         </div>
-        <WorkflowEditor settings={draft} {workflow} providers={current.providers} />
+        <WorkflowEditor {issue} settings={draft} {workflow} providers={current.providers} />
       </div>
     {:else}
       <h2>Project assignments</h2>
@@ -401,7 +532,7 @@
         </div>
       {:else}<p>Sync Board from Open PRs to assign a workflow.</p>{/each}
     {/if}
-    {#if dirty}<div class="row save-row">
+    {#if dirty}<div class="row save-row" bind:this={saveRow}>
         <button
           type="button"
           class="pana-button pana-button--primary"

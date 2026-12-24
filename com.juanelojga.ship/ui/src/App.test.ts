@@ -1,6 +1,7 @@
 import { within, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { afterEach, it, expect, vi, onTestFinished } from 'vitest';
 import App from './App.svelte';
+import { deferred } from './dev/deferred';
 import { createApi } from './lib/api';
 import { Trick, writeMockDb } from './dev/mock-sdk';
 
@@ -23,7 +24,7 @@ function expectPacoDisabled(number: number, reason: RegExp) {
 }
 
 function reviewDialog() {
-  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog', { hidden: true });
+  const dialog = screen.getByRole<HTMLDialogElement>('dialog', { hidden: true });
   dialog.showModal = () => {
     dialog.open = true;
   };
@@ -84,6 +85,34 @@ it('squash merges only the confirmed PR revision and keeps the saved review', as
   ]);
 });
 
+it.each([
+  [211, 208],
+  [199, 205],
+  [211, null],
+])('returns from merging #%s to the surviving PR or empty heading (%s)', async (number, target) => {
+  const api = setup();
+  if (!target) {
+    const { projects } = await api.dashboard();
+    const { pulls } = await api.openPulls({ project: 'demo', page: '1' });
+    writeMockDb({ projects, pulls: [pulls[0]] });
+  }
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Merge PR #' + number });
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  expect(screen.getByRole('alertdialog')).toBe(dialog);
+  await closeDialog(dialog, 'cancel');
+  expect(document.activeElement).toBe(button);
+  await fireEvent.click(button);
+  await closeDialog(dialog, 'confirm');
+  const outcome = await screen.findByText('Squash merged PR #' + number, { exact: false });
+  const next = target
+    ? screen.getByRole('button', { name: 'Review PR #' + target }).closest('article')
+    : screen.getByText('No open PRs targeting release/next');
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(next?.getAttribute('aria-describedby')).toBe(outcome.id);
+});
+
 it('disables merge on drafts and when the PR list is stale', async () => {
   const api = setup();
   const list = await api.openPulls({ project: 'demo', page: '1' });
@@ -128,6 +157,27 @@ it('refuses to merge a different revision after confirmation in the mock', async
       base: pr.base,
     }),
   ).rejects.toThrow('PR or target changed');
+});
+
+it('announces a single explicit Board sync including when the project list is unchanged', async () => {
+  const api = setup();
+  const waiting = deferred<Awaited<ReturnType<typeof api.projectsSynced>>>();
+  const sync = vi.spyOn(api, 'projectsSynced').mockReturnValueOnce(waiting.promise);
+  render(App, { api });
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Sync Board' });
+  await fireEvent.click(button);
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  expect(button.textContent).toMatch(/Syncing/);
+  await fireEvent.click(button);
+  expect(sync).toHaveBeenCalledTimes(1);
+  waiting.resolve({ ok: true, count: 2 });
+  expect((await screen.findByText(/Board synced.*2 projects/)).getAttribute('role')).toBe('status');
+  await waitFor(() => expect(button.disabled).toBe(false));
+  sync.mockRejectedValueOnce(new Error('internal exception'));
+  await fireEvent.click(button);
+  expect(await screen.findByText(/Could not sync Board.*Sync Board again/)).toBeTruthy();
+  expect(screen.queryByText(/Board synced/)).toBeNull();
+  expect(screen.queryByText(/internal exception/)).toBeNull();
 });
 
 it('shows Board setup before scanning', async () => {
@@ -185,6 +235,38 @@ it('keeps the PR dialog open while settings load and lets the owner retry a fail
   await screen.findByText('Reviewed d8f3b240');
 });
 
+it('keeps workflow changes and the keyboard-readable cost in a single review form', async () => {
+  const api = setup();
+  const configuration = await api.configuration();
+  const { workflows } = configuration.settings;
+  workflows.push({
+    ...workflows[0],
+    name: 'Offline report',
+    id: 'private',
+    overrides: { posting: 'never' },
+  });
+  writeMockDb({ projects: (await api.dashboard()).projects, configuration });
+  const start = vi.spyOn(api, 'workflowStarted');
+  render(App, { api });
+  const opener = await screen.findByRole('button', { name: 'Review PR #211' });
+  const dialog = reviewDialog();
+  await fireEvent.click(opener);
+  expect(screen.getByRole('dialog', { name: 'Review PR #211?' })).toBe(dialog);
+  expect(dialog.dataset.purpose).toBe('form');
+  const body = within(dialog).getByRole('region', { name: /review details/i });
+  expect(body.tabIndex).toBe(0);
+  expect(body.textContent).toMatch(/Estimated AI calls/);
+  expect(body.textContent).toContain('Pana AI');
+  await fireEvent.change(within(body).getByLabelText('Workflow for this review'), {
+    target: { value: 'private' },
+  });
+  expect(body.textContent).toContain('stays private');
+  expect(within(dialog).getByRole('button', { name: 'Start review' })).toBeTruthy();
+  await closeDialog(dialog, '');
+  expect(start).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(opener);
+});
+
 it('reviews only on request and displays evidence as text', async () => {
   const api = setup();
   const history = vi.spyOn(api, 'reviewHistory');
@@ -223,6 +305,7 @@ it('reviews only on request and displays evidence as text', async () => {
     number: 211,
     workflow: 'standard',
     revision: 0,
+    approval: expect.any(String),
     retry: 0,
   });
   expect(await screen.findByText('Reviewed d8f3b240')).toBeTruthy();
@@ -259,6 +342,53 @@ it('offers a retry for failed reads', async () => {
   api.dashboard = vi.fn().mockRejectedValue(new Error('offline'));
   render(App, { api });
   expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+it('keeps repository errors and edits with the affected project across navigation', async () => {
+  const api = setup();
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Repository settings'));
+  const repo = screen.getByLabelText<HTMLInputElement>('GitHub repository');
+  await fireEvent.input(repo, { target: { value: 'invalid' } });
+  await fireEvent.click(screen.getByText('Save settings'));
+  const error = await screen.findByText(/Enter a GitHub repository as owner/);
+  expect(repo.closest('details')?.open).toBe(true);
+  expect(document.activeElement).toBe(repo);
+  expect(repo.getAttribute('aria-invalid')).toBe('true');
+  expect(repo.getAttribute('aria-describedby')).toContain(error.id);
+  await fireEvent.input(repo, { target: { value: 'edited/name' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Open PRs' }));
+  const restored = await screen.findByLabelText<HTMLInputElement>('GitHub repository');
+  expect(restored.value).toBe('edited/name');
+  expect(restored.closest('details')?.open).toBe(true);
+  expect(restored.getAttribute('aria-invalid')).not.toBe('true');
+});
+
+it('keeps an actionable repository error when both the write and the refresh fail', async () => {
+  const api = setup();
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Repository settings'));
+  vi.spyOn(api, 'projectSaved').mockRejectedValueOnce(new Error('Request failed: 500'));
+  vi.spyOn(api, 'dashboard').mockRejectedValueOnce(new Error('internal transport exception'));
+  const field = screen.getByLabelText<HTMLInputElement>('GitHub repository');
+  await fireEvent.input(field, { target: { value: 'other/app' } });
+  await fireEvent.click(screen.getByText('Save settings'));
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(
+    await within(field.closest('form')!).findByText(/could not confirm.*repository/i),
+  ).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/500|exception/);
+  await fireEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(
+      false,
+    ),
+  );
+  expect(field.value).toBe('other/app');
+  await fireEvent.click(screen.getByText('Save settings'));
+  await screen.findByText('APP · other/app');
+  expect(screen.queryByText(/could not confirm.*repository/i)).toBeNull();
 });
 
 it('saves just the repository mapping and reloads the PR list', async () => {
@@ -298,6 +428,7 @@ it('shows the reviewed SHA and replaces repeat review with a check for changed i
     number: 208,
     workflow: 'standard',
     revision: 0,
+    approval: expect.any(String),
     retry: 0,
   });
   await waitFor(() =>
@@ -353,6 +484,7 @@ it('retries a posted complete review with unverified CI only after confirmation'
     project: 'demo',
     repository: 'example/workspace',
     number: 205,
+    approval: expect.any(String),
     retry: 3,
     workflow: 'standard',
     revision: 0,
@@ -391,6 +523,7 @@ it.each([
       project: 'demo',
       repository: 'example/workspace',
       number: 208,
+      approval: expect.any(String),
       retry: 4,
       workflow: 'standard',
       revision: config.revision,
@@ -449,6 +582,7 @@ it('retries a confirmed partial review and keeps its previous report', async () 
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
+    approval: expect.any(String),
     retry: 4,
     workflow: 'standard',
     revision: 0,
@@ -494,6 +628,26 @@ it('explains why a previous Paco confirmation cannot cover a different commit', 
   expect(screen.queryByRole('button', { name: 'Recheck CI' })).toBeNull();
 });
 
+it('rejects changed review inputs, refreshes the row and requires a fresh decision', async () => {
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const { pulls } = await api.openPulls({ project: 'demo', page: '1' });
+  render(App, { api });
+  const review = await screen.findByRole('button', { name: 'Review PR #211' });
+  const dialog = reviewDialog();
+  await fireEvent.click(review);
+  Object.assign(pulls[0], { head: 'e'.repeat(40), title: 'Changed PR', ticket: 'APP-111' });
+  writeMockDb({ projects, pulls });
+  await closeDialog(dialog, 'confirm');
+  await screen.findByText('Changed PR');
+  expect((await api.dashboard()).projects[0].reviews.some((r) => r.number === 211)).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'Review PR #211' }));
+  expect(dialog.textContent).toContain('APP-111');
+  expect(dialog.textContent).toContain('eeeeeeee');
+  await closeDialog(dialog, 'confirm');
+  await screen.findByText('Reviewed eeeeeeee');
+});
+
 it('starts a fresh review on a new commit after confirmation', async () => {
   const api = setup();
   const start = vi.spyOn(api, 'workflowStarted').mockResolvedValue({ ok: true, run: 'demo' });
@@ -516,6 +670,7 @@ it('starts a fresh review on a new commit after confirmation', async () => {
     repository: 'example/workspace',
     workflow: 'standard',
     revision: 0,
+    approval: expect.any(String),
     retry: 0,
   });
 });
@@ -661,6 +816,84 @@ it('distinguishes reviewed risks, severity and observed CI from missing checks',
   ]) {
     expect(screen.getByText(label)).toBeTruthy();
   }
+});
+
+it('keeps an edited comment across CI, Settings and Cancel and reconciles changed review text', async () => {
+  enableConfirmations();
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.number === 205)!;
+  row.result.publication = 'pending';
+  delete row.result.comment_id;
+  row.result.draft_body = 'Generated result';
+  writeMockDb({ projects });
+  const publish = vi.spyOn(api, 'publicationDecided');
+  const history = vi.spyOn(api, 'reviewHistory');
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Review details for #205'));
+  const field = () => screen.findByLabelText<HTMLTextAreaElement>('GitHub comment');
+  const text = 'Keep my edits.\n  Including this line.';
+  await fireEvent.input(await field(), { target: { value: text } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Recheck CI' }));
+  await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+  await screen.findByText('GitHub checks');
+  expect((await field()).value).toBe(text);
+  await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Open PRs' }));
+  expect((await field()).value).toBe(text);
+  await waitFor(() =>
+    expect(screen.getByText<HTMLButtonElement>('Publish comment').disabled).toBe(false),
+  );
+  await fireEvent.click(screen.getByText('Publish comment'));
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'cancel');
+  expect(publish).not.toHaveBeenCalled();
+  row.result.ci!.checked = 99;
+  row.result.draft_body = 'New CI result';
+  writeMockDb({ projects });
+  await fireEvent(document, new Event('visibilitychange'));
+  await screen.findByText('New CI result');
+  expect((await field()).value).toBe(text);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Publish comment' }).disabled).toBe(
+    true,
+  );
+  await fireEvent.click(screen.getByText('Keep my edits'));
+  await fireEvent.click(screen.getByText('Publish comment'));
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+  await waitFor(() => expect(screen.queryByLabelText('GitHub comment')).toBeNull());
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ review: row.id, publish: true, body: text });
+});
+
+it('keeps comment edits on the exact review and discards them after Keep private succeeds', async () => {
+  enableConfirmations();
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.number === 205)!;
+  row.result.publication = 'pending';
+  row.result.draft_body = 'Initial draft';
+  delete row.result.comment_id;
+  writeMockDb({ projects });
+  const decide = vi.spyOn(api, 'publicationDecided');
+  render(App, { api });
+  const open = async () => {
+    await fireEvent.click(await screen.findByText('Review details for #205'));
+    return screen.findByLabelText<HTMLTextAreaElement>('GitHub comment');
+  };
+  await fireEvent.input(await open(), { target: { value: 'For the first review only' } });
+  const first = row.id;
+  row.id = 600;
+  row.result.draft_body = 'A different review';
+  writeMockDb({ projects });
+  await fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.queryByLabelText('GitHub comment')).toBeNull());
+  const other = await open();
+  expect(other.value).toBe('A different review');
+  await fireEvent.input(other, { target: { value: 'Discard this draft' } });
+  await fireEvent.click(screen.getByText('Keep private'));
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+  await waitFor(() => expect(screen.queryByLabelText('GitHub comment')).toBeNull());
+  expect(decide).toHaveBeenCalledExactlyOnceWith({ review: row.id, publish: false, body: '' });
+  expect(row.id).not.toBe(first);
+  expect(document.body.textContent).not.toContain('Discard this draft');
 });
 
 it('refreshes only GitHub checks without starting a review', async () => {
@@ -1050,7 +1283,7 @@ it('saves workflow overrides without changing global review policy', async () =>
   expect(result.settings.defaults.posting).toBe('always');
 });
 
-async function openNewConnection(api: ReturnType<typeof setup>) {
+function enableConfirmations() {
   const show = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -1058,6 +1291,10 @@ async function openNewConnection(api: ReturnType<typeof setup>) {
   onTestFinished(() => {
     HTMLDialogElement.prototype.showModal = show;
   });
+}
+
+async function openNewConnection(api: ReturnType<typeof setup>) {
+  enableConfirmations();
   render(App, { api });
   await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
   await fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
@@ -1247,12 +1484,15 @@ it.each([
 it('keeps reviews started on the screen quiet in chat', async () => {
   const sdk = Trick({ id: 'com.test' });
   const events = vi.spyOn(sdk, 'sendEvent');
-  await createApi(sdk).workflowStarted({
+  const api = createApi(sdk);
+  const { pulls } = await api.openPulls({ project: 'demo', page: '1' });
+  await api.workflowStarted({
     project: 'demo',
     repository: 'example/workspace',
     number: 211,
     workflow: 'standard',
     revision: 0,
+    approval: pulls[0].approval,
     retry: 0,
   });
   expect(events).toHaveBeenCalledWith(

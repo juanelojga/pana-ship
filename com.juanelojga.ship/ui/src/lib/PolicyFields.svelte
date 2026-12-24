@@ -1,6 +1,9 @@
 <script lang="ts">
+  import FieldError from './FieldError.svelte';
+  import { invalid, type FieldError as Issue } from './validation';
   import { severityLabels, postingLabels, ciLabels, type Policy } from './settings';
-  let { values, defaults }: { values: Partial<Policy>; defaults?: Policy } = $props();
+  let { values, defaults, issue }: { values: Partial<Policy>; defaults?: Policy; issue?: Issue } =
+    $props();
   const fields = [
     { key: 'severity', label: 'Blocking severity', options: severityLabels },
     { key: 'posting', label: 'GitHub comments', options: postingLabels },
@@ -36,6 +39,7 @@
       <div class="pana-text-input">
         <input
           id="ship-review-language"
+          {...invalid(issue, 'ship-review-language')}
           class="pana-text-input__input"
           maxlength="80"
           placeholder={defaults ? 'Global · ' + defaults.language : 'Auto, English, Español…'}
@@ -43,6 +47,7 @@
           oninput={(e) => update('language', e.currentTarget.value)}
         />
       </div>
+      <FieldError error={issue} field="ship-review-language" />
     </div>
   </div>
 </div>
@@ -75,6 +80,7 @@
       <div class="pana-text-area">
         <textarea
           id="ship-additional-file-exclusions"
+          {...invalid(issue, 'ship-additional-file-exclusions')}
           class="pana-text-area__control"
           rows="3"
           placeholder="generated/*"
@@ -83,6 +89,7 @@
             (values.exclusions = e.currentTarget.value ? e.currentTarget.value.split('\n') : [])}
         ></textarea>
       </div>
+      <FieldError error={issue} field="ship-additional-file-exclusions" />
     </div>
   </div>
   <p class="meta">

@@ -1,9 +1,15 @@
 <script lang="ts">
+  import FieldError from './FieldError.svelte';
+  import { invalid, type FieldError as Issue } from './validation';
   import { untrack } from 'svelte';
   import type { Provider } from './settings';
 
-  let { provider, value = $bindable() }: { provider: Provider; value: string } = $props();
-  const id = $props.id();
+  let {
+    provider,
+    value = $bindable(),
+    id,
+    issue,
+  }: { provider: Provider; value: string; id: string; issue?: Issue } = $props();
   const models = $derived(provider.models ?? [provider.model]);
   let custom = $state(untrack(() => !!value && !models.includes(value)));
 </script>
@@ -35,12 +41,14 @@
         <div class="pana-text-input">
           <input
             {id}
+            {...invalid(issue, id)}
             class="pana-text-input__input"
             maxlength="180"
             bind:value
             placeholder={provider.model}
           />
         </div>
+        <FieldError error={issue} field={id} />
       </div>
     </div>
   {/if}

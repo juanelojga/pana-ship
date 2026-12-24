@@ -1,4 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
+import { connectionProblem } from '../lib/connection';
 import { directPaco, canRetry, hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 import type { Project, Pull, Review } from '../lib/api';
@@ -82,7 +83,7 @@ interface Db {
   retry?: { review: number; started: number; updated: Review };
   merged?: string[];
   projects: Project[];
-  pulls?: Pull[];
+  pulls?: Omit<Pull, 'approval'>[];
   requests?: Record<
     string,
     {
@@ -226,6 +227,24 @@ function availablePulls(db: Db, repository: string) {
   return (db.pulls ?? openPulls).filter(
     (pr) => !db.merged?.includes(repository.toLowerCase() + '#' + pr.number),
   );
+}
+
+// Opaque to the GUI, just like the revision fingerprint supplied by the host.
+function approvedPull(project: Project, pr: Omit<Pull, 'approval'>): Pull {
+  const { number, head, base, title, ticket, draft } = pr;
+  return {
+    ...pr,
+    approval: JSON.stringify([
+      project.id,
+      project.repository,
+      number,
+      head,
+      base,
+      title,
+      ticket,
+      draft,
+    ]),
+  };
 }
 
 function requestState(db: Db, project: Project, row: Review) {
@@ -383,7 +402,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       return {
         ok: true,
         repository: p.repository,
-        pulls: Number(page) === 1 ? availablePulls(db, p.repository) : [],
+        pulls:
+          Number(page) === 1
+            ? availablePulls(db, p.repository).map((pr) => approvedPull(p, pr))
+            : [],
         more: false,
       };
     },
@@ -430,7 +452,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       Object.assign(p, { repository, error: '' });
       return { ok: true };
     },
-    pr_review_started: (db, { project, repository, number, refresh }) => {
+    pr_review_started: (db, { project, repository, number, refresh, approval }) => {
       if (project === undefined) return { ok: false, error: 'Missing project.' };
       if (typeof project !== 'string') return { ok: false, error: 'project must be text.' };
       if (repository === undefined) return { ok: false, error: 'Missing repository.' };
@@ -445,7 +467,12 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.repository !== repository || db.projects.some((x) => x.run))
         return { ok: false, error: 'Choose a connected project with no review running.' };
-      const pr = availablePulls(db, p.repository).find((r) => r.number === number);
+      const listed = availablePulls(db, p.repository).find((r) => r.number === number);
+      const pr = listed && approvedPull(p, listed);
+      if (pr && approval !== pr.approval) {
+        p.error = 'PR changed. Check the latest revision and confirm the review again.';
+        return { ok: true, run: 'demo' };
+      }
       const old = p.reviews.find((r) => r.number === number && r.current);
       p.error = pr ? '' : 'Choose an open PR targeting release/next.';
       if (pr) {
@@ -618,29 +645,18 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         models = [],
         format,
       } = JSON.parse(String(provider)) as Provider;
-      const old = state.providers.find((p) => p.id === id);
-      const secret = String(key).trim();
-      if (!secret && (!old || old.base !== base || old.format !== format))
-        return { ok: false, error: 'Enter a key for this endpoint.' };
-      const validModel = (value: string) =>
-        typeof value === 'string' && !!value.trim() && value.length <= 180 && !value.includes('\0');
-      if (!Array.isArray(models) || !models.every(validModel))
-        return { ok: false, error: 'Enter valid model IDs.' };
-      if ((!test || model) && !validModel(model)) return { ok: false, error: 'Enter a model ID.' };
-      if (secret && [name, base, model, ...models].some((value) => value.includes(secret)))
-        return { ok: false, error: 'Keep the key out of connection details.' };
-      if (!base.startsWith('https://'))
-        return {
-          ok: false,
-          error: 'Use a public HTTPS base URL without credentials or query parameters.',
-        };
-      if (!name.trim() || state.providers.some((p) => p.id !== id && p.name === name))
-        return { ok: false, error: 'Enter a unique connection name.' };
+      const problem = connectionProblem(
+        { id, name, base, model, models, format },
+        state.providers,
+        String(key),
+        !!test && !model,
+      );
+      if (problem) return { ok: false, error: problem.message };
       if (test) return { ok: true, models: model ? [model] : ['demo-fast', 'demo-pro'] };
       const saved = {
         id: id || crypto.randomUUID(),
         name,
-        base,
+        base: base.replace(/\/+$/, ''),
         model,
         models: [...new Set([model, ...models])],
         format,
@@ -661,6 +677,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           ok: false,
           error: 'Reassign the default and workflow steps before removing this connection.',
         };
+      if (!state.providers.some((p) => p.id === provider))
+        return { ok: false, error: 'Select a saved connection.' };
       state.providers = state.providers.filter((p) => p.id !== provider);
       state.revision++;
       return { ok: true };
@@ -672,6 +690,18 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (input.revision !== state.revision) return conflict;
       const plan = preview(state, String(input.workflow));
       if (!plan) return { ok: false, error: 'Select a saved workflow.' };
+      const project = db.projects.find(
+        (p) => p.id === input.project && p.repository === input.repository,
+      );
+      if (!project?.repository || db.projects.some((p) => p.run))
+        return { ok: false, error: 'Choose a connected project with no review running.' };
+      const pull = availablePulls(db, project.repository).find((r) => r.number === input.number);
+      if (!pull || approvedPull(project, pull).approval !== input.approval) {
+        project.error = pull
+          ? 'PR changed. Check the latest revision and confirm the review again.'
+          : 'Choose an open PR targeting release/next.';
+        return { ok: true, run: 'demo' };
+      }
       const out = input.retry
         ? handlers.event.partial_review_retried(db, { review: input.retry })
         : handlers.event.pr_review_started(db, { ...input, refresh: true });
@@ -680,7 +710,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         : db.projects
             .find((p) => p.id === input.project)
             ?.reviews.find((r) => r.current && r.number === input.number);
-      if (row && state.revision) {
+      if (row && state.revision && !project.error) {
         const result = row.result;
         result.policy = plan.policy;
         result.workflow = plan.workflow.name;

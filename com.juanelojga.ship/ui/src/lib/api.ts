@@ -123,6 +123,7 @@ export type DashboardReply = Result & { projects: Project[]; revision?: number }
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
 export type Pull = {
+  approval: string;
   number: number;
   head: string;
   base: string;
@@ -162,6 +163,7 @@ export function createApi(trick: TrickSdk) {
       repository: string;
       number: number;
       refresh: boolean;
+      approval: string;
     }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
@@ -177,7 +179,7 @@ export function createApi(trick: TrickSdk) {
       try {
         await trick.notify(message, { spawnSession: true, showChat: true });
       } catch {
-        throw new Error(
+        throw new HandlerError(
           'Could not open Pana chat. Ask Pana about Ship review ' + input.review + '.',
         );
       }
@@ -205,6 +207,7 @@ export function createApi(trick: TrickSdk) {
       revision: number;
       workflow: string;
       retry: number;
+      approval: string;
       // The screen shows progress, so only reviews started from chat wake Pana when they end.
     }) =>
       call(
@@ -228,7 +231,7 @@ export function createApi(trick: TrickSdk) {
           { spawnSession: true, showChat: false },
         );
       } catch {
-        throw new Error(
+        throw new HandlerError(
           'Could not confirm Pana received the request. Check Pana chat and Slack before trying again.',
         );
       }

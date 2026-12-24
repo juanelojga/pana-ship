@@ -13,9 +13,13 @@ Open **Settings** from Open PRs, even before you sync Board. New installations u
 5. **Workflows** lets you order steps within each phase. Optional failures produce warnings. A required failure blocks PASS, as does a chunk with no successful assessment. All findings count. Only validation steps may revise earlier findings, with reasons preserved in history. Sharing previous findings can send information between providers. Once-per-review steps receive the complete selected diff and may fail if it exceeds input limits.
 6. **Projects** assigns saved workflows. Choose another workflow in the review dialog for just that run. In **Workflows**, choose a connection on a step and use **Model override** to pick a saved model or enter a custom ID. A step uses one model at a time. Removing a saved choice keeps existing overrides as custom IDs. A three-chunk PR with two per-chunk steps and one final step needs seven calls before failures or reuse.
 
+Settings keeps unfinished edits in memory when you switch sections or go Back. Choose **Open PRs** and **Discard** to clear them. Closing or reloading the page clears unsaved edits, including keys. If a save succeeds but the next read fails, choose **Reload settings**. This reads the saved result without sending another verification request.
+
 ## Start and publish
 
 Choose **Review** for one PR, check the destination and confirm. If setup is incomplete, the dialog keeps the PR in view. Choose **Configure provider**, select a default provider under **Defaults**, save and return to **Open PRs**. If loading failed, choose **Reload settings** in the dialog. The Standard workflow sends changes, selected source context and ticket requirements to the selected models. With Always, each new assessment posts one GitHub comment visible to PR readers. Ask first lets you edit the wording in Review details or keep it private. Never keeps results in Ship. Edits do not change the assessment. Listing and CI refresh use no model calls. The GitHub connection needs PR, contents, checks and status read access and write permission to comment.
+
+Check the PR title, ticket, head and target revision in the review dialog. If the PR changes before the worker starts, Ship stops before any model calls or comments. Check the refreshed row and confirm again.
 
 ## Review from Pana chat
 
@@ -42,6 +46,8 @@ The list shows the short SHA of the last reviewed commit. Ship stores the full S
 Choose **Review**, then select **Retry review** in the dialog to start over. This option is off by default and appears on any current review with confirmed publication, pending approval or private status, including **CI unverified**, partial, blocked and no reviewable changes. Check the revision and publication policy and confirm the retry. In chat, ask Pana to “Retry the review on APP PR #12 and post again”. Ship checks the live revision, fetches the file list again and runs a fresh assessment even when the inputs match. Selected providers may charge per call. The workflow controls publication and Ship keeps previous results. Sensitive or unreadable files can still require manual inspection. To refresh only GitHub checks, use **Recheck CI** in **Review details**.
 
 Choose **Review** for a new revision or to retry a blocked attempt. If posting failed, check GitHub before retrying. With Always, Ship can post the saved report without spending more AI credits. An uncertain Ask first delivery is never reposted from the cache. Reports from before comment support stay private and require a new assessment before posting. An interrupted worker can be retried after 30 minutes of inactivity. Dashboard reads are local. Ask Pana for a saved review of a closed PR.
+
+With **Ask first**, Ship keeps your edited comment for that review through CI rechecks and visits to Settings. If the generated comment changes, compare it with your edits and choose **Keep my edits** or **Use updated comment**. Only **Publish comment** sends the text to GitHub. **Keep private** discards the draft.
 
 ## Request fixes on Slack
 
@@ -80,3 +86,7 @@ The dashboard reserves **Ready** for verified CI. **Ready for review** requires 
 Open a completed review and choose **Recheck CI** to refresh that snapshot in Ship without making model calls. This leaves PR comments unchanged. Changed review inputs require a new review. Earlier reviews without CI evidence need a fresh review before they can show Ready.
 
 The [optional browser, visual and coverage workflow](verification/README.md) runs in the target repository. Adapt its tests, thresholds and approved screenshots there. Ship displays the reported check results. An absent optional category says **Not reported** and does not by itself block Ready. A reported failure does.
+
+## Browser regression tests
+
+Run `node --test com.juanelojga.ship/tests/e2e/ship.e2e.mjs` at the repo root with Playwright Chromium installed. The tests start a local Vite server with sample data and isolated browser contexts. They cover keyboard navigation, scrollable review details, narrow layouts and project menu cleanup.

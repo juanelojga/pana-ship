@@ -1,13 +1,16 @@
 <script lang="ts">
+  import FieldError from './FieldError.svelte';
+  import { invalid, type FieldError as Issue } from './validation';
   import { type Provider, type Settings, type Step, type Workflow, providerName } from './settings';
   import PolicyFields from './PolicyFields.svelte';
   import Icon from './Icon.svelte';
   import StepModel from './StepModel.svelte';
   let {
     settings,
+    issue,
     workflow,
     providers,
-  }: { settings: Settings; workflow: Workflow; providers: Provider[] } = $props();
+  }: { settings: Settings; issue?: Issue; workflow: Workflow; providers: Provider[] } = $props();
   const flags = [
     ['enabled', 'Enabled'],
     ['required', 'Required'],
@@ -55,11 +58,13 @@
     <div class="pana-text-input">
       <input
         id="ship-workflow-name"
+        {...invalid(issue, 'ship-workflow-name')}
         class="pana-text-input__input"
         maxlength="80"
         bind:value={workflow.name}
       />
     </div>
+    <FieldError error={issue} field="ship-workflow-name" />
   </div>
 </div>
 {#each ['chunk', 'once'] as phase (phase)}
@@ -69,11 +74,14 @@
     <button
       type="button"
       class="pana-button pana-button--secondary pana-button--sm"
+      id={timing === 'chunk' ? 'ship-add-step' : undefined}
+      {...invalid(issue, timing === 'chunk' ? 'ship-add-step' : '')}
       onclick={() => add(timing)}
     >
       + Add step
     </button>
   </div>
+  {#if timing === 'chunk'}<FieldError error={issue} field="ship-add-step" />{/if}
   {#each workflow.steps as step, i (step)}
     {#if step.phase === timing}
       {@const skill = settings.skills.find((s) => s.id === step.skill)}
@@ -116,16 +124,19 @@
             </label>
             {#if step.provider && provider}
               {#key step.provider}
-                <StepModel {provider} bind:value={step.model} />
+                <StepModel {issue} id="ship-step-{i}-model" {provider} bind:value={step.model} />
               {/key}
             {/if}
           </div>
           <div class="policy-fields">
             {#each flags as [key, label] (key)}
+              {@const id = 'ship-step-' + i + '-' + key}
               <div class="pana-checkbox-input">
                 <label class="pana-checkbox-input__row">
                   <input
                     type="checkbox"
+                    {id}
+                    {...invalid(issue, id)}
                     class="pana-checkbox"
                     checked={step[key]}
                     disabled={key === 'previous' && step.validation}
@@ -135,6 +146,7 @@
                     <span class="pana-checkbox-input__label">{label}</span>
                   </span>
                 </label>
+                <FieldError error={issue} field={id} />
               </div>
             {/each}
           </div>
@@ -199,4 +211,4 @@
     Use global defaults
   </button>
 </div>
-<PolicyFields values={workflow.overrides} defaults={settings.defaults} />
+<PolicyFields {issue} values={workflow.overrides} defaults={settings.defaults} />

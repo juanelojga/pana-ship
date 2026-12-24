@@ -1,0 +1,152 @@
+// Browser-only behavior that jsdom cannot measure. Always use Vite's isolated mock SDK.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+let browser;
+let server;
+before(async () => {
+  const root = fileURLToPath(new URL('../../ui/', import.meta.url));
+  server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  await server.listen();
+  browser = await chromium.launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function open(t, width = 320, height = 568) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(5000);
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0]);
+  await button(page, 'Review PR #211').waitFor();
+  return page;
+}
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+test('project selection keeps a single listbox, its active option and trigger focus', async (t) => {
+  const page = await open(t);
+  const picker = page.locator('#project');
+  for (const key of ['End', 'Home', 'End', 'Home']) {
+    await picker.press('Enter');
+    await page.keyboard.press(key);
+    const option = await picker.getAttribute('aria-activedescendant');
+    assert.ok(option);
+    assert.equal(await page.locator('.pana-selector-layer').count(), 1);
+    assert.equal(await page.locator('#project-options').count(), 1);
+    assert(await page.locator('#project-options #' + option).isVisible());
+    await page.keyboard.press('Enter');
+    assert(await picker.evaluate((node) => node === document.activeElement));
+    await button(page, 'Settings').click();
+    await button(page, 'Open PRs').waitFor();
+    assert.equal(await page.locator('.pana-selector-layer').count(), 0);
+    await button(page, 'Open PRs').click();
+    await picker.waitFor();
+  }
+});
+
+test('long names, titles and expanded branches reflow in either theme', async (t) => {
+  const page = await open(t);
+  await page.evaluate(async () => {
+    const { Trick, writeMockDb } = await import('/src/dev/mock-sdk.ts');
+    const sdk = Trick({ id: 'com.juanelojga.ship' });
+    const { projects } = await sdk.query('dashboard');
+    const { pulls } = await sdk.query('open_pulls', { project: 'demo', page: '1' });
+    projects[0].repository = 'owner/' + 'a'.repeat(94);
+    projects[0].reviews[0].result.branch = 'b'.repeat(240);
+    pulls[0].title = 'T'.repeat(120);
+    writeMockDb({ projects, pulls });
+  });
+  for (const theme of ['light', 'dark']) {
+    await page.goto(server.resolvedUrls.local[0] + '?theme=' + theme);
+    await page.getByText('Review details for #208').click();
+    await page.getByText('GitHub checks', { exact: true }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    for (const action of ['Refresh PRs', 'Review PR #211', 'Merge PR #211']) {
+      const { x, width } = await button(page, action).boundingBox();
+      assert(x >= 0 && x + width <= 320, action);
+    }
+  }
+});
+
+test('the review form can be read and cancelled entirely from the keyboard', async (t) => {
+  const page = await open(t);
+  const opener = button(page, 'Review PR #211');
+  await opener.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/Estimated AI calls.*total/).waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  const details = dialog.getByRole('region', { name: /estimated cost/ });
+  assert(await details.evaluate((el) => el === document.activeElement));
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => {
+    const el = document.activeElement;
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  const { y, height } = await details.boundingBox();
+  for (const line of [
+    dialog.getByText('Pana AI', { exact: true }),
+    dialog.getByText(/Estimated AI calls/),
+  ]) {
+    const box = await line.boundingBox();
+    assert(box.y >= y && box.y + box.height <= y + height);
+  }
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'Review PR #211',
+  );
+});
+
+test('focus stays clear of the pending save bar in both Tab directions', async (t) => {
+  const page = await open(t, 375, 650);
+  for (const action of ['Settings', 'Skills', '+ New skill', 'Workflows'])
+    await button(page, action).click();
+  await button(page, '+ Add step').last().click();
+  for (const step of await page.locator('details.step summary').all()) await step.click();
+  const first = page.locator('details.step summary').first();
+  for (const viewport of [
+    { width: 375, height: 650 },
+    { width: 680, height: 860 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    if (viewport.width === 320)
+      await page.addStyleTag({
+        content: 'html, body, button, input, textarea, select { font-size: 150% !important }',
+      });
+    await first.focus();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      let reached = false;
+      for (let i = 0; i < 60 && !reached; i++) {
+        await page.keyboard.press(key);
+        const state = await page.evaluate(async () => {
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+          const el = document.activeElement;
+          const rect = el.getBoundingClientRect();
+          const bar = document.querySelector('.save-row');
+          return {
+            first: el === document.querySelector('details.step summary'),
+            save: bar.contains(el),
+            visible:
+              rect.top >= -1 &&
+              rect.bottom <= Math.min(innerHeight, bar.getBoundingClientRect().top) + 1,
+            control: el.id || el.tagName,
+          };
+        });
+        assert(state.save || state.visible, key + ' obscured ' + state.control);
+        reached = key === 'Tab' ? state.save : state.first;
+      }
+      assert(reached, key + ' could not traverse the form');
+    }
+  }
+});

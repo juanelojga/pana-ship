@@ -298,6 +298,7 @@ def open_pulls() -> Result:
             "title": pr["title"],
             "draft": pr["draft"],
             "ticket": board.ticket_key(row["prefix"], pr),
+            "approval": board.approval(project, repo, row["prefix"], pr),
         }
         for pr in items
         if pr["state"] == "open" and pr["base"]["ref"] == BASE
@@ -351,7 +352,10 @@ def start_review(
             ).fetchone()
         ):
             raise Fail("Review changed. Refresh the queue.")
-        config.capture(conn, run, project, workflow, revision)
+        approval = trick.payload("approval")
+        if not re.fullmatch("[0-9a-f]{64}", approval):
+            raise Fail("Refresh PRs and confirm the review again.")
+        config.capture(conn, run, project, workflow, revision, approval=approval)
         track(conn, run, notify=notify)
     return launch(run, number, f"retry:{retry}" if retry else str(int(refresh)))
 
@@ -1094,6 +1098,7 @@ def review_preflight() -> Result:
         "head": pr["head"]["sha"],
         "base": pr["base"]["sha"],
         "ticket": key,
+        "approval": board.approval(project["id"], project["repository"], project["prefix"], pr),
         "workflow": workflow,
         "revision": state["revision"],
         "models": models,

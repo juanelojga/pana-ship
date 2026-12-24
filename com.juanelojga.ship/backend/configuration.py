@@ -254,7 +254,14 @@ def snapshot(state: Data, project: str, selection: str = "") -> Data:
 
 
 def capture(
-    conn: Connection, run: str, project: str, selection: str = "", revision: int | None = None
+    conn: Connection,
+    run: str,
+    project: str,
+    selection: str = "",
+    revision: int | None = None,
+    *,
+    approval: str | None = None,
 ) -> None:
     resolved = snapshot(load(conn, revision), project, selection)
+    resolved["approval"] = approval
     conn.execute("INSERT INTO run_settings VALUES(?,?)", (run, json.dumps(resolved)))
