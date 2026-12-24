@@ -252,6 +252,23 @@ class Preflight(ChatCase):
         self.assertIsNone(self.preflight()["reuse"])
         self.assertFalse(self.ask("run_status", run=self.start(revision=revision))["reused"])
 
+    def test_retryable_matches_what_the_worker_accepts(self) -> None:
+        self.start()
+        original = self.host.pr
+        for changes, state in (
+            ({}, "done"),
+            ({"title": original["title"] + " again"}, "failed"),
+            ({"draft": not original["draft"]}, "failed"),
+            ({"base": {**original["base"], "sha": "e" * 40}}, "failed"),
+        ):
+            with self.subTest(changes=changes):
+                self.host.pr = {**original, **changes}
+                current = self.preflight()["current"]
+                self.assertEqual(current["head"], original["head"]["sha"])
+                self.assertEqual(current["retryable"], state == "done")
+                run = self.start(retry=current["id"])
+                self.assertEqual(self.ask("run_status", run=run)["state"], state)
+
     def test_names_each_blocker(self) -> None:
         original = self.host.pr
         for changes in ({"state": "closed"}, {"base": {"ref": "main", "sha": "c" * 40}}):
@@ -327,6 +344,17 @@ class Preflight(ChatCase):
         self.assertEqual((reply["reuse"], reply["current"]["id"]), (1, 2))
         self.assertEqual(reply["current"]["publication"], "posted")
         self.assertTrue(reply["comment_uncertain"])
+
+    def test_reusing_an_uncertain_comment_posts_it_again(self) -> None:
+        self.host.reject_comment = True
+        self.start()
+        self.host.reject_comment = False
+        reply = self.preflight()
+        self.assertEqual((reply["reuse"], reply["comment_uncertain"]), (1, True))
+        writes = len(self.host.writes)
+        self.start()  # SKILL.md warns the owner about this before starting.
+        self.assertEqual(len(self.host.writes), writes + 1)
+        self.assertFalse(self.preflight()["comment_uncertain"])
 
     def test_slow_services_skip_the_estimate(self) -> None:
         with patch("app.time.monotonic", side_effect=[0, 20]):

@@ -474,12 +474,17 @@ def matches_revision(
     )
 
 
-def check_review_revision(row: Row, pr: board.Data) -> None:
+def same_revision(row: Row, prefix: str, pr: board.Data) -> bool:
+    """Commit, base, branch, title, draft state and ticket are what the review saw."""
     result = json.loads(row["result"])
-    expected = (row["head"], row["base"], result["branch"], result["title"], result["draft"])
-    if not matches_revision(pr, row["number"], expected) or (
-        board.ticket_key(row["prefix"], pr) != result["ticket"]
-    ):
+    expected = tuple(result.get(k) for k in ("branch", "title", "draft"))
+    return matches_revision(pr, row["number"], (row["head"], row["base"], *expected)) and (
+        board.ticket_key(prefix, pr) == result.get("ticket")
+    )
+
+
+def check_review_revision(row: Row, pr: board.Data) -> None:
+    if not same_revision(row, row["prefix"], pr):
         raise Fail("PR changed. Refresh PRs and review the changes.")
 
 
@@ -1077,6 +1082,7 @@ def review_preflight() -> Result:
             "status": result["status"],
             "publication": result.get("publication"),
             "comment_id": result.get("comment_id"),
+            "retryable": same_revision(saved, project["prefix"], pr),
         }
     return {
         "project": project["id"],
