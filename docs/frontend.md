@@ -232,6 +232,14 @@ A deep link opens the trick at a specific view (`/tricks/<id>/?note=42`), for ex
 "links": { "note": "a note id, from list_notes" }
 ```
 
+The agent sends the link as a card that the person taps. It cannot force the screen open. [CODE, confirmed by Pana Dec 23 2026; tapping such a card is not checked yet]
+
+```bash
+send_trick.sh <id> --title "Groceries" --params '{"note":"42"}'
+```
+
+Outside Pana the same link is `https://app.heypana.ai/open/<id>?note=42`. A link should only open or select something, never change data.
+
 ## 8. The postMessage contract
 
 Everything the app and the iframe say to each other. **Always check `event.source === window.parent`** before acting on a message: a trick may embed other frames, and any of them can post to you. The SDK does this for its own messages. [SDK]

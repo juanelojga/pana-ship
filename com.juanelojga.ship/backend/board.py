@@ -55,6 +55,10 @@ def ticket_key(prefix: str, pr: Data) -> str:
     return matches[0] if len(set(matches)) == 1 else ""
 
 
+def revision(pr: Data) -> tuple[str, str, str, str, bool]:
+    return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
+
+
 BOARD_VIEWS = 2
 
 

@@ -193,9 +193,16 @@ export function changedSince(dir, base) {
   }
   const manifest = JSON.parse(readFileSync(join(dir, FILES.manifest), 'utf8'));
   // What ships to the host: the files Pana serves or runs, and the manifest itself.
-  const shipped = ['gui', 'backend', 'SKILL.md', 'scripts', 'install.sh', 'uninstall.sh'].map(
-    (f) => `${path}/${f}`,
-  );
+  // `references` holds the skill files SKILL.md sends the agent to.
+  const shipped = [
+    'gui',
+    'backend',
+    'SKILL.md',
+    'references',
+    'scripts',
+    'install.sh',
+    'uninstall.sh',
+  ].map((f) => `${path}/${f}`);
   // Tracked changes, plus new files not yet added to git.
   const filesChanged =
     git('diff', '--quiet', base, '--', ...shipped).status !== 0 ||

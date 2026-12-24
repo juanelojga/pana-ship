@@ -7,7 +7,7 @@ import { Trick, writeMockDb } from './dev/mock-sdk';
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  history.replaceState(null, '');
+  history.replaceState(null, '', '/');
 });
 
 const setup = () => createApi(Trick({ id: 'com.test' }));
@@ -1169,4 +1169,94 @@ it('only sends a direct key after confirming the named endpoint and keeps it out
   expect(state.providers[0].model).toBe('test-model');
   expect(JSON.stringify(state)).not.toContain('dummy-provider-key');
   expect(screen.queryByLabelText('API key')).toBeNull();
+});
+
+/** Open the screen from a card Pana sent, with every event and scroll recorded. */
+function openLink(query: string) {
+  history.replaceState(null, '', '/?' + query);
+  const sdk = Trick({ id: 'com.test' });
+  const events = vi.spyOn(sdk, 'sendEvent');
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  return { api: createApi(sdk), events, scroll };
+}
+
+it('opens the linked PR with its saved review and starts nothing', async () => {
+  const { api, events, scroll } = openLink('project=demo&pr=208');
+  const history = vi.spyOn(api, 'reviewHistory');
+  render(App, { api });
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+  expect(document.activeElement?.id).toBe('pr-208');
+  expect((await screen.findAllByText('src/invoices.py')).length).toBeGreaterThan(0);
+  expect(history).toHaveBeenCalledTimes(1);
+  // Later refreshes leave the person where they are.
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
+  await screen.findByRole('button', { name: 'Review PR #208' });
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(events).not.toHaveBeenCalled();
+});
+
+it('pages forward to the linked PR', async () => {
+  const { api, scroll } = openLink('project=demo&pr=208');
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  const pages = vi
+    .spyOn(api, 'openPulls')
+    .mockImplementation(async ({ page }) =>
+      page === '1'
+        ? { ...list, pulls: list.pulls.filter((p) => p.number !== 208), more: true }
+        : { ...list, pulls: list.pulls.filter((p) => p.number === 208), more: false },
+    );
+  render(App, { api });
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+  expect(document.activeElement?.id).toBe('pr-208');
+  expect(pages).toHaveBeenCalledTimes(2);
+});
+
+it('says when the linked PR is no longer open', async () => {
+  const { api, events, scroll } = openLink('project=demo&pr=9999');
+  render(App, { api });
+  expect(await screen.findByText(/PR #9999 is not open/)).toBeTruthy();
+  // The notice goes away once the PR shows up in a refreshed list.
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  vi.spyOn(api, 'openPulls').mockResolvedValue({
+    ...list,
+    pulls: [{ ...list.pulls[0], number: 9999 }, ...list.pulls],
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh PRs' }));
+  await screen.findByRole('button', { name: 'Review PR #9999' });
+  expect(screen.queryByText(/is not open/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Review PR #208' })).toBeTruthy();
+  expect(scroll).not.toHaveBeenCalled();
+  expect(events).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['project=unknown&pr=208', true],
+  ['project=demo&pr=abc', true],
+  ['pr=208', false],
+])('falls back to the normal screen for the unusable link %s', async (query, notice) => {
+  const { api, events, scroll } = openLink(query);
+  render(App, { api });
+  expect(await screen.findByRole('button', { name: 'Review PR #208' })).toBeTruthy();
+  expect(screen.queryByText(/is not open/)).toBeNull();
+  expect(!!screen.queryByText(/could not find the PR in that link/)).toBe(notice);
+  expect(scroll).not.toHaveBeenCalled();
+  expect(events).not.toHaveBeenCalled();
+});
+
+it('keeps reviews started on the screen quiet in chat', async () => {
+  const sdk = Trick({ id: 'com.test' });
+  const events = vi.spyOn(sdk, 'sendEvent');
+  await createApi(sdk).workflowStarted({
+    project: 'demo',
+    repository: 'example/workspace',
+    number: 211,
+    workflow: 'standard',
+    revision: 0,
+    retry: 0,
+  });
+  expect(events).toHaveBeenCalledWith(
+    'workflow_started',
+    expect.objectContaining({ notify: false }),
+  );
 });

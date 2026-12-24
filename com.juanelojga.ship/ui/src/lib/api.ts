@@ -205,7 +205,11 @@ export function createApi(trick: TrickSdk) {
       revision: number;
       workflow: string;
       retry: number;
-    }) => call(trick.sendEvent<Result & { run: string }>('workflow_started', input)),
+      // The screen shows progress, so only reviews started from chat wake Pana when they end.
+    }) =>
+      call(
+        trick.sendEvent<Result & { run: string }>('workflow_started', { ...input, notify: false }),
+      ),
     publicationDecided: (input: { review: number; publish: boolean; body: string }) =>
       call(trick.sendEvent<Result>('publication_decided', input)),
     reviewEstimate: (input: {

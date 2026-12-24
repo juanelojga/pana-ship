@@ -265,7 +265,18 @@ Build the static binary on your laptop (`cargo build --release --target x86_64-u
 - `trick.query('get_note', { id: '3' })` → `GET /tricks/<id>/_api/queries/get_note?id=3` [CODE routes; SDK mapping INF]
 - `trick.sendEvent('note_added', { text })` → `POST /tricks/<id>/_api/events/note_added` with a JSON body [CODE routes; SDK mapping INF]
 - **The agent** calls the same endpoints from chat, guided by `SKILL.md`. Document every event and query there (name, fields, what it does, when to use it): that is how Pana knows the trick exists and how to use it. [DOC]
+- **How the agent calls a handler:** there is no dedicated tool. It runs `curl` from its shell. A handler's `{"ok": false}` still comes back as HTTP 200, so say in `SKILL.md` that the body decides. [CODE, confirmed by Pana Dec 23 2026]
+
+  ```bash
+  curl -s -X POST localhost:8443/tricks/<id>/_api/events/<name> -H 'Content-Type: application/json' -d '<json>'
+  curl -s 'http://localhost:8443/tricks/<id>/_api/queries/<name>?<params>'
+  ```
+
+- **How `SKILL.md` reaches the agent:** a fresh chat loads only the frontmatter `description`, the file's location and the manifest `links`. The agent opens the body when it needs it. Keep the description on one line, because only that line is read, and use the words a person would say. Pana found no length limit on either. [CODE, confirmed by Pana Dec 23 2026]
+- **Extra skill files:** put long or rare instructions in Markdown files such as `references/<topic>.md`, and say in `SKILL.md` when to open each. Nothing lists or loads them otherwise. The validator accepts them and Backstage installs the whole trick folder. [CODE, confirmed by Pana Dec 23 2026; a real install with `references/` is not checked yet]
+- **Chat or GUI?** A handler cannot tell them apart: `TRICK_CALLER_ROLE` is `owner` for both, and the SDK's `X-Trick-Interface` header is not passed on. Add an event field if it matters, and use it as a preference, never as a permission, since any local caller can fake it. [CODE, confirmed by Pana Dec 23 2026]
 - **Waking the agent:** a handler can POST `{"msg": "..."}` (max 500 characters, 1 s debounce) to `/_api/notify`. [CODE]
+- **Which session a notification reaches:** a running session gets it with its conversation intact. One that ended under 2 hours ago is normally resumed. Otherwise a fresh session starts with recent messages only. So put every ID the agent needs in the message. The agent can then write to the person in chat. [CODE, confirmed by Pana Dec 23 2026; not run end to end]
 - **Shared tricks:** guests' calls (GUI or their Pana) run in the host's folder, against the host's data, with the `TRICK_CALLER_*` values above. Enforce per-guest limits yourself from `TRICK_CALLER_EMAIL` or `TRICK_CALLER_ID`. A revoked share fails with 410 on the next call. [CODE]
 
 ## 6. Secrets, scheduling, network, sandbox
