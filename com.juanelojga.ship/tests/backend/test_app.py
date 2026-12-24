@@ -317,6 +317,7 @@ class Ship(ShipCase):
                     self.assertFalse(self.call("paco_conflict_confirmed", **fields)["ok"])
             self.assertEqual(self.call("paco_conflict_confirmed", **fields), {"ok": True})
             self.assertTrue(listed()["conflict_confirmed"])
+            self.assertEqual(self.call("dashboard")["projects"][0]["conflict_count"], 1)
             self.assertFalse(self.call("paco_conflict_confirmed", **fields)["ok"])
             self.assertFalse(draft()["ok"])
             self.assertEqual(host.writes, [])

@@ -211,6 +211,7 @@
     failed: boolean;
     mergeError?: string;
     merging?: number;
+    conflictCount?: number;
   } | null>(null);
   let currentList = $derived(
     listing && listing.project === project?.id && listing.repository === project?.repository
@@ -218,13 +219,13 @@
       : null,
   );
 
-  const openedConflictDrafts = new SvelteSet<string>();
+  const requestedConflictDrafts = new SvelteSet<string>();
   async function draftConflict(pr: Pull) {
     if (pacoWait || pr.conflict_confirmed || !pr.conflicts) return;
     const target = targetFor(pr.number);
     const input = { project: target.project, number: String(pr.number), approval: pr.approval };
     if (await store.act('conflict', () => api.pacoConflictDraft(input), target))
-      openedConflictDrafts.add(input.approval);
+      requestedConflictDrafts.add(input.approval);
   }
 
   const reviewWait = $derived(
@@ -254,6 +255,13 @@
   $effect(() => {
     if (!project?.repository) listing = null;
     else if (!currentList) void listPulls(1);
+    else if (
+      !currentList.loading &&
+      !store.busy &&
+      currentList.conflictCount !== project.conflict_count &&
+      currentList.data?.pulls.some((p) => p.conflicts && !p.conflict_confirmed)
+    )
+      void listPulls(currentList.page);
   });
 
   async function listPulls(page: number) {
@@ -262,6 +270,7 @@
       project: project.id,
       repository: project.repository,
       page: currentList?.page ?? 1,
+      conflictCount: project.conflict_count,
       data: currentList?.data,
       loading: true,
       failed: currentList?.failed ?? false,
@@ -279,7 +288,22 @@
       if (request === currentList && store.failure?.action === 'conflict')
         store.failure = undefined;
       request.page = page;
+      const focused = document.activeElement;
+      const row = focused?.closest('.conflict-request')?.closest('article');
       request.data = data;
+      if (row && focused) {
+        await tick();
+        if (
+          !focused.isConnected &&
+          request === currentList &&
+          document.activeElement === document.body
+        ) {
+          const next = row.isConnected
+            ? row
+            : document.querySelector<HTMLElement>('.pull, #empty-prs');
+          next?.focus({ preventScroll: true });
+        }
+      }
     } catch {
       request.failed = true;
     } finally {
@@ -1483,14 +1507,13 @@
                           : ''}
                       {@const current = saved && !outdated(saved, pr) ? saved : undefined}
                       {@const direct = current && directPaco(project, current)}
-                      {@const showFixes =
-                        !pr.conflicts || (current && (!pacoRestriction(current) || current.paco))}
                       {@const needsReview =
                         !current || !canRetry(current) || current.result.status === 'blocked'}
                       {@const changed = saved && !current}
                       {@const restriction = changed
                         ? previousReview(saved, pr, verdict(saved)[0])
                         : pacoRestriction(current)}
+                      {@const showFixes = !pr.conflicts || !restriction || current?.paco}
                       {@const mustWait =
                         reviewWait && (needsReview || (current?.paco === 'pending' && project.run))}
                       {@const disabledReason = mustWait
@@ -1556,9 +1579,9 @@
                               {#if pr.conflict_confirmed}
                                 Conflict request confirmed. Check Pana chat for delivery and refresh
                                 PRs after the fix.
-                              {:else if openedConflictDrafts.has(pr.approval)}
-                                Draft opened in Pana. Confirm the conflict request there before
-                                sending it to Slack.
+                              {:else if requestedConflictDrafts.has(pr.approval)}
+                                Check Pana chat to confirm the Slack message. If no draft appears,
+                                ask Pana for the conflict draft for PR #{pr.number}.
                               {:else}
                                 Resolve conflicts with release/next before merging. Confirm the
                                 separate Slack draft in Pana.

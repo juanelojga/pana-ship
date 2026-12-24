@@ -407,6 +407,10 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       ok: true,
       projects: db.projects.map((p) => ({
         ...p,
+        conflict_count:
+          db.conflictConfirmations?.filter((key) =>
+            key.startsWith(p.repository.toLowerCase() + ':'),
+          ).length ?? 0,
         active_pr: p.active_pr ?? null,
         phase: p.phase ?? null,
         reviews: p.reviews

@@ -108,6 +108,7 @@ export interface Review {
   };
 }
 export interface Project {
+  conflict_count?: number;
   id: string;
   prefix: string;
   repository: string;

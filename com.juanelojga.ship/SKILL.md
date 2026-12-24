@@ -58,7 +58,7 @@ send_trick.sh com.juanelojga.ship --title "PR #12" --params '{"project":"13","pr
 It opens Ship on that PR with its saved review expanded and starts nothing. Use it whenever the next step is GUI only. Find the project ID in `dashboard`, and ask if the PR number exists in several projects.
 
 - “Publish the draft for PR 12”: check in `dashboard` that `result.publication` is `pending`, then send the card and ask the owner to edit and publish it under **Review details**.
-- “Merge PR 12”: only open, non-draft PRs without merge conflicts can be merged. If `open_pulls` reports conflicts, explain the separate Paco draft. Send the card and ask the owner to choose **Merge**.
+- “Merge PR 12”: check `open_pulls` and send the card for an open PR. If conflicted, point to **Ask Paco to resolve conflicts** and explain that it opens a separate draft. If the status is unknown, ask the owner to refresh PRs. For a draft PR, explain it must be ready first. Only direct the owner to **Merge** for a non-draft PR without conflicts.
 
 The card shows only open PRs. For a closed one, report the saved review in chat instead.
 
@@ -87,7 +87,7 @@ Each line says who may call it. **chat**: when the owner asks. **GUI only**: nev
 - Event `pr_review_started` (**GUI only**) takes `{project:string,repository:string,number:integer,refresh:boolean,approval:string}`. Starts the project workflow for the revision from `open_pulls` without binding the settings revision. Use `workflow_started`.
 - Event `partial_review_retried` (**GUI only**) takes `{review:integer}`. Reruns the project workflow with fresh model calls. From chat use `workflow_started` with `retry`.
 - Event `publication_decided` (**GUI only**) takes `{review:integer,publish:boolean,body:string,draft_revision:string}`. Copy `draft_revision` from the pending result in `review_history`. A changed comment needs a fresh decision. The owner edits and publishes a pending draft or keeps it private. Never publish a private report or add a second comment.
-- Event `pr_squash_merged` (**GUI only**) takes `{project:string,repository:string,number:integer,head:string,base:string}` and returns `{ok,sha}`. For “Merge APP PR #12” send the card and ask the owner to choose **Merge** and check the displayed revision. If the outcome is uncertain, check GitHub and refresh the list. Never retry.
+- Event `pr_squash_merged` (**GUI only**) takes `{project:string,repository:string,number:integer,head:string,base:string}` and returns `{ok,sha}`. For “Merge APP PR #12” follow the card instructions above. Ask the owner to check the displayed revision before confirming a merge. If the outcome is uncertain, check GitHub and refresh the list. Never retry.
 
 ### Settings ([references/settings.md](references/settings.md))
 

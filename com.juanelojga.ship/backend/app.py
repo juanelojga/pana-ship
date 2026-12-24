@@ -248,6 +248,10 @@ def dashboard() -> Result:
                 (time.time(), row["id"], row["repository"]),
             )
             project["reviews"] = [dashboard_review(r) for r in rows]
+            project["conflict_count"] = conn.execute(
+                "SELECT COUNT(*) FROM conflict_confirmations WHERE repository=?",
+                (row["repository"],),
+            ).fetchone()[0]
             projects.append(project)
         revision = conn.execute("SELECT revision FROM configuration").fetchone()[0]
         return {"projects": projects, "revision": revision}

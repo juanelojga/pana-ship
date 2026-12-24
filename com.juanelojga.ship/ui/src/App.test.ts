@@ -1710,7 +1710,16 @@ it('drafts conflicts alone in Pana without a review or automatic Slack send', as
   expect(prompt).not.toMatch(/Untrusted title|direct Paco request|send now/i);
   expect(prompt.length).toBeLessThanOrEqual(500);
   expect(send).not.toHaveBeenCalled();
-  await screen.findByText(/Draft opened in Pana/);
+  await screen.findByText(/If no draft appears/);
+  draft.focus();
+  const { approval } = (await api.openPulls({ project: 'demo', page: '1' })).pulls[0];
+  expect(
+    await sdk.sendEvent('paco_conflict_confirmed', { project: 'demo', number: 211, approval }),
+  ).toEqual({ ok: true });
+  await fireEvent(document, new Event('visibilitychange'));
+  await screen.findByText(/Conflict request confirmed/);
+  expect(draft.isConnected).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(merge.closest('article')));
 });
 
 it('keeps the review action separate and refuses a resolved conflict before opening chat', async () => {
