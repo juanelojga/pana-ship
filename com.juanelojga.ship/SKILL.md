@@ -49,7 +49,7 @@ For a “Ship review ended” message, or when the owner asks how a review is go
 
 ## Open a PR in Ship
 
-Send a trick card with the params `project` (the Board ID, not the prefix) and `pr` (the number):
+Send a trick card with the params `project` (the Board ID, not the prefix) and `pr` (the number). Use the ID of the Ship you are working with: a Preview build is `com.juanelojga.ship.beta`, also in the handler URLs.
 
 ```bash
 send_trick.sh com.juanelojga.ship --title "PR #12" --params '{"project":"13","pr":"12"}'
