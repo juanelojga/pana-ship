@@ -108,7 +108,16 @@
     window.addEventListener('popstate', restoreView);
     return () => window.removeEventListener('popstate', restoreView);
   });
-  let selected = $state('');
+  // A card Pana sends opens one PR. It selects once, starts nothing and is then forgotten.
+  // Read both names literally: Pana's validator compares them with `links` in the manifest.
+  const linked = {
+    project: new URLSearchParams(location.search).get('project') ?? '',
+    pr: Number(new URLSearchParams(location.search).get('pr')),
+  };
+  let link = $state(linked.project ? linked : null);
+  let badLink = $state(false);
+  let notOpen = $state<number>();
+  let selected = $state(linked.project);
   let project = $derived(store.projects.find((p) => p.id === selected) ?? store.projects[0]);
   let options = $derived(
     store.projects.map((p) => ({
@@ -193,6 +202,38 @@
       request.loading = false;
     }
   }
+  $effect(() => {
+    if (!link || !project) return;
+    const { pr } = link;
+    if (project.id !== link.project || !project.repository || !Number.isInteger(pr) || pr < 1) {
+      link = null;
+      badLink = true;
+      return;
+    }
+    if (!currentList?.data || currentList.loading || currentList.failed) return;
+    const { data, page } = currentList;
+    if (data.pulls.some((p) => p.number === pr)) {
+      link = null;
+      void reveal(pr);
+    } else if (data.more) void listPulls(page + 1);
+    else {
+      link = null;
+      notOpen = pr;
+      if (page > 1) void listPulls(1);
+    }
+  });
+
+  async function reveal(pr: number) {
+    const saved = reviews.find((r) => r.number === pr);
+    if (saved) {
+      loadReview(saved.id);
+      expanded.add(saved.id);
+    }
+    await tick();
+    const row = document.getElementById('pr-' + pr);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'start' });
+  }
   let error = $derived(store.error || project?.error);
   const when = (seconds: number) =>
     new Date(seconds * 1000).toLocaleString(undefined, {
@@ -259,6 +300,9 @@
   }
   function choose(value: string) {
     merged = null;
+    link = null;
+    notOpen = undefined;
+    badLink = false;
     selected = value;
     store.error = '';
   }
@@ -984,6 +1028,7 @@
           </div>
         </div>
       {:else if project}
+        {#if badLink}<p role="status">Ship could not find the PR in that link.</p>{/if}
         <div class="panel stack">
           <div class="toolbar">
             {#key JSON.stringify(options) + project.id}
@@ -1063,6 +1108,12 @@
               <code>{merged.sha.slice(0, 8)}</code>
             </p>
           {/if}
+          {#if notOpen && !currentList?.data?.pulls.some((p) => p.number === notOpen)}
+            <p role="status">
+              PR #{notOpen} is not open on <code>release/next</code> in {project.repository}. Ask
+              Pana for its saved review.
+            </p>
+          {/if}
           {#if currentList}
             {#if currentList.mergeError}<p role="alert">{currentList.mergeError}</p>{/if}
             {#if currentList.loading}
@@ -1122,7 +1173,12 @@
                           ? 'This PR changed. Review the latest revision first.'
                           : disabledReason}
                       {@const noteId = 'next-' + pr.number}
-                      <article class="pull panel" aria-labelledby={'pr-title-' + pr.number}>
+                      <article
+                        class="pull panel"
+                        id={'pr-' + pr.number}
+                        tabindex="-1"
+                        aria-labelledby={'pr-title-' + pr.number}
+                      >
                         <div class="identity">
                           <div class="references meta">
                             <a

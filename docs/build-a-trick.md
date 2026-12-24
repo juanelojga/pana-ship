@@ -194,7 +194,7 @@ Update `mock.add` to call your own event. It plays the agent: it adds an item fr
 
 ## 8. Write SKILL.md
 
-`SKILL.md` is the only thing Pana reads about your trick. Write one line per event and query: what it does, the fields, what it returns, and **when to use it**. Add one line on what the screen shows.
+`SKILL.md` is where Pana learns about your trick. A fresh chat loads only its `description`, so write that in the words a person would use. Move long or rare instructions to `references/<topic>.md` and say when to open each ([backend §5](backend.md#5-how-the-gui-and-the-agent-call-it)). Write one line per event and query: what it does, the fields, what it returns, and **when to use it**. Add one line on what the screen shows.
 
 ```markdown
 - Event `todo_added` `{ text: string }`: add a todo. Use when the user says "add … to my list" or "remind me to …".

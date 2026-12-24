@@ -5,6 +5,10 @@
   "icon": "hugeicons:security-check",
   "entrypoint": "gui/index.html",
   "app_support_dir": "com.juanelojga.ship",
+  "links": {
+    "project": "Board ID, from dashboard",
+    "pr": "PR number, from open_pulls"
+  },
   "events": {
     "projects_synced": { "schema": {}, "handler": "scripts/run.sh" },
     "project_saved": {
@@ -57,7 +61,8 @@
         "number": "integer",
         "revision": "integer",
         "workflow": "string",
-        "retry": "integer"
+        "retry": "integer",
+        "notify": "boolean"
       },
       "handler": "scripts/run.sh"
     },
@@ -98,6 +103,16 @@
         "number": "string",
         "workflow": "string"
       },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "run_status": {
+      "params": { "run": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    },
+    "review_preflight": {
+      "params": { "project": "string", "number": "string", "workflow": "string" },
       "handler": "scripts/run.sh",
       "returns": "object"
     }

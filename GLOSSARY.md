@@ -80,6 +80,9 @@ Ship's assessment of the code, Markdown and text changes in one selected pull re
 **Verdict**:
 Ship’s conclusion for a reviewed revision. A complete **Review** earns **PASS** if no active finding meets the saved blocking threshold and the saved CI policy is satisfied. By default, Medium and higher findings and reported CI failures block PASS. All other outcomes are **NOT PASS**.
 
+**Run**:
+One attempt to produce a **Review**, from start to finish. It ends with its own review, a reused one or none, so a failed run never stands for an earlier **Review**.
+
 **Partial review**:
 A **Review** with an incomplete GitHub file list or at least one unassessed change in code, Markdown or text. It cannot receive a PASS. The owner can retry the review or inspect the remaining changes manually.
 

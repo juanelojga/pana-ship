@@ -22,7 +22,9 @@ BOARDS = {
 }
 
 
-class Ship(unittest.TestCase):
+class ShipCase(unittest.TestCase):
+    """An owner with two Board projects, one connected to acme/app."""
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -42,6 +44,8 @@ class Ship(unittest.TestCase):
             {"ok": True},
         )
 
+
+class Ship(ShipCase):
     def test_squash_only_selected_pr_at_confirmed_revision(self) -> None:
         self.setup_project()
         host = Host(self)
@@ -1341,6 +1345,7 @@ class Ship(unittest.TestCase):
                 workflow="standard",
                 revision=1,
                 retry=0,
+                notify=False,
             )["run"]
             settings["skills"][0]["instructions"] = "A newer instruction"
             self.assertTrue(
@@ -1536,7 +1541,7 @@ class Ship(unittest.TestCase):
 
 
 class Host:
-    def __init__(self, test: Ship) -> None:
+    def __init__(self, test: ShipCase) -> None:
         self.test = test
         self.ticket = "APP-1"
         self.diffs = self.jobs = 0

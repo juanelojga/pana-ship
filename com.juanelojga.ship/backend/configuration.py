@@ -218,10 +218,8 @@ def validate(data: Data, connections: list[Data]) -> None:
         validate_steps(workflow["steps"], skills, providers)
 
 
-def capture(
-    conn: Connection, run: str, project: str, selection: str = "", revision: int | None = None
-) -> None:
-    state = load(conn, revision)
+def snapshot(state: Data, project: str, selection: str = "") -> Data:
+    """The resolved workflow for one review: steps, models and policy. Reads only."""
     settings = state["settings"]
     if not settings["provider"]:
         raise Fail("Choose a default provider in Settings before reviewing.")
@@ -247,10 +245,16 @@ def capture(
                     "model": step["model"] or provider["model"],
                 }
             )
-    snapshot = {
+    return {
         "id": choice,
         "name": workflow["name"],
         "steps": steps,
         "policy": {**settings["defaults"], **workflow["overrides"]},
     }
-    conn.execute("INSERT INTO run_settings VALUES(?,?)", (run, json.dumps(snapshot)))
+
+
+def capture(
+    conn: Connection, run: str, project: str, selection: str = "", revision: int | None = None
+) -> None:
+    resolved = snapshot(load(conn, revision), project, selection)
+    conn.execute("INSERT INTO run_settings VALUES(?,?)", (run, json.dumps(resolved)))

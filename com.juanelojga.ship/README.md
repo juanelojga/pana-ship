@@ -17,6 +17,14 @@ Open **Settings** from Open PRs, even before you sync Board. New installations u
 
 Choose **Review** for one PR, check the destination and confirm. If setup is incomplete, the dialog keeps the PR in view. Choose **Configure provider**, select a default provider under **Defaults**, save and return to **Open PRs**. If loading failed, choose **Reload settings** in the dialog. The Standard workflow sends changes, selected source context and ticket requirements to the selected models. With Always, each new assessment posts one GitHub comment visible to PR readers. Ask first lets you edit the wording in Review details or keep it private. Never keeps results in Ship. Edits do not change the assessment. Listing and CI refresh use no model calls. The GitHub connection needs PR, contents, checks and status read access and write permission to comment.
 
+## Review from Pana chat
+
+Ask Pana to “review PR 12 in ARE”. Pana checks the PR, ticket, workflow and models first and tells you about anything that blocks the review. Asking for a review also approves its model calls and the workflow's posting policy for that PR. Pana asks again only for a retry, an earlier comment it cannot confirm or an unclear request.
+
+Pana messages you when a review you started from chat ends, whether it worked or failed. Reviews started in Ship stay quiet, because the screen shows their progress. If the host stops the review worker, no message arrives. Ask Pana how the review is going.
+
+Pana can send a card that opens Ship on one PR with its saved review expanded. A card never starts, publishes or merges anything. Publishing a draft and merging stay in Ship.
+
 ## Squash and merge
 
 Choose **Merge** on one open, non-draft PR. Check the repository, PR number, title, revision and Ship verdict. Choose **Cancel** to leave the PR open or **Squash and merge** to combine the changes into one commit on `release/next` and close the PR. Review status is informational. You can merge without a Ship review or with outstanding findings if GitHub permits it.

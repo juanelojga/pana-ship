@@ -195,6 +195,7 @@ class Handlers(unittest.TestCase):
             revision=0,
             workflow="standard",
             retry=0,
+            notify=True,
         )
         self.assertEqual(
             reply, {"ok": False, "error": "Choose a connected project with no review running."}
@@ -246,6 +247,16 @@ class Handlers(unittest.TestCase):
                 self.run_handler("EVENT", event),
                 {"ok": False, "error": "Only the owner can use Ship."},
             )
+
+    def test_run_status_replies(self) -> None:
+        reply = self.run_handler("QUERY", "run_status", run="x")
+        self.assertEqual(reply, {"ok": False, "error": "Unknown review run."})
+
+    def test_review_preflight_replies(self) -> None:
+        reply = self.run_handler(
+            "QUERY", "review_preflight", project="APP", number="4", workflow="@default"
+        )
+        self.assertEqual(reply, {"ok": False, "error": "Choose a connected project."})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

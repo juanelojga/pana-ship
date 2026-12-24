@@ -18,6 +18,7 @@ import configuration as config
 import pana_jobs
 import patches
 import providers
+import reuse
 import review_comment
 import services
 from pana_trick import Fail, Result, Trick
@@ -84,6 +85,15 @@ ALTER TABLE projects ADD COLUMN push_fixes INTEGER NOT NULL DEFAULT 0;
         expires INTEGER NOT NULL, slack_ts TEXT
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS runs(
+        run TEXT PRIMARY KEY, project TEXT NOT NULL, repository TEXT NOT NULL,
+        number INTEGER NOT NULL, started INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'running', review INTEGER REFERENCES reviews(id),
+        reused INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
+        notify INTEGER NOT NULL DEFAULT 0, wake_error TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 
@@ -101,6 +111,8 @@ trick = ShipTrick(MIGRATIONS)
 LEASE = 1800
 BASE = "release/next"
 PAGE = 100
+SLOW = 12  # Seconds. Pana stops a handler at 30.
+UNCERTAIN = ("sending", "unconfirmed")
 
 
 def owner() -> None:
@@ -186,6 +198,12 @@ def dashboard_review(row: Row) -> board.Data:
     return review
 
 
+def progress(phase: str | None) -> dict[str, str | None]:
+    """The worker stores "reviewing 2/3": a phase and an optional chunk."""
+    name, _, chunk = (phase or "").partition(" ")
+    return {"phase": name or None, **({"chunk": chunk} if chunk else {})}
+
+
 @trick.handler("dashboard")
 def dashboard() -> Result:
     owner()
@@ -204,8 +222,7 @@ def dashboard() -> Result:
                         else "Review interrupted. Start again to resume."
                     ),
                 )
-            if project["phase"] and " " in project["phase"]:
-                project["phase"], project["chunk"] = project["phase"].split(" ", 1)
+            project.update(progress(project["phase"]))
             rows = conn.execute(
                 """SELECT r.id,r.number,r.head,r.base,r.created,1 AS current,
                 CASE WHEN f.state='queued' AND s.expires<=? THEN 'earlier_draft'
@@ -294,8 +311,22 @@ def pr_review_started() -> Result:
     return start_review(trick.payload("refresh", bool))
 
 
+def track(conn: Connection, run: str, *, notify: bool = False) -> None:
+    """Remember the run after the project is claimed: `projects` forgets it when it ends."""
+    conn.execute(
+        """INSERT INTO runs(run,project,repository,number,started,notify)
+        SELECT run,id,repository,active_pr,updated,? FROM projects WHERE run=?""",
+        (notify, run),
+    )
+
+
 def start_review(
-    refresh: bool, workflow: str = "", revision: int | None = None, retry: int = 0
+    refresh: bool,
+    workflow: str = "",
+    revision: int | None = None,
+    retry: int = 0,
+    *,
+    notify: bool = False,
 ) -> Result:
     project = trick.payload("project")
     repository = trick.payload("repository")
@@ -321,6 +352,7 @@ def start_review(
         ):
             raise Fail("Review changed. Refresh the queue.")
         config.capture(conn, run, project, workflow, revision)
+        track(conn, run, notify=notify)
     return launch(run, number, f"retry:{retry}" if retry else str(int(refresh)))
 
 
@@ -342,10 +374,12 @@ def launch(run: str, number: int, mode: str) -> Result:
             stderr=subprocess.DEVNULL,
         )
     except OSError:
+        error = "Could not start the review worker."
         with trick.db() as conn:
+            conn.execute("UPDATE runs SET state='failed',error=? WHERE run=?", (error, run))
             conn.execute("DELETE FROM run_settings WHERE run=?", (run,))
             conn.execute("UPDATE projects SET run='',active_pr=NULL,phase=NULL WHERE run=?", (run,))
-        raise Fail("Could not start the review worker.") from None
+        raise Fail(error) from None
     return {"run": run}
 
 
@@ -399,6 +433,7 @@ def launch_saved_review(*, retry: bool) -> Result:
             raise Fail(f"Select a current {kind} review and wait for any running review.")
         if retry:
             config.capture(conn, run, selected["project"])
+        track(conn, run)
     return launch(run, selected["number"], f"retry:{review}" if retry else "ci")
 
 
@@ -428,10 +463,6 @@ def fix_review(conn: Connection, review: int) -> Row:
     raise Fail("Choose a posted review with blocking findings.")
 
 
-def revision(pr: board.Data) -> tuple[str, str, str, str, bool]:
-    return (pr["head"]["sha"], pr["base"]["sha"], pr["head"]["ref"], pr["title"], pr["draft"])
-
-
 def matches_revision(
     pr: board.Data, number: int, expected: tuple[str, str, str, str, bool]
 ) -> bool:
@@ -439,7 +470,7 @@ def matches_revision(
         pr["state"] == "open"
         and pr["number"] == number
         and pr["base"]["ref"] == BASE
-        and revision(pr) == expected
+        and board.revision(pr) == expected
     )
 
 
@@ -672,6 +703,7 @@ def workflow_started() -> Result:
         trick.payload("workflow"),
         trick.payload("revision", int),
         trick.payload("retry", int),
+        notify=trick.payload("notify", bool),
     )
 
 
@@ -743,6 +775,31 @@ def deliver_comment(root: str, number: int, review: int, body: str, *, timeout: 
     return int(reply["id"])
 
 
+def estimate(
+    repo: str, number: int, policy: board.Data, steps: list[board.Data]
+) -> tuple[int, int]:
+    """Fresh model calls for this PR, from its GitHub patches."""
+    changes = services.github(
+        f"/repos/{repo}/pulls/{number}/files?per_page={PAGE}&page=1", timeout=8
+    )
+    if not isinstance(changes, list) or len(changes) >= PAGE:
+        raise Fail("Estimate unavailable for large PRs.")
+    diff = {}
+    for change in changes:
+        item = patches.reviewable_change(change)
+        if item and not any(
+            ignored(change.get(k, ""), policy["exclusions"])
+            for k in ("filename", "previous_filename")
+        ):
+            diff[item["filename"]] = {
+                "patch": item.get("patch") or "",
+                "from": item.get("previous_filename"),
+            }
+    count = len(patches.chunks(diff))
+    calls = sum(count if s["phase"] == "chunk" else 1 for s in steps if s["enabled"] and count)
+    return calls, count
+
+
 @trick.handler("review_estimate")
 def review_estimate() -> Result:
     owner()
@@ -765,25 +822,8 @@ def review_estimate() -> Result:
     if not workflow:
         raise Fail("Select a saved workflow.")
     policy = {**settings["defaults"], **workflow["overrides"]}
-    changes = services.github(f"/repos/{repo}/pulls/{number}/files?per_page={PAGE}&page=1")
-    if not isinstance(changes, list) or len(changes) >= PAGE:
-        raise Fail("Estimate unavailable for large PRs.")
-    diff = {}
-    for change in changes:
-        item = patches.reviewable_change(change)
-        if item and not any(
-            ignored(change.get(k, ""), policy["exclusions"])
-            for k in ("filename", "previous_filename")
-        ):
-            diff[item["filename"]] = {
-                "patch": item.get("patch") or "",
-                "from": item.get("previous_filename"),
-            }
-    count = len(patches.chunks(diff))
-    calls = sum(
-        count if s["phase"] == "chunk" else 1 for s in workflow["steps"] if s["enabled"] and count
-    )
-    return {"calls": calls, "chunks": count, "revision": state["revision"]}
+    calls, chunks = estimate(repo, number, policy, workflow["steps"])
+    return {"calls": calls, "chunks": chunks, "revision": state["revision"]}
 
 
 def area_message(row: Row) -> str:
@@ -891,6 +931,175 @@ def paco_sent() -> Result:
             raise Fail(NO_REQUEST)
         conn.execute("UPDATE paco_sends SET slack_ts=? WHERE request=?", (ts, request))
     return None
+
+
+@trick.handler("run_status")
+def run_status() -> Result:
+    owner()
+    with trick.db() as conn:
+        run = conn.execute(
+            """SELECT r.*,p.phase,p.run=r.run AND p.updated>? AS live
+            FROM runs r LEFT JOIN projects p ON p.id=r.project WHERE r.run=?""",
+            (time.time() - LEASE, trick.param("run")),
+        ).fetchone()
+        if not run:
+            raise Fail("Unknown review run.")
+        row = conn.execute("SELECT * FROM reviews WHERE id=?", (run["review"],)).fetchone()
+    running = run["state"] == "running"
+    status: board.Data = {
+        "state": "interrupted" if running and not run["live"] else run["state"],
+        **{k: run[k] for k in ("project", "repository", "number", "review", "error", "wake_error")},
+        "reused": bool(run["reused"]),
+        **progress(run["phase"] if running and run["live"] else None),
+    }
+    if row:
+        result = saved_review(row)["result"]
+        status["head"] = row["head"]
+        for key in ("status", "reason", "ticket", "severity", "publication", "comment_id"):
+            status[key] = result.get(key)
+    return status
+
+
+def chosen_project(conn: Connection, choice: str) -> board.Data:
+    """A Board ID, or the prefix people say: "ARE"."""
+    row = conn.execute(
+        "SELECT * FROM projects WHERE active=1 AND (id=? OR prefix=?) ORDER BY id=? DESC",
+        (choice, choice.upper(), choice),
+    ).fetchone()
+    if not row:
+        raise Fail("Choose a connected project.")
+    if not row["repository"]:
+        raise Fail(f"{row['prefix']} has no GitHub repository. Connect one.")
+    return dict(row)
+
+
+def chosen_workflow(settings: board.Data, project: str, choice: str) -> str:
+    """An ID, a name, or @default for the one assigned to the project."""
+    if choice == "@default":
+        return str(settings["projects"].get(project, settings["workflow"]))
+    names = {w["name"].strip().casefold(): w["id"] for w in settings["workflows"]}
+    ids = {w["id"] for w in settings["workflows"]}
+    found = choice if choice in ids else names.get(choice.strip().casefold())
+    if not found:
+        raise Fail("Select a saved workflow.")
+    return str(found)
+
+
+def ticket_blocker(tickets: board.Tickets, key: str) -> str:
+    if not key:
+        return "Include one Board ticket key in the PR title or branch."
+    try:
+        tickets.get(key)
+    except Fail as exc:
+        return exc.message
+    return ""
+
+
+def destinations(steps: list[board.Data]) -> tuple[list[str], list[str]]:
+    """Where the review inputs go, and which connections lost their key."""
+    models, lost = [], []
+    for step in steps:
+        p = step["provider"]
+        direct = p["format"] != "pana"
+        models.append(f"{p['name']} · {step['model']}" if direct else p["name"])
+        if direct and not providers.secret_path(trick.data_dir, p).is_file():
+            lost.append(f"Reconnect {p['name']} in Settings. Its key is missing.")
+    return list(dict.fromkeys(models)), list(dict.fromkeys(lost))
+
+
+def fresh_calls(repository: str, number: int, snapshot: board.Data) -> int | None:
+    """None when the PR is too large to size from one page of files."""
+    try:
+        return estimate(repository, number, snapshot["policy"], snapshot["steps"])[0]
+    except Fail:
+        return None
+
+
+@trick.handler("review_preflight")
+def review_preflight() -> Result:
+    """Everything the agent needs before workflow_started. Never writes or calls a model."""
+    owner()
+    started = time.monotonic()
+    number = trick.param("number", int)
+    if number < 1:
+        raise Fail("Choose a positive PR number.")
+    with trick.db() as conn:
+        project = chosen_project(conn, trick.param("project").strip())
+        state = config.load(conn)
+        busy = conn.execute(
+            "SELECT repository,active_pr FROM projects WHERE run!='' AND updated>?",
+            (time.time() - LEASE,),
+        ).fetchone()
+        saved = conn.execute(
+            """SELECT r.* FROM reviews r JOIN queue q ON q.review=r.id
+            WHERE q.project=? AND q.repository=? AND q.number=?""",
+            (project["id"], project["repository"], number),
+        ).fetchone()
+    settings = state["settings"]
+    workflow = chosen_workflow(settings, project["id"], trick.param("workflow"))
+    blockers = []
+    if busy:
+        blockers.append(
+            f"Ship is reviewing {busy['repository']} #{busy['active_pr']}. Wait for it to finish."
+        )
+    snapshot = None
+    try:
+        snapshot = config.snapshot(state, project["id"], workflow)
+    except Fail as exc:
+        blockers.append(exc.message)
+    models, lost = destinations(snapshot["steps"] if snapshot else [])
+    blockers += lost
+    pr = services.github(f"/repos/{project['repository']}/pulls/{number}", timeout=8)
+    key = board.ticket_key(project["prefix"], pr)
+    calls = match = None
+    if pr["state"] != "open" or pr["base"]["ref"] != BASE:
+        blockers.append("Choose an open PR targeting release/next.")
+    else:
+        tickets = board.Tickets(project["id"], timeout=3)
+        blocker = ticket_blocker(tickets, key)
+        if blocker:
+            blockers.append(blocker)
+        if snapshot:
+            if not blocker:
+                match = reuse.matching_review(
+                    trick, {**project, "snapshot": snapshot}, pr, tickets, ci_only=False
+                )
+            if match:
+                calls = 0
+            elif time.monotonic() - started < SLOW:  # Blockers matter more than the estimate.
+                calls = fresh_calls(project["repository"], number, snapshot)
+    current = None
+    if saved:
+        result = saved_review(saved)["result"]
+        current = {
+            "id": saved["id"],
+            "head": saved["head"],
+            "status": result["status"],
+            "publication": result.get("publication"),
+            "comment_id": result.get("comment_id"),
+        }
+    return {
+        "project": project["id"],
+        "prefix": project["prefix"],
+        "repository": project["repository"],
+        "number": number,
+        "title": pr["title"],
+        "draft": pr["draft"],
+        "head": pr["head"]["sha"],
+        "base": pr["base"]["sha"],
+        "ticket": key,
+        "workflow": workflow,
+        "revision": state["revision"],
+        "models": models,
+        "posting": snapshot["policy"]["posting"] if snapshot else None,
+        "calls": calls,
+        "reuse": match[0] if match else None,
+        "current": current,
+        "comment_uncertain": any(
+            r and r.get("publication") in UNCERTAIN for r in (current, match and match[1])
+        ),
+        "blockers": blockers,
+    }
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)
