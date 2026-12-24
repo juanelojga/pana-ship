@@ -2,6 +2,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { onMount, tick } from 'svelte';
   import Confirm from './lib/Confirm.svelte';
+  import { HandlerError } from './lib/api';
   import type { Api, Review, Report, OpenPullsReply, Pull, Project } from './lib/api';
   import {
     canRetry,
@@ -399,6 +400,7 @@
   // A detached worker can reject the approval after the start event has returned.
   // Only refresh the GitHub list for this attempt, never on routine polls.
   let requestedReview = $state('');
+  let rejectedRevision: PullTarget | undefined;
   $effect(() => {
     if (!requestedReview || store.busy || store.stale || running) return;
     if (project?.id === requestedReview && project.error && currentList) {
@@ -414,6 +416,7 @@
         kind: 'review';
         title: string;
         pull: Pull;
+        checkError?: string;
         request: PullTarget;
         retry?: Pick<Review, 'id' | 'head'>;
       }
@@ -443,10 +446,47 @@
     null,
   );
 
+  // Older PR lists may lack the revision identifier.
+  // Recover it from Ship before displaying the terms, never from a past review.
+  const needsRevision = $derived(pending?.kind === 'review' && !pending.pull.approval?.trim());
+  async function checkRevision() {
+    const action = pending;
+    if (action?.kind !== 'review') return;
+    action.checkError = '';
+    const { project, repository, number } = action.request;
+    try {
+      const live = await api.reviewPreflight({
+        project,
+        number: String(number),
+        workflow: '@default',
+      });
+      if (pending !== action) return;
+      if (
+        live.project !== project ||
+        live.repository !== repository ||
+        live.number !== number ||
+        !live.approval?.trim()
+      )
+        throw new Error();
+      if (live.blockers.length) {
+        action.checkError = live.blockers.join(' ');
+        return;
+      }
+      action.pull = live;
+      action.title = live.title;
+      if (!live.current?.retryable || live.current.id !== action.retry?.id)
+        action.retry = undefined;
+    } catch {
+      if (pending === action)
+        action.checkError =
+          'Could not verify this PR. Check your connection or refresh the PR list.';
+    }
+  }
+
   let estimate = $state<number>();
   $effect(() => {
     estimate = undefined;
-    if (!pending || pending.kind === 'merge' || !plan) return;
+    if (!pending || pending.kind === 'merge' || !plan || needsRevision) return;
     let valid = true;
     void api
       .reviewEstimate({
@@ -469,7 +509,10 @@
     syncCount = undefined;
     opener = trigger;
     retrySelected = false;
+    if (action.kind === 'review' && onProject(rejectedRevision) === action.request.number)
+      action.pull.approval = '';
     pending = action;
+    if (needsRevision) void checkRevision();
     dialog.returnValue = '';
     void tick().then(() => {
       dialog.showModal();
@@ -554,7 +597,7 @@
     }
     if (action.kind === 'merge')
       void store.act('merge', () => squash(action.request), action.request);
-    else if (config && workflow) {
+    else if (config && workflow && action.pull.approval?.trim()) {
       if (retry && (!action.retry || unavailable)) return;
       const request = {
         project: action.request.project,
@@ -571,8 +614,18 @@
           try {
             await api.workflowStarted(request);
             requestedReview = request.project;
+            rejectedRevision = undefined;
           } catch (error) {
             void loadConfig();
+            if (
+              error instanceof Error &&
+              /\b(approval is required|missing approval)\b/i.test(error.message)
+            ) {
+              rejectedRevision = action.request;
+              throw new HandlerError(
+                'Ship could not verify this PR. Choose Review again to check the latest revision.',
+              );
+            }
             throw error;
           }
         },
@@ -1738,6 +1791,12 @@
             <p role="status" aria-busy="true" aria-label="Loading settings">Loading settings…</p>
           {:else if !config.settings.provider}
             <p>Choose a default provider in Settings before reviewing this PR.</p>
+          {:else if pending?.kind === 'review' && needsRevision}
+            {#if pending.checkError}
+              <p role="alert">{pending.checkError}</p>
+            {:else}
+              <p role="status" aria-busy="true">Checking the latest PR revision…</p>
+            {/if}
           {:else if pending && config && plan}
             <span>
               {pending.pull.ticket || 'No ticket'} · {pending.pull.draft ? 'Draft · ' : ''}<code>
@@ -1767,8 +1826,13 @@
                     <span class="pana-checkbox-input__label" id="retry-label">Retry review</span>
                     <span class="pana-checkbox-input__description" id="retry-description">
                       <span aria-hidden="true">{retrySelected ? 'On' : 'Off'} · </span>
-                      Run a fresh review of <code>{pending.retry.head.slice(0, 12)}</code> even if nothing
-                      changed.
+                      {#if retrySelected}
+                        Run a fresh review of <code>{pending.retry.head.slice(0, 12)}</code> even if nothing
+                        changed.
+                      {:else}
+                        If inputs are unchanged, reuse the report at no AI cost. Select Retry review
+                        for a fresh assessment.
+                      {/if}
                     </span>
                   </span>
                 </label>
@@ -1788,7 +1852,7 @@
                 Preview and edit the comment before deciding whether to publish.
               </span>
             {:else}<span>The report stays private in Ship.</span>{/if}
-            {#if !retrySelected}<span class="meta">
+            {#if !pending.retry}<span class="meta">
                 If inputs are unchanged, Ship can reuse the report with no AI calls.
               </span>{/if}
             <span>
@@ -1820,6 +1884,12 @@
         {:else if config && !loadingConfig}
           <button class="pana-button pana-button--primary" value="settings">
             Configure provider
+          </button>
+        {/if}
+      {:else if pending?.kind === 'review' && needsRevision}
+        {#if pending.checkError}
+          <button type="button" class="pana-button pana-button--primary" onclick={checkRevision}>
+            Check PR again
           </button>
         {/if}
       {:else}

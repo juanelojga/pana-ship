@@ -136,6 +136,14 @@ export type OpenPullsReply = Result & { repository: string; pulls: Pull[]; more:
 
 export type ConfigurationReply = Result & Configuration;
 
+type ReviewPreflight = Result &
+  Pull & {
+    project: string;
+    repository: string;
+    current: { id: number; retryable: boolean } | null;
+    blockers: string[];
+  };
+
 export type ReviewEstimateReply = Result & { calls: number; chunks: number; revision: number };
 // pana:types (npm run trick:add inserts reply types above this line)
 
@@ -214,6 +222,8 @@ export function createApi(trick: TrickSdk) {
       call(
         trick.sendEvent<Result & { run: string }>('workflow_started', { ...input, notify: false }),
       ),
+    reviewPreflight: (input: { project: string; number: string; workflow: string }) =>
+      call(trick.query<ReviewPreflight>('review_preflight', input)),
     reviewEstimate: (input: {
       project: string;
       repository: string;

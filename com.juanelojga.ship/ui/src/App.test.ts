@@ -630,6 +630,89 @@ it('explains why a previous Paco confirmation cannot cover a different commit', 
   expect(screen.queryByRole('button', { name: 'Recheck CI' })).toBeNull();
 });
 
+it.each([
+  [211, 0],
+  [208, 4],
+])('recovers a missing revision for PR #%i before confirming', async (number, retry) => {
+  const api = setup();
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  const pull = list.pulls.find((p) => p.number === number)!;
+  const approval = pull.approval;
+  Reflect.deleteProperty(pull, 'approval');
+  vi.spyOn(api, 'openPulls').mockResolvedValueOnce(list);
+  const start = vi.spyOn(api, 'workflowStarted').mockResolvedValue({ ok: true, run: 'demo' });
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Review PR #' + number });
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  await within(dialog).findByRole('button', { name: 'Review and post' });
+  if (retry) await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Retry review' }));
+  expect(start).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ number, approval, retry }),
+  );
+});
+
+it('explains a rejected revision and rechecks the PR without resending the review', async () => {
+  const api = setup();
+  const start = vi
+    .spyOn(api, 'workflowStarted')
+    .mockRejectedValueOnce(new HandlerError('approval is required'));
+  const preflight = vi.spyOn(api, 'reviewPreflight');
+  render(App, { api });
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #208' });
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  await within(dialog).findByRole('button', { name: 'Review and post' });
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledOnce();
+  await screen.findByText(/Choose Review again to check the latest revision/);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(preflight).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await within(dialog).findByRole('checkbox', { name: 'Retry review' });
+  expect(preflight).toHaveBeenCalledTimes(1);
+  await closeDialog(dialog, 'cancel');
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a failed revision check in the dialog and drops retry for a changed PR', async () => {
+  const api = setup();
+  const list = await api.openPulls({ project: 'demo', page: '1' });
+  const pull = list.pulls.find((p) => p.number === 208)!;
+  pull.approval = '';
+  vi.spyOn(api, 'openPulls').mockResolvedValueOnce(list);
+  const next = { ...pull, head: 'f'.repeat(40), approval: 'updated', title: 'New title' };
+  vi.spyOn(api, 'reviewPreflight')
+    .mockRejectedValueOnce(new Error('internal'))
+    .mockResolvedValueOnce({
+      ok: true,
+      ...next,
+      project: 'demo',
+      repository: 'example/workspace',
+      blockers: [],
+      current: { id: 4, retryable: false },
+    });
+  const start = vi.spyOn(api, 'workflowStarted').mockResolvedValue({ ok: true, run: 'demo' });
+  render(App, { api });
+  const button = await screen.findByRole('button', { name: 'Review PR #208' });
+  const dialog = reviewDialog();
+  await fireEvent.click(button);
+  expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Could not verify/);
+  expect(within(dialog).queryByRole('button', { name: 'Review and post' })).toBeNull();
+  await fireEvent.click(within(dialog).getByRole('button', { name: 'Check PR again' }));
+  await within(dialog).findByRole('button', { name: 'Review and post' });
+  expect(dialog.textContent).toContain('New title');
+  expect(dialog.textContent).toContain('ffffffffffff');
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ number: 208, approval: 'updated', retry: 0 }),
+  );
+});
+
 it('rejects changed review inputs, refreshes the row and requires a fresh decision', async () => {
   const api = setup();
   const { projects } = await api.dashboard();
