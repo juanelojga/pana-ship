@@ -1,4 +1,5 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
+import { nameKey } from '../lib/validation';
 import { connectionProblem } from '../lib/connection';
 import { directPaco, canRetry, hasFixes, outdated, skippedGroups } from '../lib/review';
 import type { QueryParams, Result, TrickSdk } from '../lib/sdk';
@@ -79,6 +80,7 @@ function configuration(db: Db) {
   });
 }
 interface Db {
+  lastReviewId?: number;
   configuration?: Configuration;
   retry?: { review: number; started: number; updated: Review };
   merged?: string[];
@@ -270,6 +272,12 @@ function requestState(db: Db, project: Project, row: Review) {
 
 function draftRevision(review: Review) {
   return JSON.stringify([review.id, review.result.draft_body]);
+}
+
+// The real database keeps review history after a repository change. The
+// lightweight mock drops those rows, but must still reserve their identities.
+function lastReviewId(db: Db) {
+  return Math.max(db.lastReviewId ?? 0, ...db.projects.flatMap((p) => p.reviews.map((r) => r.id)));
 }
 
 function currentReview(db: Db, review: unknown) {
@@ -464,6 +472,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           error: 'Select an available project and wait for any review to finish.',
         };
       if (repository !== p.repository) {
+        db.lastReviewId = lastReviewId(db);
         p.reviews = [];
         p.scanned = 0;
       }
@@ -495,7 +504,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
             !(old?.result.status === 'blocked' && !outdated(old, pr)) &&
             !['blocked', 'historical'].includes(r.result.status),
         );
-        const id = Math.max(0, ...db.projects.flatMap((x) => x.reviews.map((r) => r.id))) + 1;
+        const id = lastReviewId(db) + 1;
         if (old) old.current = 0;
         if (saved) {
           saved.current = 1;
@@ -592,7 +601,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         return { ok: true, run: 'demo' };
       }
       const updated = structuredClone(row);
-      updated.id = Math.max(...db.projects.flatMap((p) => p.reviews.map((r) => r.id))) + 1;
+      updated.id = lastReviewId(db) + 1;
       updated.created = now();
       updated.result.comment_id = 100 + updated.id;
       if (row.result.status === 'partial') {
@@ -629,7 +638,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       for (const items of [parsed.skills, parsed.workflows]) {
         if (
           items.some((item) => !item.name.trim()) ||
-          new Set(items.map((s) => s.name.trim().toLowerCase())).size !== items.length
+          new Set(items.map((s) => nameKey(s.name))).size !== items.length
         )
           return { ok: false, error: 'Use unique, nonempty names.' };
       }

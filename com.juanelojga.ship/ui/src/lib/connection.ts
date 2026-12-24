@@ -1,5 +1,5 @@
 import type { Provider } from './settings';
-import type { FieldError } from './validation';
+import { nameKey, type FieldError } from './validation';
 
 const endpoint = 'ship-https-base-url';
 const name = 'ship-connection-name';
@@ -48,12 +48,12 @@ export function connectionProblem(
     const problem = modelProblem(id, secret);
     if (problem) return problem;
   }
-  const label = input.name.trim().toLowerCase();
+  const label = nameKey(input.name);
   if (
     !label ||
-    label === 'pana ai' ||
+    label === nameKey('Pana AI') ||
     input.name.length > 80 ||
-    providers.some((p) => p !== saved && p.name.trim().toLowerCase() === label)
+    providers.some((p) => p !== saved && nameKey(p.name) === label)
   )
     return { field: name, message: 'Enter a unique connection name.' };
   if (secret ? !/^[!-~]{1,4096}$/.test(secret) : !canReuseKey(input, saved))

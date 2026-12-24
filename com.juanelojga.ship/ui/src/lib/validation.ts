@@ -28,10 +28,16 @@ function policyProblem(policy: Partial<Policy>, workflow?: Workflow): Problem | 
     };
 }
 
+// Compare like Python str.casefold() even for expansions such as ß / ss.
+// Preserve dotless i, which Unicode default folding keeps separate from I.
+export function nameKey(value: string) {
+  return Array.from(value.trim(), (c) => (c === 'ı' ? c : c.toLowerCase().toUpperCase())).join('');
+}
+
 function invalidName(items: (Skill | Workflow)[]) {
   const names = new Set<string>();
   return items.find(({ name }) => {
-    const key = name.trim().toLowerCase();
+    const key = nameKey(name);
     if (!key || name.length > 80 || names.has(key)) return true;
     names.add(key);
     return false;

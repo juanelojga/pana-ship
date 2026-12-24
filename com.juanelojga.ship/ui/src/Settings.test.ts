@@ -589,3 +589,85 @@ it('keeps the focused Settings heading mounted when the first configuration arri
   expect(screen.getByRole('heading', { level: 1 }) === title).toBe(true);
   expect(document.activeElement).toBe(title);
 });
+
+it('removes a copied key when a paste replaces the password without blur', async () => {
+  const send = await newConnection();
+  await enter('Model ID', 'dummy-one');
+  const password = field('API key');
+  password.focus();
+  for (const value of ['dummy-one', 'dummy-two'])
+    await fireEvent.input(password, { inputType: 'insertFromPaste', target: { value } });
+  expect(document.activeElement).toBe(password);
+  await click('Verify and save');
+  expect(document.querySelector('dialog[open]')).toBeNull();
+  expectInvalid(field('Model ID'), /model ID/);
+  expect(field('Model ID').value).toBe('');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps unrelated model details when typing a longer password with the same prefix', async () => {
+  await newConnection();
+  await enter('Model ID', 'demo');
+  const password = field('API key');
+  password.focus();
+  let value = '';
+  for (const char of 'demo-credentials') {
+    value += char;
+    await fireEvent.input(password, { inputType: 'insertText', target: { value } });
+  }
+  expect(field('Model ID').value).toBe('demo');
+  await click('Test');
+  expect((await dialog()).textContent).toContain('demo.');
+  expect((await dialog()).textContent).not.toContain(value);
+  await decide('cancel');
+});
+
+it.each([true, false])(
+  'locks the connection through a delayed Discard and reload (success %s)',
+  async (success) => {
+    const api = await savedConnection();
+    const next = await api.configuration();
+    next.revision++;
+    next.providers[0].name = 'Updated elsewhere';
+    await enter('Connection name', 'My change');
+    await enter('API key', 'fake-password');
+    writeMockDb({ projects: [], configuration: next });
+    await fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(/Settings changed elsewhere/);
+    const delayed = deferred<typeof next>();
+    vi.spyOn(api, 'configuration').mockReturnValueOnce(delayed.promise);
+    await click('Discard and reload');
+    await decide();
+    const group = screen.getByRole<HTMLFieldSetElement>('group', { name: 'Connection details' });
+    expect(group.disabled).toBe(true);
+    expect(group.getAttribute('aria-busy')).toBe('true');
+    expect(button('Open PRs').disabled).toBe(true);
+    if (success) {
+      delayed.resolve(next);
+      await screen.findByText('Updated elsewhere');
+      expect(screen.queryByLabelText('API key')).toBeNull();
+    } else {
+      delayed.reject(new Error('transport'));
+      await screen.findByText(/Could not reload settings/);
+      expect(group.disabled).toBe(false);
+      expect(field('Connection name').value).toBe('My change');
+      expect(field('API key').value).toBe('fake-password');
+    }
+  },
+);
+
+it('points to the exact duplicate skill when names only differ after Unicode case folding', async () => {
+  const api = await settings();
+  const save = vi.spyOn(api, 'settingsSaved');
+  await click('Skills');
+  await enter('Skill name', 'Straße');
+  await click('+ New skill');
+  await enter('Skill name', 'Strasse');
+  await enter('Review instructions', 'Preserve these instructions.');
+  await click('Defaults');
+  await click('Save settings');
+  await waitFor(() => expectInvalid(field('Skill name'), /unique/));
+  expect(field('Skill name').value).toBe('Strasse');
+  expect(field('Review instructions').value).toBe('Preserve these instructions.');
+  expect(save).not.toHaveBeenCalled();
+});

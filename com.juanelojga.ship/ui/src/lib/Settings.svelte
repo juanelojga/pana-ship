@@ -271,9 +271,10 @@
         type="button"
         class="pana-button pana-button--secondary"
         disabled={busy}
+        aria-busy={reloading}
         onclick={() => discardAndReload()}
       >
-        Discard and reload
+        {reloading ? 'Reloading settings…' : 'Discard and reload'}
       </button>
     </div>
   {/if}
@@ -282,7 +283,8 @@
 <Connections
   bind:this={connections}
   bind:editing={editingConnection}
-  bind:busy={connectionBusy}
+  bind:requesting={connectionBusy}
+  {reloading}
   active={active && !pendingReload && tab === 'Models' && !dirty}
   {api}
   providers={current.providers}

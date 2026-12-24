@@ -343,6 +343,31 @@ summary {
   padding-inline-start: var(--pana-space-5);
 }
 
+@media (min-width: 600px) {
+  #review-confirm {
+    --pana-dialog-max-height: 90dvh;
+  }
+}
+@media (max-width: 599px) {
+  /* Center fixed dialogs in the part of the phone above the composer. */
+  dialog.pana-dialog {
+    bottom: var(--composer-space);
+    --pana-dialog-max-height: calc(100dvh - var(--composer-space) - var(--pana-space-4));
+  }
+}
+@media (max-width: 599px) and (max-height: 23rem) {
+  /* Keep both actions and at least a line of the terms accessible with the
+     keyboard open. If enlarged text wraps the header, the whole dialog scrolls. */
+  dialog.pana-dialog {
+    --composer-space: calc(var(--pana-space-8) * 3);
+    --pana-dialog-padding: var(--pana-space-2);
+    --pana-dialog-max-height: calc(100dvh - var(--composer-space));
+    overflow-y: auto;
+  }
+  .pana-dialog__content {
+    min-height: calc(2 * var(--pana-space-6));
+  }
+}
 .pana-dialog__content:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: calc(-1 * var(--pana-space-1));

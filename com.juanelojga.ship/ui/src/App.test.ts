@@ -2,7 +2,7 @@ import { within, cleanup, render, screen, fireEvent, waitFor } from '@testing-li
 import { afterEach, it, expect, vi, onTestFinished } from 'vitest';
 import App from './App.svelte';
 import { deferred } from './dev/deferred';
-import { createApi } from './lib/api';
+import { createApi, HandlerError } from './lib/api';
 import { Trick, writeMockDb } from './dev/mock-sdk';
 
 afterEach(() => {
@@ -1606,4 +1606,75 @@ it('keeps review progress and late errors on the right repository even for equal
   expect(screen.queryByText(/Could not confirm the review started/)).toBeNull();
   choose('demo');
   await screen.findByText(/Could not confirm the review started/);
+});
+
+it('never reuses a draft identity when the mock project changes repositories', async () => {
+  const api = setup();
+  const configuration = await api.configuration();
+  configuration.settings.defaults.posting = 'ask';
+  writeMockDb({ projects: (await api.dashboard()).projects, configuration });
+  const review = async (repository: string) => {
+    const project = 'demo';
+    await api.projectSaved({ project, repository });
+    const { pulls } = await api.openPulls({ project, page: '1' });
+    const { number, approval } = pulls[0];
+    await api.workflowStarted({
+      project,
+      repository,
+      number,
+      approval,
+      revision: 0,
+      workflow: 'standard',
+      retry: 0,
+    });
+    const { projects } = await api.dashboard();
+    const row = projects[0].reviews[0];
+    const { reviews } = await api.reviewHistory({ review: String(row.id) });
+    return reviews[0];
+  };
+  const first = await review('owner/one');
+  const second = await review('owner/two');
+  expect(second.id).toBeGreaterThan(first.id);
+  expect(second.result.draft_revision).not.toBe(first.result.draft_revision);
+  await expect(
+    api.publicationDecided({
+      review: first.id,
+      publish: true,
+      body: 'Only for the first review',
+      draft_revision: first.result.draft_revision!,
+    }),
+  ).rejects.toThrow(/current|changed/);
+});
+
+it('links server feedback to the rejected comment without depending on its wording', async () => {
+  enableConfirmations();
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.number === 205)!;
+  row.result.publication = 'pending';
+  row.result.draft_body = 'Draft';
+  delete row.result.comment_id;
+  writeMockDb({ projects });
+  const send = deferred<Awaited<ReturnType<typeof api.publicationDecided>>>();
+  vi.spyOn(api, 'publicationDecided').mockReturnValueOnce(send.promise);
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Review details for #205'));
+  const field = await screen.findByLabelText<HTMLTextAreaElement>('GitHub comment');
+  await fireEvent.input(field, { target: { value: 'My edit' } });
+  const submit = screen.getByText<HTMLButtonElement>('Publish comment');
+  await fireEvent.click(submit);
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+  expect(submit.getAttribute('aria-busy')).toBe('true');
+  expect(submit.textContent).toMatch(/Publishing/);
+  expect(field.readOnly).toBe(true);
+  const message = 'Remove sensitive text before publishing.';
+  send.reject(new HandlerError(message));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain(
+    message,
+  );
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(field.value).toBe('My edit');
+  await fireEvent.input(field, { target: { value: 'Corrected edit' } });
+  expect(screen.queryByText(message)).toBeNull();
 });

@@ -12,7 +12,8 @@
     api,
     active,
     editing = $bindable(false),
-    busy = $bindable(false),
+    requesting = $bindable(false),
+    reloading,
     revision,
     stale,
     providers,
@@ -21,12 +22,14 @@
     api: Api;
     active: boolean;
     editing: boolean;
-    busy: boolean;
+    requesting: boolean;
+    reloading: boolean;
     revision: number;
     stale: boolean;
     providers: Provider[];
     changed: (message: string) => Promise<void>;
   } = $props();
+  const busy = $derived(requesting || reloading);
   const presets = [
     { name: 'OpenAI', base: 'https://api.openai.com/v1', format: 'openai' },
     { name: 'Anthropic', base: 'https://api.anthropic.com/v1', format: 'anthropic' },
@@ -93,12 +96,15 @@
       }
     }
   }
-  function changeKey(value: string) {
-    // Avoid treating partial keystrokes as complete credentials.
-    if (!typingKey) clearCopiesOfKey();
+  function changeKey(value: string, inputType: string) {
+    // Typing a longer key can briefly match a valid ID. A paste, replacement
+    // or autofill can switch credentials without leaving the password field.
+    const appending =
+      inputType === 'insertText' && value.length === key.length + 1 && value.startsWith(key);
+    if (!typingKey || !appending) clearCopiesOfKey();
     key = value;
     resetDiscovery();
-    typingKey = true;
+    typingKey = appending;
   }
   async function showIssue(problem: Issue) {
     clearCopiesOfKey();
@@ -227,7 +233,7 @@
     }
     clearFeedback();
     pending = action;
-    busy = true;
+    requesting = true;
     try {
       if (action === 'remove' && target) {
         await api.providerRemoved({ provider: target.id, revision: version });
@@ -262,7 +268,7 @@
     } catch (e) {
       const problem = e instanceof HandlerError && providerError(e.message);
       if (problem) {
-        busy = false;
+        requesting = false;
         return showIssue(problem);
       }
       failed = true;
@@ -272,7 +278,7 @@
           : 'Could not confirm the result. Check the connection and try again.';
     } finally {
       pending = undefined;
-      busy = false;
+      requesting = false;
     }
   }
 </script>
@@ -371,7 +377,11 @@
                   : 'Paste a key for this endpoint'}
                 {...invalid(issue, 'ship-api-key')}
                 value={key}
-                oninput={(event) => changeKey(event.currentTarget.value)}
+                oninput={(event) =>
+                  changeKey(
+                    event.currentTarget.value,
+                    event instanceof InputEvent ? event.inputType : '',
+                  )}
                 onblur={() => (typingKey = false)}
               />
             </div>

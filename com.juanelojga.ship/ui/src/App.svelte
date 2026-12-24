@@ -107,9 +107,11 @@
   function actionFor(number: number) {
     return activeNumber === number ? store.action : undefined;
   }
+  function commentFailure(number: number) {
+    return store.failure?.action === 'comment' && onProject(store.failure.target) === number;
+  }
   function clearCommentFailure(number: number) {
-    if (store.failure?.action === 'comment' && onProject(store.failure.target) === number)
-      store.failure = undefined;
+    if (commentFailure(number)) store.failure = undefined;
   }
   async function publish(row: Review, publish: boolean, body: string) {
     const { id: review, number } = row;
@@ -164,12 +166,11 @@
       },
       target,
     );
-    if (
-      store.failure?.action === 'comment' &&
-      store.failure.message.startsWith('Enter a comment')
-    ) {
-      invalid(store.failure.message);
-      store.failure = undefined;
+    // Link the handler's explanation to this editor without guessing whether
+    // a failed request means the text itself was invalid.
+    if (commentFailure(number)) {
+      await tick();
+      document.getElementById('ship-github-comment-' + review)?.focus();
     }
   }
   onMount(() => {
@@ -771,7 +772,11 @@
                   required
                   readonly={action === 'comment' || action === 'private'}
                   aria-invalid={draft?.error ? true : undefined}
-                  aria-describedby={draft?.error ? 'comment-error-' + r.id : undefined}
+                  aria-describedby={draft?.error
+                    ? 'comment-error-' + r.id
+                    : commentFailure(r.number)
+                      ? 'action-error-' + r.number
+                      : undefined}
                   value={draft?.text ?? generated}
                   oninput={(event) => {
                     clearCommentFailure(r.number);
@@ -1540,7 +1545,9 @@
                           </p>
                         {/if}
                         {#if store.failure && onProject(store.failure.target) === pr.number}
-                          <p role="alert" class="request-note">{store.failure.message}</p>
+                          <p role="alert" id="action-error-{pr.number}" class="request-note">
+                            {store.failure.message}
+                          </p>
                         {/if}
                         <div
                           class="pull-actions"
@@ -1692,7 +1699,7 @@
   role={pending?.kind === 'merge' ? 'alertdialog' : undefined}
   aria-labelledby="review-title"
   aria-describedby={pending?.kind === 'merge' ? 'review-description' : undefined}
-  style="--pana-dialog-width:480px; --pana-dialog-max-height:90dvh"
+  style="--pana-dialog-width:480px"
 >
   <form method="dialog" class="pana-dialog__form">
     <div class="pana-dialog__header">

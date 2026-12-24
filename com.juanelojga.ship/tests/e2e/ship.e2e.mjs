@@ -142,6 +142,38 @@ test('a long provider destination is readable above visible confirmation control
   assert(await opener.evaluate((el) => el === document.activeElement));
 });
 
+test('mobile dialog controls clear the composer even when the viewport shrinks', async (t) => {
+  const page = await open(t, 320, 526);
+  const check = async (name) => {
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor();
+    for (const height of [526, 290]) {
+      await page.setViewportSize({ width: 320, height });
+      for (const action of ['Cancel', name]) {
+        const rect = await button(dialog, action).boundingBox();
+        assert(
+          rect.y >= 0 && rect.y + rect.height <= height - 90,
+          action + ' overlaps the phone composer at ' + height,
+        );
+      }
+      const body = await dialog.getByRole('region').boundingBox();
+      assert(body.height >= 40, 'the keyboard must leave room to read the dialog');
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 320, height: 526 });
+  };
+  await button(page, 'Review PR #211').click();
+  await check('Review and post');
+  await button(page, 'Merge PR #211').click();
+  await check('Squash and merge');
+  for (const action of ['Settings', 'Models', 'Add connection']) await button(page, action).click();
+  await page.getByLabel('Model ID', { exact: true }).fill('m'.repeat(180));
+  await page.getByLabel('API key', { exact: true }).fill('fixture');
+  await button(page, 'Verify and save').click();
+  await check('Verify and save');
+});
+
 test('phone actions scroll above the composer as the keyboard resizes the view', async (t) => {
   const page = await open(t, 375, 812);
   for (const action of ['Settings', 'Skills', '+ New skill']) await button(page, action).click();
