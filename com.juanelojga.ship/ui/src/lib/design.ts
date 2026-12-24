@@ -43,6 +43,9 @@ export function projectSelector(node: HTMLButtonElement, selection: Selection) {
   const { options, value, choose } = selection;
   const selector = window.PanaSelector?.attach(node, options, value, choose);
   if (!selector) return;
+  // The design system places this listbox outside the main landmark.
+  selector.el.setAttribute('role', 'region');
+  selector.el.setAttribute('aria-label', 'Project choices');
   return {
     update(next: Selection) {
       if (selector.value !== next.value) selector.setValue(next.value);

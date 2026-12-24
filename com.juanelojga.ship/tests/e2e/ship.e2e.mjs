@@ -105,6 +105,62 @@ test('the review form can be read and cancelled entirely from the keyboard', asy
   );
 });
 
+test('a long provider destination is readable above visible confirmation controls', async (t) => {
+  const page = await open(t);
+  for (const action of ['Settings', 'Models', 'Add connection']) await button(page, action).click();
+  await page.getByLabel('API format').selectOption({ label: 'OpenAI-compatible' });
+  const url = 'https://example.org/' + 'a'.repeat(480);
+  const model = 'm'.repeat(180);
+  await page.getByLabel('Connection name').fill('Fixture');
+  await page.getByLabel('HTTPS base URL').fill(url);
+  await page.getByLabel('API key', { exact: true }).fill('fake-key-only');
+  await page.getByLabel('Model ID', { exact: true }).fill(model);
+  const opener = button(page, 'Verify and save');
+  await opener.press('Enter');
+  const dialog = page.getByRole('alertdialog');
+  const details = dialog.getByRole('region');
+  const text = await details.innerText();
+  assert(text.includes(url) && text.includes(model));
+  assert(!text.includes('fake-key-only'));
+  for (const name of ['Cancel', 'Verify and save']) {
+    const { x, y, width, height } = await button(dialog, name).boundingBox();
+    assert(x >= 0 && x + width <= 320 && y >= 0 && y + height <= 568, name);
+  }
+  await page.keyboard.press('Shift+Tab');
+  assert(
+    await details.evaluate(
+      (el) => el === document.activeElement && el.scrollWidth <= el.clientWidth,
+    ),
+  );
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => {
+    const el = document.activeElement;
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert(await opener.evaluate((el) => el === document.activeElement));
+});
+
+test('phone actions scroll above the composer as the keyboard resizes the view', async (t) => {
+  const page = await open(t, 375, 812);
+  for (const action of ['Settings', 'Skills', '+ New skill']) await button(page, action).click();
+  const name = page.getByLabel('Skill name');
+  await name.fill('Check changes');
+  for (const height of [812, 390, 650]) {
+    await page.setViewportSize({ width: 375, height });
+    const save = button(page, 'Save settings');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const clearance = () => save.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
+    const gap = await clearance();
+    // The button can be below this viewport. Never pin it under the phone composer.
+    assert(gap < 0 || gap >= 112, 'overlap at the top of the page');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    assert((await clearance()) >= 112, 'the final controls must clear the composer');
+    assert.equal(await name.inputValue(), 'Check changes');
+  }
+});
+
 test('focus stays clear of the pending save bar in both Tab directions', async (t) => {
   const page = await open(t, 375, 650);
   for (const action of ['Settings', 'Skills', '+ New skill', 'Workflows'])

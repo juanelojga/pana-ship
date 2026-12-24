@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import Status from './Status.svelte';
   import FieldError from './FieldError.svelte';
   import { invalid, settingsProblem } from './validation';
   import { HandlerError, type Api, type Project } from './api';
@@ -13,14 +14,10 @@
   import Connections from './Connections.svelte';
   import PolicyFields from './PolicyFields.svelte';
   import WorkflowEditor from './WorkflowEditor.svelte';
-  import Icon from './Icon.svelte';
   import Confirm from './Confirm.svelte';
   let confirmation = $state<Confirm>();
   let connections: Connections;
   let editingConnection = $state(false);
-  function focusHeading(node: HTMLElement) {
-    node.focus();
-  }
   let saveRow = $state<HTMLElement>();
   function keepFocusVisible(event: FocusEvent) {
     const field = event.target;
@@ -38,14 +35,12 @@
     initial,
     active,
     projects,
-    close,
     updated,
   }: {
     api: Api;
     initial: Configuration;
     active: boolean;
     projects: Project[];
-    close: () => void;
     updated: (config: Configuration) => void;
   } = $props();
   const tabs = ['Defaults', 'Models', 'Skills', 'Workflows', 'Projects'] as const;
@@ -194,7 +189,12 @@
       name: source ? source.name + ' copy' : 'New workflow',
     });
   }
-  async function discard(leave = false) {
+  export function isBusy() {
+    return busy;
+  }
+  export async function discard() {
+    if (busy) return false;
+    if (pendingReload) return true;
     if (
       (dirty || editingConnection) &&
       !(await confirmation?.ask(
@@ -204,11 +204,11 @@
         true,
       ))
     )
-      return;
+      return false;
     connections.cancel();
     replace(initial);
     message = error = '';
-    if (leave) close();
+    return true;
   }
   async function reset() {
     if (
@@ -230,20 +230,6 @@
 {#if active}
   <Confirm bind:this={confirmation} />
 
-  <header class="row spread">
-    <div>
-      <h1 tabindex="-1" use:focusHeading>Settings</h1>
-      <p class="meta">Ship · Review configuration</p>
-    </div>
-    <button
-      type="button"
-      class="pana-button pana-button--secondary"
-      disabled={busy}
-      onclick={() => (pendingReload ? close() : discard(true))}
-    >
-      <Icon name="arrow-left-01" />Open PRs
-    </button>
-  </header>
   <nav class="row settings-nav" aria-label="Settings sections">
     {#each tabs as section (section)}
       <button
@@ -290,8 +276,8 @@
         Discard and reload
       </button>
     </div>
-  {:else if message && !dirty}<p role="status">{message}</p>
   {/if}
+  <Status message={dirty || error || changedElsewhere || pendingReload ? '' : message} />
 {/if}
 <Connections
   bind:this={connections}
@@ -537,6 +523,7 @@
           type="button"
           class="pana-button pana-button--primary"
           disabled={!dirty || !draft.provider}
+          aria-busy={saving}
           onclick={save}
         >
           {busy ? 'Saving…' : 'Save settings'}

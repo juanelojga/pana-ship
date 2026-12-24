@@ -1,4 +1,5 @@
 :root {
+  --composer-space: calc(var(--pana-space-8) * 3.5);
   color: var(--pana-color-text-primary);
   background: var(--pana-color-background-body);
 }
@@ -6,7 +7,7 @@
   box-sizing: content-box;
   max-width: 624px;
   margin-inline: auto;
-  padding: var(--pana-space-6) var(--pana-space-8) calc(var(--pana-space-8) * 3.5);
+  padding: var(--pana-space-6) var(--pana-space-8) var(--composer-space);
   display: grid;
   gap: var(--pana-space-6);
   overflow-wrap: anywhere;
@@ -24,6 +25,7 @@
 }
 .identity h2,
 .branch,
+.confirmation-details,
 #review-description {
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -268,6 +270,9 @@ summary {
   min-width: 0;
 }
 @media (max-width: 599px) {
+  :root {
+    scroll-padding-bottom: var(--composer-space);
+  }
   .page {
     padding-inline: var(--pana-space-4);
   }
@@ -400,7 +405,8 @@ summary {
 .panel[open] > summary {
   margin-bottom: var(--pana-space-4);
 }
-@media (min-height: 42rem) {
+/* Allow the last actions to scroll clear of Pana's composer on phones. */
+@media (min-width: 600px) and (min-height: 42rem) {
   .save-row {
     position: sticky;
     bottom: var(--pana-space-3);

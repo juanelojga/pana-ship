@@ -78,6 +78,7 @@ export interface Review {
     policy?: Policy;
     publication?: 'sending' | 'pending' | 'private' | 'unconfirmed' | 'posted';
     draft_body?: string;
+    draft_revision?: string;
     published_body?: string;
     warnings?: string[];
     extra?: (Report & { label: string })[];
@@ -213,8 +214,6 @@ export function createApi(trick: TrickSdk) {
       call(
         trick.sendEvent<Result & { run: string }>('workflow_started', { ...input, notify: false }),
       ),
-    publicationDecided: (input: { review: number; publish: boolean; body: string }) =>
-      call(trick.sendEvent<Result>('publication_decided', input)),
     reviewEstimate: (input: {
       project: string;
       repository: string;
@@ -236,6 +235,12 @@ export function createApi(trick: TrickSdk) {
         );
       }
     },
+    publicationDecided: (input: {
+      review: number;
+      publish: boolean;
+      body: string;
+      draft_revision: string;
+    }) => call(trick.sendEvent<Result>('publication_decided', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

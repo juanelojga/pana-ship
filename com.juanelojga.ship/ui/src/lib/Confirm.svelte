@@ -41,7 +41,17 @@
           <h2 class="pana-dialog__title" id="{id}-title">{decision.title}</h2>
         </div>
       </div>
-      <div class="pana-dialog__content" id="{id}-description">{decision.description}</div>
+      <!-- Long addresses and model IDs must remain readable without a pointer. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="pana-dialog__content confirmation-details"
+        role="region"
+        aria-labelledby="{id}-title"
+        tabindex="0"
+        id="{id}-description"
+      >
+        {decision.description}
+      </div>
       <div class="pana-dialog__footer">
         <!-- svelte-ignore a11y_autofocus -->
         <button type="submit" class="pana-button pana-button--secondary" value="cancel" autofocus>

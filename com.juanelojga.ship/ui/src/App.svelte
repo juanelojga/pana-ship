@@ -12,8 +12,9 @@
     skippedGroups,
   } from './lib/review';
   import Settings from './lib/Settings.svelte';
+  import Status from './lib/Status.svelte';
   import { type Configuration, preview, projectWorkflow, severityLabels } from './lib/settings';
-  import { Queue } from './lib/queue.svelte';
+  import { Queue, type PullTarget } from './lib/queue.svelte';
   import { cycleDialogFocus, pana, projectSelector } from './lib/design';
   import Icon from './lib/Icon.svelte';
   let confirmation: Confirm;
@@ -50,7 +51,11 @@
       void loadConfig();
   });
 
+  function focusHeading(node: HTMLElement) {
+    node.focus();
+  }
   function openSettings(opener: string) {
+    syncCount = undefined;
     savedList = { scroll: window.scrollY, project: project?.id ?? selected, opener };
     history.replaceState({ ...history.state, shipSettings: false, ...savedList }, '');
     history.pushState({ shipSettings: true }, '');
@@ -90,42 +95,82 @@
       restoreView();
     }
   }
-  async function publish(review: number, publish: boolean, body: string, number: number) {
+  function targetFor(number: number): PullTarget {
+    return { project: project.id, repository: project.repository, number };
+  }
+  // Two projects can show the same PR number while a request is in flight.
+  function onProject(target?: PullTarget) {
+    if (target && target.project === project?.id && target.repository === project.repository)
+      return target.number;
+  }
+  const activeNumber = $derived(onProject(store.target));
+  function actionFor(number: number) {
+    return activeNumber === number ? store.action : undefined;
+  }
+  function clearCommentFailure(number: number) {
+    if (store.failure?.action === 'comment' && onProject(store.failure.target) === number)
+      store.failure = undefined;
+  }
+  async function publish(row: Review, publish: boolean, body: string) {
+    const { id: review, number } = row;
+    const target = targetFor(number);
     const details = histories.get(review);
-    if (busy || !details?.data || details.loading || details.failed) return;
+    const { draft_revision, draft_body } = details?.data?.[0]?.result ?? {};
+    if (busy || !draft_revision || !draft_body || !details || details.loading || details.failed)
+      return;
+    const invalid = (message: string) => {
+      comments.set(review, { text: body, original: draft_body, error: message });
+      void tick().then(() => document.getElementById('ship-github-comment-' + review)?.focus());
+    };
+    if (publish && !body.trim()) return invalid('Enter a GitHub comment.');
+    if (publish && new TextEncoder().encode(body).length > 60_000)
+      return invalid('Shorten the comment to 60 KB or less.');
     if (
       !(await confirmation.ask(
-        publish
-          ? 'Publish to ' + project.repository + ' #' + number + '?'
-          : 'Keep this review private?',
-        publish
-          ? 'Everyone who can read the pull request will see the edited GitHub comment.'
-          : 'Ship will discard this draft and keep the original assessment in history.',
+        publish ? 'Publish GitHub comment?' : 'Keep this review private?',
+        target.repository +
+          ' #' +
+          number +
+          ' · ' +
+          (publish
+            ? 'Everyone who can read the pull request will see the edited GitHub comment.'
+            : 'Ship will discard this draft and keep the original assessment in history.'),
         publish ? 'Publish comment' : 'Keep private',
         !publish,
       ))
     )
       return;
     if (
+      !onProject(target) ||
       histories.get(review) !== details ||
       !reviews.some((r) => r.id === review && r.result.publication === 'pending')
     ) {
       store.failure = {
         action: 'comment',
-        number,
+        target,
         message: 'The review changed. Check the latest draft before deciding again.',
       };
       return;
     }
     await store.act(
-      'comment',
+      publish ? 'comment' : 'private',
       async () => {
-        await api.publicationDecided({ review, publish, body });
-        comments.delete(review);
-        void loadReview(review);
+        try {
+          await api.publicationDecided({ review, publish, body, draft_revision });
+          comments.delete(review);
+        } finally {
+          await loadReview(review);
+        }
       },
-      number,
+      target,
     );
+    if (
+      store.failure?.action === 'comment' &&
+      store.failure.message.startsWith('Enter a comment')
+    ) {
+      invalid(store.failure.message);
+      store.failure = undefined;
+    }
   }
   onMount(() => {
     void loadConfig();
@@ -320,7 +365,7 @@
     failed: boolean;
   };
   const histories = new SvelteMap<number, History>();
-  const comments = new SvelteMap<number, { original: string; text: string }>();
+  const comments = new SvelteMap<number, { original: string; text: string; error?: string }>();
   const expanded = new SvelteSet<number>();
   $effect(() => {
     for (const r of reviews) {
@@ -349,7 +394,6 @@
     notOpen = undefined;
     badLink = false;
     selected = value;
-    store.failure = undefined;
   }
   // A detached worker can reject the approval after the start event has returned.
   // Only refresh the GitHub list for this attempt, never on routine polls.
@@ -369,7 +413,7 @@
         kind: 'review';
         title: string;
         pull: Pull;
-        request: Pick<Parameters<Api['workflowStarted']>[0], 'project' | 'repository' | 'number'>;
+        request: PullTarget;
         retry?: Pick<Review, 'id' | 'head'>;
       }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
@@ -421,6 +465,7 @@
   let opener: HTMLButtonElement;
   function ask(action: Pending, trigger: HTMLButtonElement) {
     if (pending) return;
+    syncCount = undefined;
     opener = trigger;
     retrySelected = false;
     pending = action;
@@ -507,7 +552,7 @@
       return;
     }
     if (action.kind === 'merge')
-      void store.act('merge', () => squash(action.request), action.request.number);
+      void store.act('merge', () => squash(action.request), action.request);
     else if (config && workflow) {
       if (retry && (!action.retry || unavailable)) return;
       const request = {
@@ -530,7 +575,7 @@
             throw error;
           }
         },
-        request.number,
+        action.request,
       );
     }
   }
@@ -700,11 +745,13 @@
         {@const draft = comments.get(r.id)}
         {@const conflict = draft && draft.original !== generated}
         {@const locked = busy || details.loading || details.failed}
+        {@const action = actionFor(r.number)}
         <form
+          novalidate
           class="stack panel"
           onsubmit={(e) => {
             e.preventDefault();
-            if (!locked && !conflict) void publish(r.id, true, draft?.text ?? generated, r.number);
+            if (!locked && !conflict) void publish(r, true, draft?.text ?? generated);
           }}
         >
           <h3>Publish on {project.repository} #{r.number}</h3>
@@ -722,15 +769,27 @@
                   rows="10"
                   name="body"
                   required
-                  readonly={store.action === 'comment'}
+                  readonly={action === 'comment' || action === 'private'}
+                  aria-invalid={draft?.error ? true : undefined}
+                  aria-describedby={draft?.error ? 'comment-error-' + r.id : undefined}
                   value={draft?.text ?? generated}
                   oninput={(event) => {
+                    clearCommentFailure(r.number);
                     const text = event.currentTarget.value;
                     if (text === generated) comments.delete(r.id);
                     else comments.set(r.id, { text, original: draft?.original ?? generated });
                   }}></textarea>
               </div>
             </div>
+            {#if draft?.error}
+              <div
+                class="pana-field__status pana-field__status--error"
+                role="alert"
+                id="comment-error-{r.id}"
+              >
+                {draft.error}
+              </div>
+            {/if}
           </div>
           {#if conflict}
             <p role="alert">
@@ -745,7 +804,10 @@
                 type="button"
                 class="pana-button pana-button--secondary"
                 disabled={locked}
-                onclick={() => comments.set(r.id, { text: draft.text, original: generated })}
+                onclick={() => {
+                  clearCommentFailure(r.number);
+                  comments.set(r.id, { text: draft.text, original: generated });
+                }}
               >
                 Keep my edits
               </button>
@@ -753,7 +815,10 @@
                 type="button"
                 class="pana-button pana-button--secondary"
                 disabled={locked}
-                onclick={() => comments.delete(r.id)}
+                onclick={() => {
+                  clearCommentFailure(r.number);
+                  comments.delete(r.id);
+                }}
               >
                 Use updated comment
               </button>
@@ -767,16 +832,18 @@
             <button
               class="pana-button pana-button--primary"
               disabled={locked || !!conflict}
+              aria-busy={action === 'comment'}
               type="submit"
             >
-              Publish comment
+              {action === 'comment' ? 'Publishing…' : 'Publish comment'}
             </button><button
               type="button"
               class="pana-button pana-button--secondary"
               disabled={locked}
-              onclick={() => publish(r.id, false, '', r.number)}
+              aria-busy={action === 'private'}
+              onclick={() => publish(r, false, '')}
             >
-              Keep private
+              {action === 'private' ? 'Keeping private…' : 'Keep private'}
             </button>
           </div>
         </form>
@@ -1020,9 +1087,11 @@
                   class="pana-button pana-button--secondary pana-button--sm"
                   type="button"
                   disabled={busy}
-                  onclick={() => store.act('ci', () => api.ciRefreshed({ review: r.id }), r.number)}
+                  aria-busy={actionFor(r.number) === 'ci'}
+                  onclick={() =>
+                    store.act('ci', () => api.ciRefreshed({ review: r.id }), targetFor(r.number))}
                 >
-                  Recheck CI
+                  {actionFor(r.number) === 'ci' ? 'Checking CI…' : 'Recheck CI'}
                 </button>
                 <span class="meta">Updates Ship only · No AI calls</span>
               </div>
@@ -1068,6 +1137,24 @@
 
 <Confirm bind:this={confirmation} />
 <main class="page">
+  {#if configuring}
+    <header class="row spread">
+      <div>
+        <h1 tabindex="-1" use:focusHeading>Settings</h1>
+        <p class="meta">Ship · Review configuration</p>
+      </div>
+      <button
+        type="button"
+        class="pana-button pana-button--secondary"
+        disabled={settingsView?.isBusy()}
+        onclick={async () => {
+          if (!settingsView || (await settingsView.discard())) closeSettings();
+        }}
+      >
+        <Icon name="arrow-left-01" />Open PRs
+      </button>
+    </header>
+  {/if}
   {#if config}
     <!-- Keep editor state in memory across history navigation. Only the active view renders. -->
     <Settings
@@ -1077,7 +1164,6 @@
       projects={store.projects}
       initial={config}
       updated={(data) => (config = data)}
-      close={closeSettings}
     />
   {/if}
   {#if configuring}
@@ -1089,13 +1175,19 @@
         >
           Try again
         </button>
-        {#if !config}<button class="pana-button pana-button--secondary" onclick={closeSettings}>
-            Open PRs
-          </button>{/if}
       </div>
-    {:else if !config}<p role="status" aria-busy="true" aria-label="Loading settings">
+    {:else if !config}
+      <div class="stack" role="status" aria-busy="true" aria-label="Loading settings">
         Loading settings…
-      </p>{/if}
+        {#each [1, 2, 3] as item (item)}
+          <div
+            class="pana-skeleton"
+            aria-hidden="true"
+            style="--pana-skeleton-height: 44px; --pana-skeleton-index: {item}"
+          ></div>
+        {/each}
+      </div>
+    {/if}
   {:else}
     <header class="row spread">
       <div>
@@ -1124,9 +1216,11 @@
         {/if}
       </div>
     </header>
-    {#if syncCount !== undefined && !syncing}
-      <p role="status">Board synced · {syncCount} {syncCount === 1 ? 'project' : 'projects'}</p>
-    {/if}
+    <Status
+      message={syncCount !== undefined && !syncing
+        ? 'Board synced · ' + syncCount + (syncCount === 1 ? ' project' : ' projects')
+        : ''}
+    />
     {#if configError}<p role="alert">
         Could not load configuration. <button
           class="pana-button pana-button--secondary"
@@ -1359,6 +1453,7 @@
                   <div class="queue">
                     {#each data.pulls as pr (pr.number)}
                       {@const saved = reviews.find((r) => r.number === pr.number)}
+                      {@const action = actionFor(pr.number)}
                       {@const progress =
                         project.run && project.active_pr === pr.number && project.phase
                           ? phaseLabel(project)
@@ -1444,7 +1539,7 @@
                             {/if}
                           </p>
                         {/if}
-                        {#if store.failure?.number === pr.number}
+                        {#if store.failure && onProject(store.failure.target) === pr.number}
                           <p role="alert" class="request-note">{store.failure.message}</p>
                         {/if}
                         <div
@@ -1460,6 +1555,7 @@
                             disabled={busy || currentList.loading || currentList.failed}
                             aria-describedby="review-info"
                             id="review-pr-{pr.number}"
+                            aria-busy={action === 'review'}
                             aria-label="Review PR #{pr.number}"
                             onclick={(event) =>
                               ask(
@@ -1474,16 +1570,12 @@
                                     !currentList.failed
                                       ? { id: current.id, head: current.head }
                                       : undefined,
-                                  request: {
-                                    project: project.id,
-                                    repository: project.repository,
-                                    number: pr.number,
-                                  },
+                                  request: targetFor(pr.number),
                                 },
                                 event.currentTarget,
                               )}
                           >
-                            Review
+                            {action === 'review' ? 'Starting…' : 'Review'}
                           </button>
                           {#key hint}
                             <button
@@ -1492,6 +1584,7 @@
                                 ? 'pana-button--secondary'
                                 : 'pana-button--primary'}"
                               aria-label="Ask Paco about PR #{pr.number} via Slack"
+                              aria-busy={action === 'paco'}
                               aria-disabled={!!disabledReason}
                               aria-describedby={progress ? undefined : noteId}
                               data-pana-tooltip={hint || undefined}
@@ -1505,18 +1598,20 @@
                                     direct
                                       ? api.pacoSendRequested({ review: current.id })
                                       : api.pacoRequestPrepared({ review: current.id }),
-                                  pr.number,
+                                  targetFor(pr.number),
                                 );
                               }}
                             >
-                              <Icon name="message-01" />Ask Paco
+                              <Icon name="message-01" />{action === 'paco'
+                                ? 'Requesting…'
+                                : 'Ask Paco'}
                             </button>
                           {/key}
                           <button
                             type="button"
                             class="pana-button pana-button--ghost merge pana-button--sm"
                             aria-label="Merge PR #{pr.number}"
-                            aria-busy={currentList.merging === pr.number}
+                            aria-busy={action === 'merge'}
                             disabled={busy ||
                               store.stale ||
                               currentList.loading ||
@@ -1525,7 +1620,7 @@
                               pr.draft}
                             onclick={(event) => askMerge(event.currentTarget, pr, saved)}
                           >
-                            Merge
+                            {action === 'merge' ? 'Merging…' : 'Merge'}
                           </button>
                         </div>
                       </article>
@@ -1662,6 +1757,7 @@
                   <span class="pana-checkbox-input__labels">
                     <span class="pana-checkbox-input__label" id="retry-label">Retry review</span>
                     <span class="pana-checkbox-input__description" id="retry-description">
+                      <span aria-hidden="true">{retrySelected ? 'On' : 'Off'} · </span>
                       Run a fresh review of <code>{pending.retry.head.slice(0, 12)}</code> even if nothing
                       changed.
                     </span>

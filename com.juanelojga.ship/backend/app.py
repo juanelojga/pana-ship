@@ -247,6 +247,12 @@ def dashboard() -> Result:
         return {"projects": projects, "revision": revision}
 
 
+def comment_draft(review: board.Data) -> tuple[str, str]:
+    """Bind a decision to the generated text that was available to edit."""
+    body = review_comment.render(review["head"], review["result"])
+    return body, board.fingerprint({"review": review["id"], "body": body})
+
+
 @trick.handler("review_history")
 def review_history() -> Result:
     owner()
@@ -266,7 +272,7 @@ def review_history() -> Result:
     # Render from the latest CI evidence, including failed rechecks.
     result = reviews[0]["result"]
     if result.get("publication") == "pending":
-        result["draft_body"] = review_comment.render(reviews[0]["head"], result)
+        result["draft_body"], result["draft_revision"] = comment_draft(reviews[0])
     return {"reviews": reviews}
 
 
@@ -738,6 +744,9 @@ def publication_decided() -> Result:
     body = trick.payload("body")
     with trick.db() as conn:
         row = pending_review(conn, review)
+        _, current = comment_draft(saved_review(row))
+        if trick.payload("draft_revision") != current:
+            raise Fail("The generated comment changed. Check the latest draft and decide again.")
         if not publish:
             conn.execute(
                 """UPDATE reviews SET result=json_remove(

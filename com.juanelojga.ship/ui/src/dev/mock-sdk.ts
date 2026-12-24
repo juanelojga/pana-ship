@@ -1,7 +1,7 @@
 // Development only. localStorage.mockMode = 'empty' | 'slow' | 'error' | ''
 import { connectionProblem } from '../lib/connection';
 import { directPaco, canRetry, hasFixes, outdated, skippedGroups } from '../lib/review';
-import type { QueryParams, TrickSdk } from '../lib/sdk';
+import type { QueryParams, Result, TrickSdk } from '../lib/sdk';
 import type { Project, Pull, Review } from '../lib/api';
 
 import { preview, type Settings, type Configuration, type Provider } from '../lib/settings';
@@ -247,6 +247,18 @@ function approvedPull(project: Project, pr: Omit<Pull, 'approval'>): Pull {
   };
 }
 
+function approvedRevision(db: Db, project: Project, number: unknown, approval: unknown) {
+  const listed = availablePulls(db, project.repository).find((r) => r.number === number);
+  const pr = listed && approvedPull(project, listed);
+  if (!pr) project.error = 'Choose an open PR targeting release/next.';
+  else if (approval !== pr.approval)
+    project.error = 'PR changed. Check the latest revision and confirm the review again.';
+  else {
+    project.error = '';
+    return pr;
+  }
+}
+
 function requestState(db: Db, project: Project, row: Review) {
   const request = db.requests?.[requestKey(project, row)];
   if (request?.state === 'queued' && ((request.expires ?? 0) <= now() || request.review !== row.id))
@@ -254,6 +266,10 @@ function requestState(db: Db, project: Project, row: Review) {
   if (request?.state === 'pending' && (request.channel !== 'slack' || request.review !== row.id))
     return 'earlier_draft';
   return request?.state ?? null;
+}
+
+function draftRevision(review: Review) {
+  return JSON.stringify([review.id, review.result.draft_body]);
 }
 
 function currentReview(db: Db, review: unknown) {
@@ -333,7 +349,7 @@ function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare' | 'di
   };
 }
 
-type Handler = (db: Db, input: Record<string, unknown>) => unknown;
+type Handler = (db: Db, input: Record<string, unknown>) => Result;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.projects.reduce((n, p) => n + p.reviews.length, 0) }),
@@ -384,7 +400,9 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           return {
             ok: true,
             reviews: [
-              row,
+              row.result.publication === 'pending'
+                ? { ...row, result: { ...row.result, draft_revision: draftRevision(row) } }
+                : row,
               ...p.reviews.filter((r) => r.number === row.number && !r.current).slice(0, 5),
             ],
           };
@@ -467,15 +485,9 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const p = db.projects.find((p) => p.id === project);
       if (!p?.repository || p.repository !== repository || db.projects.some((x) => x.run))
         return { ok: false, error: 'Choose a connected project with no review running.' };
-      const listed = availablePulls(db, p.repository).find((r) => r.number === number);
-      const pr = listed && approvedPull(p, listed);
-      if (pr && approval !== pr.approval) {
-        p.error = 'PR changed. Check the latest revision and confirm the review again.';
-        return { ok: true, run: 'demo' };
-      }
-      const old = p.reviews.find((r) => r.number === number && r.current);
-      p.error = pr ? '' : 'Choose an open PR targeting release/next.';
+      const pr = approvedRevision(db, p, number, approval);
       if (pr) {
+        const old = p.reviews.find((r) => r.number === number && r.current);
         const saved = p.reviews.find(
           (r) =>
             r.number === number &&
@@ -695,13 +707,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       );
       if (!project?.repository || db.projects.some((p) => p.run))
         return { ok: false, error: 'Choose a connected project with no review running.' };
-      const pull = availablePulls(db, project.repository).find((r) => r.number === input.number);
-      if (!pull || approvedPull(project, pull).approval !== input.approval) {
-        project.error = pull
-          ? 'PR changed. Check the latest revision and confirm the review again.'
-          : 'Choose an open PR targeting release/next.';
+      if (input.retry && !approvedRevision(db, project, input.number, input.approval))
         return { ok: true, run: 'demo' };
-      }
       const out = input.retry
         ? handlers.event.partial_review_retried(db, { review: input.retry })
         : handlers.event.pr_review_started(db, { ...input, refresh: true });
@@ -710,7 +717,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         : db.projects
             .find((p) => p.id === input.project)
             ?.reviews.find((r) => r.current && r.number === input.number);
-      if (row && state.revision && !project.error) {
+      if (row && out.ok && !project.error) {
         const result = row.result;
         result.policy = plan.policy;
         result.workflow = plan.workflow.name;
@@ -728,12 +735,17 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       }
       return out;
     },
-    publication_decided: (db, { review, publish, body }) => {
+    publication_decided: (db, { review, publish, body, draft_revision }) => {
       const { row } = currentReview(db, review);
       if (!row || row.result.publication !== 'pending')
         return {
           ok: false,
           error: 'Choose a current unpublished draft and wait for any review to finish.',
+        };
+      if (draftRevision(row) !== draft_revision)
+        return {
+          ok: false,
+          error: 'The generated comment changed. Check the latest draft and decide again.',
         };
       row.result.publication = publish ? 'posted' : 'private';
       delete row.result.draft_body;

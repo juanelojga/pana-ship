@@ -171,11 +171,13 @@ it.each(['Verify and save', 'Remove'])(
         ? vi.spyOn(api, 'providerRemoved').mockReturnValueOnce(pending.promise)
         : vi.spyOn(api, 'providerSaved').mockReturnValueOnce(pending.promise);
     await enter('Connection name', 'Update');
+    const submit = button(action);
     await click(action);
     await decide();
     expect(button('Skills').disabled).toBe(true);
     expect(button('Open PRs').disabled).toBe(true);
-    expect(button(action).disabled).toBe(true);
+    expect(submit.disabled).toBe(true);
+    expect(submit.getAttribute('aria-busy')).toBe('true');
     pending.reject(new Error('internal'));
     await waitFor(() => expect(button('Skills').disabled).toBe(false));
     expect(event).toHaveBeenCalledTimes(1);
@@ -502,4 +504,88 @@ it('does not repeat a manual ID if the later key entry identifies it as a secret
   expectInvalid(field('Model ID'), /key/);
   expect(document.body.textContent).not.toContain('wrong-field-key');
   expect(send).not.toHaveBeenCalled();
+});
+
+it.each(['format', 'key', 'endpoint'])(
+  'clears duplicated key material before changing the %s',
+  async (change) => {
+    const send = await newConnection();
+    await select('API format', '2');
+    await enter('HTTPS base URL', 'https://example.org/v1');
+    await enter('Connection name', 'Work');
+    await enter('API key', 'dummy-one');
+    await enter('Model ID', 'dummy-one');
+    if (change === 'format') await select('API format', '1');
+    if (change === 'endpoint') await enter('HTTPS base URL', 'https://other.example.org/v1');
+    await enter('API key', 'dummy-two');
+    await click('Test');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(field('Model ID').value).toBe('');
+    expect(document.body.textContent).not.toContain('dummy-one');
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+it('hides even unselected manual models when a new key matches one', async () => {
+  const send = await newConnection();
+  await enter('Model ID', 'dummy-manual-key');
+  await click('Add model');
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'dummy-manual-key' }));
+  await enter('API key', 'dummy-manual-key');
+  expect(document.body.textContent).not.toContain('dummy-manual-key');
+  await click('Find models');
+  expectInvalid(field('Model ID'), /key/);
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('locks the provider list after verification until configuration has reloaded', async () => {
+  const api = await savedConnection();
+  const next = await api.configuration();
+  next.revision++;
+  next.providers[0].name = 'Changed';
+  const pending = deferred<typeof next>();
+  vi.spyOn(api, 'configuration').mockReturnValueOnce(pending.promise);
+  await enter('Connection name', 'Changed');
+  await click('Verify and save');
+  await decide();
+  await screen.findByRole('button', { name: 'Edit' });
+  expect(button('Edit').disabled).toBe(true);
+  expect(button('Add connection').disabled).toBe(true);
+  pending.resolve(next);
+  await screen.findByText('Changed');
+  await click('Edit');
+  expect(field('Connection name').value).toBe('Changed');
+});
+
+it('lands on Settings and offers a way back before the first configuration loads or after it fails', async () => {
+  const api = setup();
+  const pending = deferred<Awaited<ReturnType<typeof api.configuration>>>();
+  vi.spyOn(api, 'configuration').mockReturnValueOnce(pending.promise);
+  render(App, { api });
+  await click('Settings');
+  const title = await screen.findByRole('heading', { name: 'Settings', level: 1 });
+  expect(document.activeElement).toBe(title);
+  expect(button('Open PRs').disabled).toBe(false);
+  pending.reject(new Error('Internal failure'));
+  await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.getByRole('heading', { level: 1 })).toBe(title);
+  expect(document.activeElement).toBe(title);
+  await click('Open PRs');
+  await waitFor(() => expect(document.activeElement).toBe(button('Settings')));
+});
+
+it('keeps the focused Settings heading mounted when the first configuration arrives', async () => {
+  const api = setup();
+  const config = await api.configuration();
+  const pending = deferred<typeof config>();
+  vi.spyOn(api, 'configuration').mockReturnValueOnce(pending.promise);
+  render(App, { api });
+  await click('Settings');
+  const title = await screen.findByRole('heading', { name: 'Settings', level: 1 });
+  expect(document.activeElement).toBe(title);
+  pending.resolve(config);
+  await screen.findByRole('button', { name: 'Defaults' });
+  expect(screen.getByRole('heading', { level: 1 }) === title).toBe(true);
+  expect(document.activeElement).toBe(title);
 });

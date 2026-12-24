@@ -1321,7 +1321,12 @@ class Ship(ShipCase):
             patch("board.query", side_effect=host.board),
             patch("services.github", side_effect=host.github),
         ):
-            action = {"review": 1, "publish": True, "body": "Revised wording"}
+            action = {
+                "review": 1,
+                "publish": True,
+                "body": "Revised wording",
+                "draft_revision": result["draft_revision"],
+            }
             self.assertTrue(self.call("publication_decided", **action)["ok"])
             self.assertFalse(self.call("publication_decided", **action)["ok"])
         self.assertEqual(host.writes[0][1]["body"], "Revised wording")
@@ -1430,7 +1435,13 @@ class Ship(ShipCase):
             patch("board.query", side_effect=host.board),
             patch("services.github", side_effect=host.github),
         ):
-            reply = self.call("publication_decided", review=1, publish=True, body="Edited")
+            reply = self.call(
+                "publication_decided",
+                review=1,
+                publish=True,
+                body="Edited",
+                draft_revision=self.pending_draft()["draft_revision"],
+            )
             self.assertIn("unconfirmed", reply["error"])
         host.reject_comment = False
         host.scan()
@@ -1446,17 +1457,46 @@ class Ship(ShipCase):
             self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
         )
         host.scan()
+        original = self.pending_draft()
         host.ci = "missing"
         host.scan(refresh=True)
+        updated = self.pending_draft()
+        self.assertIn("NOT PASS", updated["draft_body"])
+        self.assertNotEqual(updated["draft_revision"], original["draft_revision"])
+        with (
+            patch("board.query", side_effect=host.board),
+            patch("services.github", side_effect=host.github),
+        ):
+            for publish in (True, False):
+                reply = self.call(
+                    "publication_decided",
+                    review=1,
+                    publish=publish,
+                    body="Edited",
+                    draft_revision=original["draft_revision"],
+                )
+                self.assertIn("changed", reply["error"])
+            self.assertTrue(
+                self.call(
+                    "publication_decided",
+                    review=1,
+                    publish=False,
+                    body="",
+                    draft_revision=updated["draft_revision"],
+                )["ok"]
+            )
+        self.assertEqual(host.jobs, 2)
+        self.assertFalse(host.writes)
+
+    def pending_draft(self) -> dict[str, Any]:
         history = trick.call(
             "review_history",
             app_support=self.folder,
             env={"TRICK_CALLER_ROLE": "owner"},
             params={"review": "1"},
         )
-        self.assertIn("NOT PASS", history["reviews"][0]["result"]["draft_body"])
-        self.assertEqual(host.jobs, 2)
-        self.assertFalse(host.writes)
+        result: dict[str, Any] = history["reviews"][0]["result"]
+        return result
 
     def test_optional_failure_threshold_and_private_cache(self) -> None:
         self.setup_project()

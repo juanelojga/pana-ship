@@ -205,7 +205,12 @@ class Handlers(unittest.TestCase):
 
     def test_publication_decided_replies(self) -> None:
         reply = self.run_handler(
-            "EVENT", "publication_decided", review=1, publish=True, body="Review"
+            "EVENT",
+            "publication_decided",
+            review=1,
+            publish=True,
+            body="Review",
+            draft_revision="stale",
         )
         self.assertEqual(
             reply,

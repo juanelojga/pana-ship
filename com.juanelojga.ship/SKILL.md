@@ -86,7 +86,7 @@ Each line says who may call it. **chat**: when the owner asks. **GUI only**: nev
 - Query `overview` (**chat**) returns `{ok,count}` for “How many reviews has Ship saved?”. It counts stored assessments, including older attempts.
 - Event `pr_review_started` (**GUI only**) takes `{project:string,repository:string,number:integer,refresh:boolean,approval:string}`. Starts the project workflow for the revision from `open_pulls` without binding the settings revision. Use `workflow_started`.
 - Event `partial_review_retried` (**GUI only**) takes `{review:integer}`. Reruns the project workflow with fresh model calls. From chat use `workflow_started` with `retry`.
-- Event `publication_decided` (**GUI only**) takes `{review:integer,publish:boolean,body:string}`. The owner edits and publishes a pending draft or keeps it private. Never publish a private report or add a second comment.
+- Event `publication_decided` (**GUI only**) takes `{review:integer,publish:boolean,body:string,draft_revision:string}`. Copy `draft_revision` from the pending result in `review_history`. A changed comment needs a fresh decision. The owner edits and publishes a pending draft or keeps it private. Never publish a private report or add a second comment.
 - Event `pr_squash_merged` (**GUI only**) takes `{project:string,repository:string,number:integer,head:string,base:string}` and returns `{ok,sha}`. For “Merge APP PR #12” send the card and ask the owner to choose **Merge** and check the displayed revision. If the outcome is uncertain, check GitHub and refresh the list. Never retry.
 
 ### Settings ([references/settings.md](references/settings.md))

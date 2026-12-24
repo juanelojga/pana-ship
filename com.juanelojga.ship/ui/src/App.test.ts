@@ -165,13 +165,15 @@ it('announces a single explicit Board sync including when the project list is un
   const sync = vi.spyOn(api, 'projectsSynced').mockReturnValueOnce(waiting.promise);
   render(App, { api });
   const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Sync Board' });
+  const status = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  expect(status?.textContent?.trim()).toBe('');
   await fireEvent.click(button);
   expect(button.getAttribute('aria-busy')).toBe('true');
   expect(button.textContent).toMatch(/Syncing/);
   await fireEvent.click(button);
   expect(sync).toHaveBeenCalledTimes(1);
   waiting.resolve({ ok: true, count: 2 });
-  expect((await screen.findByText(/Board synced.*2 projects/)).getAttribute('role')).toBe('status');
+  expect(await screen.findByText(/Board synced.*2 projects/)).toBe(status);
   await waitFor(() => expect(button.disabled).toBe(false));
   sync.mockRejectedValueOnce(new Error('internal exception'));
   await fireEvent.click(button);
@@ -860,7 +862,42 @@ it('keeps an edited comment across CI, Settings and Cancel and reconciles change
   await fireEvent.click(screen.getByText('Publish comment'));
   await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
   await waitFor(() => expect(screen.queryByLabelText('GitHub comment')).toBeNull());
-  expect(publish).toHaveBeenCalledExactlyOnceWith({ review: row.id, publish: true, body: text });
+  expect(publish).toHaveBeenCalledExactlyOnceWith({
+    review: row.id,
+    publish: true,
+    body: text,
+    draft_revision: expect.any(String),
+  });
+});
+
+it('reconciles a draft changed by CI after the decision opened and before the next poll', async () => {
+  enableConfirmations();
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.number === 205)!;
+  row.result.publication = 'pending';
+  row.result.draft_body = 'Passing';
+  delete row.result.comment_id;
+  writeMockDb({ projects });
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Review details for #205'));
+  const field = await screen.findByLabelText<HTMLTextAreaElement>('GitHub comment');
+  await fireEvent.input(field, { target: { value: 'Reviewed before CI changed' } });
+  await fireEvent.click(screen.getByText('Publish comment'));
+  const prompt = await screen.findByRole<HTMLDialogElement>('alertdialog');
+  row.result.draft_body = 'Failing';
+  writeMockDb({ projects });
+  await closeDialog(prompt, 'confirm');
+  await screen.findByText('Failing');
+  expect(field.value).toBe('Reviewed before CI changed');
+  const history = await api.reviewHistory({ review: String(row.id) });
+  expect(history.reviews[0].result.publication).toBe('pending');
+  await waitFor(() =>
+    expect(screen.getByText<HTMLButtonElement>('Use updated comment').disabled).toBe(false),
+  );
+  expect(screen.getByText<HTMLButtonElement>('Publish comment').disabled).toBe(true);
+  await fireEvent.click(screen.getByText('Use updated comment'));
+  expect(field.value).toBe('Failing');
 });
 
 it('keeps comment edits on the exact review and discards them after Keep private succeeds', async () => {
@@ -891,7 +928,12 @@ it('keeps comment edits on the exact review and discards them after Keep private
   await fireEvent.click(screen.getByText('Keep private'));
   await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
   await waitFor(() => expect(screen.queryByLabelText('GitHub comment')).toBeNull());
-  expect(decide).toHaveBeenCalledExactlyOnceWith({ review: row.id, publish: false, body: '' });
+  expect(decide).toHaveBeenCalledExactlyOnceWith({
+    review: row.id,
+    publish: false,
+    body: '',
+    draft_revision: expect.any(String),
+  });
   expect(row.id).not.toBe(first);
   expect(document.body.textContent).not.toContain('Discard this draft');
 });
@@ -1499,4 +1541,69 @@ it('keeps reviews started on the screen quiet in chat', async () => {
     'workflow_started',
     expect.objectContaining({ notify: false }),
   );
+});
+
+it('associates comment corrections with the editor before asking for approval', async () => {
+  enableConfirmations();
+  const api = setup();
+  const { projects } = await api.dashboard();
+  const row = projects[0].reviews.find((r) => r.number === 205)!;
+  row.result.publication = 'pending';
+  row.result.draft_body = 'Draft';
+  delete row.result.comment_id;
+  writeMockDb({ projects });
+  const send = vi.spyOn(api, 'publicationDecided');
+  render(App, { api });
+  await fireEvent.click(await screen.findByText('Review details for #205'));
+  const field = await screen.findByLabelText<HTMLTextAreaElement>('GitHub comment');
+  for (const value of ['   ', 'ü'.repeat(30001)]) {
+    await fireEvent.input(field, { target: { value } });
+    await fireEvent.click(screen.getByText('Publish comment'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /comment/i,
+    );
+    expect(field.value).toBe(value);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps review progress and late errors on the right repository even for equal PR numbers', async () => {
+  const api = setup();
+  const { projects } = await api.dashboard();
+  projects[1].repository = 'example/docs';
+  writeMockDb({ projects });
+  let choose!: (id: string) => void;
+  const old = window.PanaSelector;
+  onTestFinished(() => {
+    window.PanaSelector = old;
+  });
+  window.PanaSelector = {
+    attach: (_el, _options, value, onChange) => {
+      choose = onChange;
+      return { el: document.createElement('div'), value, setValue: vi.fn(), close: vi.fn() };
+    },
+  };
+  const pending = deferred<Awaited<ReturnType<typeof api.workflowStarted>>>();
+  vi.spyOn(api, 'workflowStarted').mockReturnValueOnce(pending.promise);
+  render(App, { api });
+  const review = () => screen.findByRole<HTMLButtonElement>('button', { name: 'Review PR #211' });
+  const prompt = reviewDialog();
+  await fireEvent.click(await review());
+  await closeDialog(prompt, 'confirm');
+  expect((await review()).getAttribute('aria-busy')).toBe('true');
+  choose('docs');
+  await screen.findByText('DOC · example/docs');
+  await waitFor(() =>
+    expect(
+      screen.getByRole('link', { name: 'Open PR #211 on GitHub' }).getAttribute('href'),
+    ).toContain('example/docs'),
+  );
+  pending.reject(new Error('server error'));
+  await waitFor(async () => expect((await review()).disabled).toBe(false));
+  expect(screen.queryByText(/Could not confirm the review started/)).toBeNull();
+  choose('demo');
+  await screen.findByText(/Could not confirm the review started/);
 });

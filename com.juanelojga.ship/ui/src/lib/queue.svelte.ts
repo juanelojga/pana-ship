@@ -12,10 +12,16 @@ const failures = {
   sync: 'Could not sync Board. Check your connection and choose Sync Board again.',
   comment:
     'Could not confirm the comment decision. Check GitHub and the saved review before trying again.',
+  private:
+    'Could not confirm the review stayed private. Check the saved review before trying again.',
   ci: 'Could not confirm the CI recheck. Check the latest results before trying again.',
   paco: 'Could not confirm the request. Check Pana chat and Slack before trying again.',
 };
 type Action = keyof typeof failures;
+export type PullTarget = Pick<
+  Parameters<Api['workflowStarted']>[0],
+  'project' | 'repository' | 'number'
+>;
 
 export type Status = 'loading' | 'ready' | 'error';
 
@@ -33,7 +39,8 @@ export class Queue {
   #queued: Promise<void> | null = null;
   action = $state<Action>();
   busy = $derived(!!this.action);
-  failure = $state<{ action: Action; message: string; number?: number }>();
+  target = $state<PullTarget>();
+  failure = $state<{ action: Action; message: string; target?: PullTarget }>();
   #generation = 0;
 
   constructor(api: Api) {
@@ -79,22 +86,24 @@ export class Queue {
     }
   }
 
-  async act(action: Action, send: () => Promise<unknown>, number?: number) {
+  async act(action: Action, send: () => Promise<unknown>, target?: PullTarget) {
     if (this.busy || this.stale) return false;
     this.action = action;
+    this.target = target;
     this.failure = undefined;
     try {
       await send();
       return true;
     } catch (error) {
       const message = error instanceof HandlerError ? error.message : failures[action];
-      this.failure = { action, message, number };
+      this.failure = { action, message, target };
       return false;
     } finally {
       // An event may have persisted even when opening Pana chat failed.
       this.#generation++;
       await this.refresh();
       this.action = undefined;
+      this.target = undefined;
     }
   }
 

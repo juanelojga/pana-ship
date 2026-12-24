@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Status from './Status.svelte';
   import FieldError from './FieldError.svelte';
   import { invalid, type FieldError as Issue } from './validation';
   import { canReuseKey, connectionProblem, modelProblem, providerError } from './connection';
@@ -48,9 +49,21 @@
   let failed = $state(false);
   let issue = $state<Issue>();
   let original = '';
+  let typingKey = false;
+  const sensitiveModel = $derived(
+    key.trim() ? models.find((id) => id.includes(key.trim())) : undefined,
+  );
+  const progress = {
+    test: 'Testing model…',
+    discover: 'Finding models…',
+    save: 'Verifying and saving…',
+    remove: 'Removing connection…',
+  };
+  let pending = $state<keyof typeof progress>();
 
   function changeFormat(index: number) {
     if (!edit) return;
+    clearCopiesOfKey();
     const next = presets[index];
     if (!edit.id && (!edit.name || edit.name === presets[preset].name))
       edit.name = next.base ? next.name : '';
@@ -61,12 +74,13 @@
     resetDiscovery();
   }
   function clearFeedback() {
+    typingKey = false;
     message = '';
     failed = false;
     issue = undefined;
   }
-  async function showIssue(problem: Issue) {
-    // A model added before the key was pasted may already appear in the list.
+  // Check against the old key before changing accounts. Never keep a second copy.
+  function clearCopiesOfKey() {
     const secret = key.trim();
     if (secret && edit) {
       if (edit.name.includes(secret)) edit.name = '';
@@ -78,6 +92,16 @@
         selectModels(selected.filter((id) => !id.includes(secret)));
       }
     }
+  }
+  function changeKey(value: string) {
+    // Avoid treating partial keystrokes as complete credentials.
+    if (!typingKey) clearCopiesOfKey();
+    key = value;
+    resetDiscovery();
+    typingKey = true;
+  }
+  async function showIssue(problem: Issue) {
+    clearCopiesOfKey();
     clearFeedback();
     issue = problem;
     await tick();
@@ -86,6 +110,7 @@
     field?.scrollIntoView?.({ block: 'center' });
   }
   function open(p?: Provider) {
+    if (busy) return;
     editing = true;
     preset = p
       ? presets.findIndex((t) => t.format === p.format && (t.base === p.base || !t.base))
@@ -145,7 +170,7 @@
     }
     cancel();
   }
-  async function run(action: 'test' | 'save' | 'remove' | 'discover') {
+  async function run(action: keyof typeof progress) {
     if (!edit || busy || stale) return;
     const version = revision;
     const target = saved;
@@ -157,6 +182,7 @@
     const input = { ...edit, model, models: [...selected] };
     if (action !== 'remove') {
       const problem =
+        (sensitiveModel && modelProblem(sensitiveModel, key)) ||
         connectionProblem(input, providers, key, action === 'discover') ||
         (custom.trim() ? modelProblem(custom.trim(), key) : undefined);
       if (problem) return showIssue(problem);
@@ -165,22 +191,26 @@
     const approved =
       action === 'remove' && target
         ? await confirmation?.ask(
-            'Remove ' + target.name + '?',
+            target.name.length <= 24 ? 'Remove ' + target.name + '?' : 'Remove connection?',
             'The saved key for ' +
+              target.name +
+              ' at ' +
               target.base +
               ' will be deleted. Any unsaved edits to this connection will be discarded.',
             'Remove',
             true,
           )
         : await confirmation?.ask(
-            'Connect to ' + input.base + '?',
-            action === 'discover'
-              ? 'Ship sends your API key to this endpoint to list models.'
-              : 'Ship sends your API key and a sample request to ' +
+            'Connect to provider?',
+            'Ship sends your API key to ' +
+              input.base +
+              (action === 'discover'
+                ? ' to list models.'
+                : ' and sends a sample request to ' +
                   input.model +
                   '. This may use credits.' +
                   (selected.length > 1 ? ' Only the default model is tested.' : '') +
-                  (action === 'save' ? ' Ship saves the connection after verification.' : ''),
+                  (action === 'save' ? ' Ship saves the connection after verification.' : '')),
             action === 'discover' ? 'Find models' : action === 'test' ? 'Test' : 'Verify and save',
           );
     if (!approved || busy || !active) return;
@@ -196,6 +226,7 @@
       return;
     }
     clearFeedback();
+    pending = action;
     busy = true;
     try {
       if (action === 'remove' && target) {
@@ -240,6 +271,7 @@
           ? e.message
           : 'Could not confirm the result. Check the connection and try again.';
     } finally {
+      pending = undefined;
       busy = false;
     }
   }
@@ -254,6 +286,7 @@
       {#if !edit}<button
           type="button"
           class="pana-button pana-button--primary"
+          disabled={busy}
           onclick={() => open()}
         >
           Add connection
@@ -310,6 +343,7 @@
                 value={edit.base}
                 oninput={(event) => {
                   if (!edit) return;
+                  clearCopiesOfKey();
                   const url = event.currentTarget.value;
                   edit.base = key.trim() && url.includes(key.trim()) ? '' : url;
                   key = '';
@@ -336,8 +370,9 @@
                   ? 'Leave blank to reuse at the same endpoint'
                   : 'Paste a key for this endpoint'}
                 {...invalid(issue, 'ship-api-key')}
-                bind:value={key}
-                oninput={resetDiscovery}
+                value={key}
+                oninput={(event) => changeKey(event.currentTarget.value)}
+                onblur={() => (typingKey = false)}
               />
             </div>
           </div>
@@ -381,13 +416,14 @@
               type="button"
               class="pana-button pana-button--secondary"
               disabled={stale}
+              aria-busy={pending === 'discover'}
               onclick={() => run('discover')}
             >
-              Find models
+              {pending === 'discover' ? progress.discover : 'Find models'}
             </button>
           </div>
         </div>
-        {#if models.length}
+        {#if models.length && !sensitiveModel}
           <div class="pana-field pana-checkbox-list">
             <span class="pana-field__label" id="ship-models-label">
               Available models · {selected.length} of {models.length} selected
@@ -405,6 +441,13 @@
                     />
                     <span class="pana-checkbox-input__labels">
                       <span class="pana-checkbox-input__label">Select all</span>
+                      <span class="pana-checkbox-input__description" aria-hidden="true">
+                        {selected.length === models.length
+                          ? 'All selected'
+                          : selected.length
+                            ? 'Some selected'
+                            : 'None selected'}
+                      </span>
                     </span>
                   </label>
                 </li>
@@ -424,6 +467,9 @@
                       />
                       <span class="pana-checkbox-input__labels">
                         <span class="pana-checkbox-input__label">{id}</span>
+                        <span class="pana-checkbox-input__description" aria-hidden="true">
+                          {selected.includes(id) ? 'Selected' : 'Not selected'}
+                        </span>
                       </span>
                     </label>
                   </li>
@@ -449,25 +495,26 @@
           Testing and saving send a short sample request to the default model only. This may use
           credits. No PR data is sent.
         </p>
-        {#if failed}<p role="alert">{message}</p>{:else if message || busy}<p role="status">
-            {busy ? 'Checking connection…' : message}
-          </p>{/if}
+        {#if failed}<p role="alert">{message}</p>{/if}
+        <Status message={failed ? '' : pending ? progress[pending] : message} />
         <div class="row connection-actions">
           <button
             type="button"
             class="pana-button pana-button--primary"
             disabled={busy || stale || needsAdd}
+            aria-busy={pending === 'save'}
             onclick={() => run('save')}
           >
-            Verify and save
+            {pending === 'save' ? progress.save : 'Verify and save'}
           </button>
           <button
             type="button"
             class="pana-button pana-button--secondary"
             disabled={busy || stale || needsAdd}
+            aria-busy={pending === 'test'}
             onclick={() => run('test')}
           >
-            Test
+            {pending === 'test' ? progress.test : 'Test'}
           </button>
           <button type="button" class="pana-button pana-button--secondary" onclick={cancelEditing}>
             Cancel
@@ -476,14 +523,16 @@
               type="button"
               class="pana-button pana-button--destructive"
               disabled={busy || stale}
+              aria-busy={pending === 'remove'}
               onclick={() => run('remove')}
             >
-              Remove
+              {pending === 'remove' ? progress.remove : 'Remove'}
             </button>{/if}
         </div>
       </fieldset>
     {:else}
-      <section class="pana-group" aria-labelledby="saved-models">
+      {#if busy}<p role="status">Reloading connections…</p>{/if}
+      <section class="pana-group" aria-labelledby="saved-models" aria-busy={busy}>
         <h3 class="pana-group__label" id="saved-models">Available connections</h3>
         <div class="pana-group__card">
           <div class="pana-group__row">
@@ -509,6 +558,7 @@
               <button
                 type="button"
                 class="pana-button pana-button--secondary pana-button--sm"
+                disabled={busy}
                 onclick={() => open(p)}
               >
                 Edit
