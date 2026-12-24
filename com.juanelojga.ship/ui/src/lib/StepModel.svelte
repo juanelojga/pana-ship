@@ -1,22 +1,22 @@
 <script lang="ts">
-  import type { Provider, Step } from './settings';
+  import { untrack } from 'svelte';
+  import type { Provider } from './settings';
 
-  let { provider, step }: { provider: Provider; step: Step } = $props();
+  let { provider, value = $bindable() }: { provider: Provider; value: string } = $props();
   const id = $props.id();
   const models = $derived(provider.models ?? [provider.model]);
-  let manual = $state(false);
-  const custom = $derived(manual || (!!step.model && !models.includes(step.model)));
+  let custom = $state(untrack(() => !!value && !models.includes(value)));
 </script>
 
 <div class="stack">
   <label class="setting-field">
     Model override
     <select
-      value={custom ? 'custom' : step.model ? String(models.indexOf(step.model)) : ''}
+      value={custom ? 'custom' : value ? String(models.indexOf(value)) : ''}
       onchange={(event) => {
-        const value = event.currentTarget.value;
-        manual = value === 'custom';
-        step.model = value && !manual ? models[Number(value)] : '';
+        const selection = event.currentTarget.value;
+        custom = selection === 'custom';
+        value = selection && !custom ? models[Number(selection)] : '';
       }}
     >
       <option value="">Connection default · {provider.model}</option>
@@ -37,7 +37,7 @@
             {id}
             class="pana-text-input__input"
             maxlength="180"
-            bind:value={step.model}
+            bind:value
             placeholder={provider.model}
           />
         </div>

@@ -391,14 +391,9 @@ summary {
 .model-actions > button {
   flex: 1;
 }
-.model-options legend {
-  padding: 0 0 var(--pana-space-2);
-  font-weight: 500;
-}
 .model-list {
   max-height: 14rem;
   overflow-y: auto;
-  padding-block: var(--pana-space-3);
   border-block: 1px solid var(--pana-color-border-subtle);
 }
 @media (max-width: 540px) {

@@ -236,6 +236,7 @@
             <div class="pana-text-input">
               <input
                 id="ship-model-id"
+                aria-describedby={needsAdd ? 'ship-model-hint' : undefined}
                 class="pana-text-input__input"
                 maxlength="180"
                 placeholder="Enter a model ID"
@@ -263,37 +264,49 @@
         </div>
       </div>
       {#if models.length}
-        <fieldset class="stack model-options">
-          <legend>Available models · {selected.length} of {models.length} selected</legend>
-          <label class="pana-checkbox-input__row">
-            <input
-              type="checkbox"
-              class="pana-checkbox"
-              checked={selected.length === models.length}
-              indeterminate={selected.length > 0 && selected.length < models.length}
-              onchange={(e) => selectModels(e.currentTarget.checked ? [...models] : [])}
-            />
-            <span class="pana-checkbox-input__label">Select all</span>
-          </label>
-          <div class="stack model-list">
-            {#each models as id (id)}
-              <label class="pana-checkbox-input__row">
-                <input
-                  type="checkbox"
-                  class="pana-checkbox"
-                  checked={selected.includes(id)}
-                  onchange={(e) =>
-                    selectModels(
-                      e.currentTarget.checked
-                        ? [...selected, id]
-                        : selected.filter((item) => item !== id),
-                    )}
-                />
-                <span class="pana-checkbox-input__label">{id}</span>
-              </label>
-            {/each}
+        <div class="pana-field pana-checkbox-list">
+          <span class="pana-field__label" id="ship-models-label">
+            Available models · {selected.length} of {models.length} selected
+          </span>
+          <div class="model-list">
+            <ul class="pana-checkbox-list__items" role="group" aria-labelledby="ship-models-label">
+              <li class="pana-checkbox-list__item">
+                <label class="pana-checkbox-input__row">
+                  <input
+                    type="checkbox"
+                    class="pana-checkbox"
+                    checked={selected.length === models.length}
+                    indeterminate={selected.length > 0 && selected.length < models.length}
+                    onchange={(e) => selectModels(e.currentTarget.checked ? [...models] : [])}
+                  />
+                  <span class="pana-checkbox-input__labels">
+                    <span class="pana-checkbox-input__label">Select all</span>
+                  </span>
+                </label>
+              </li>
+              {#each models as id (id)}
+                <li class="pana-checkbox-list__item">
+                  <label class="pana-checkbox-input__row">
+                    <input
+                      type="checkbox"
+                      class="pana-checkbox"
+                      checked={selected.includes(id)}
+                      onchange={(e) =>
+                        selectModels(
+                          e.currentTarget.checked
+                            ? [...selected, id]
+                            : selected.filter((item) => item !== id),
+                        )}
+                    />
+                    <span class="pana-checkbox-input__labels">
+                      <span class="pana-checkbox-input__label">{id}</span>
+                    </span>
+                  </label>
+                </li>
+              {/each}
+            </ul>
           </div>
-        </fieldset>
+        </div>
         {#if selected.length}
           <label class="setting-field">
             Default model<select bind:value={edit.model}>
@@ -305,7 +318,7 @@
           </p>
         {/if}
       {/if}
-      {#if needsAdd}<p role="status">
+      {#if needsAdd}<p id="ship-model-hint" role="status">
           Choose Add model or clear the Model ID field to continue.
         </p>{/if}
       <p class="meta">

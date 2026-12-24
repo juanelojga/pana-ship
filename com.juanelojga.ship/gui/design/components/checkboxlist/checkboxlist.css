@@ -1,0 +1,61 @@
+/*
+ * CheckboxList: a labelled group of checkboxes. Rows use space-2 block
+ * padding, space-2 gap, radius-element, and hover and press overlays on the
+ * whole row.
+ *
+ *   <div class="pana-field pana-checkbox-list">
+ *     <span class="pana-field__label" id="n-l">Notify me about</span>
+ *     <ul class="pana-checkbox-list__items" role="group" aria-labelledby="n-l">
+ *       <li class="pana-checkbox-list__item">
+ *         <label class="pana-checkbox-input__row">
+ *           <input type="checkbox" class="pana-checkbox" checked>
+ *           <span class="pana-checkbox-input__labels">
+ *             <span class="pana-checkbox-input__label">Mentions</span>
+ *             <span class="pana-checkbox-input__description">When someone @s you</span>
+ *           </span>
+ *         </label>
+ *       </li>
+ *     </ul>
+ *   </div>
+ *   Needs checkbox.css and textinput.css (Field). --divided adds row separators,
+ *   --compact drops the block padding to space-1. Row disabled: aria-disabled on the input.
+ */
+@import "../../css/tokens.css";
+@import "../../css/fonts.css";
+@import "../../css/reset.css";
+@import "../../css/base.css";
+
+.pana-checkbox-list__items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pana-checkbox-list__item { margin: 0; }
+.pana-checkbox-list__item > .pana-checkbox-input__row {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: var(--pana-space-2);
+  gap: var(--pana-space-2);
+  border-radius: var(--pana-radius-element);
+  transition: background-color var(--pana-motion-duration-fast) var(--pana-motion-ease);
+}
+.pana-checkbox-list--compact .pana-checkbox-list__item > .pana-checkbox-input__row { min-height: 32px; padding-block: var(--pana-space-1); }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .pana-checkbox-list__item > .pana-checkbox-input__row:hover:where(html:not([data-pana-input="touch"]) *):not(:has(:disabled, [aria-disabled="true"])) {
+    background-image: linear-gradient(var(--pana-color-state-hover), var(--pana-color-state-hover));
+  }
+}
+.pana-checkbox-list__item > .pana-checkbox-input__row:is(:active, [data-pana-pressed]):where(html:not([data-pana-touch-cancelled]) *):not(:has(:disabled, [aria-disabled="true"])) {
+  background-image: linear-gradient(var(--pana-color-state-pressed), var(--pana-color-state-pressed));
+}
+.pana-checkbox-list__item > .pana-checkbox-input__row:has(:is(:disabled, [aria-disabled="true"])) { cursor: default; }
+.pana-checkbox-list__item > .pana-checkbox-input__row:has(:is(:disabled, [aria-disabled="true"])) .pana-checkbox-input__label { color: var(--pana-color-text-disabled); }
+.pana-checkbox-list--divided .pana-checkbox-list__item + .pana-checkbox-list__item { border-top: var(--pana-border-width) solid var(--pana-color-border); }
+.pana-checkbox-list--divided .pana-checkbox-list__item > .pana-checkbox-input__row { border-radius: 0; }
+/* The label column grows so the row reads as one target */
+.pana-checkbox-list__item .pana-checkbox-input__labels { flex: 1; min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) { .pana-checkbox-list__item > .pana-checkbox-input__row { transition: none; } }

@@ -116,7 +116,7 @@
             </label>
             {#if step.provider && provider}
               {#key step.provider}
-                <StepModel {provider} {step} />
+                <StepModel {provider} bind:value={step.model} />
               {/key}
             {/if}
           </div>

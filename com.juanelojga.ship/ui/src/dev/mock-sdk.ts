@@ -577,8 +577,16 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         format,
       } = JSON.parse(String(provider)) as Provider;
       const old = state.providers.find((p) => p.id === id);
-      if (!key && (!old || old.base !== base || old.format !== format))
+      const secret = String(key).trim();
+      if (!secret && (!old || old.base !== base || old.format !== format))
         return { ok: false, error: 'Enter a key for this endpoint.' };
+      const validModel = (value: string) =>
+        typeof value === 'string' && !!value.trim() && value.length <= 180 && !value.includes('\0');
+      if (!Array.isArray(models) || !models.every(validModel))
+        return { ok: false, error: 'Enter valid model IDs.' };
+      if ((!test || model) && !validModel(model)) return { ok: false, error: 'Enter a model ID.' };
+      if (secret && [name, base, model, ...models].some((value) => value.includes(secret)))
+        return { ok: false, error: 'Keep the key out of connection details.' };
       if (!base.startsWith('https://'))
         return {
           ok: false,

@@ -1017,6 +1017,27 @@ async function openNewConnection(api: ReturnType<typeof setup>) {
   await fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
 }
 
+it('rejects a model containing the key before storing a mock connection', async () => {
+  const api = setup();
+  const provider = {
+    id: '',
+    name: 'Team',
+    base: 'https://example.com/v1',
+    format: 'openai',
+    model: 'fast',
+    models: ['fast', 'custom-dummy-provider-key'],
+  };
+  await expect(
+    api.providerSaved({
+      revision: 0,
+      provider: JSON.stringify(provider),
+      key: 'dummy-provider-key',
+      test: false,
+    }),
+  ).rejects.toThrow('Keep the key out of connection details.');
+  expect((await api.configuration()).providers).toEqual([]);
+});
+
 it('saves all discovered models and a custom choice with one default on a connection', async () => {
   const api = setup();
   await openNewConnection(api);
@@ -1056,12 +1077,18 @@ it('lets a workflow step use a saved alternative without changing the connection
       models: ['fast', 'pro'],
     },
   ];
+  Object.assign(configuration.settings.workflows[0].steps[0], {
+    provider: 'team',
+    model: 'fast-2',
+  });
   writeMockDb({ projects: [], configuration });
   render(App, { api });
   await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
   await fireEvent.click(await screen.findByRole('button', { name: 'Workflows' }));
   await fireEvent.click(screen.getByText('1. Technical review'));
-  await fireEvent.change(screen.getAllByLabelText('Connection')[0], { target: { value: 'team' } });
+  const custom = screen.getByRole('textbox', { name: 'Custom model ID' });
+  await fireEvent.input(custom, { target: { value: 'fast' } });
+  expect(custom.isConnected).toBe(true);
   const picker = screen.getByRole('combobox', { name: 'Model override' });
   const option = within(picker).getByRole<HTMLOptionElement>('option', { name: 'pro' });
   await fireEvent.change(picker, { target: { value: option.value } });
