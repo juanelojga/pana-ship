@@ -21,7 +21,7 @@ from app import (
     matches_revision,
     trick,
 )
-from board import Data, Tickets, fingerprint, revision, ticket_key
+from board import Data, Tickets, approval, fingerprint, revision, ticket_key
 from pana_trick import Fail
 from services import github
 
@@ -481,6 +481,14 @@ class Scan:
         pr = github(f"{self.root}/pulls/{number}")
         if pr["number"] != number or pr["state"] != "open" or pr["base"]["ref"] != BASE:
             raise Fail("Choose an open PR targeting release/next.")
+        if not ci_only:
+            # Keep approval out of the workflow hash used by preflight and reuse. A
+            # standalone retry is already pinned to a saved review by check_retry.
+            expected = self.project["snapshot"].pop("approval", None)
+            if (expected is not None or retry is None) and expected != approval(
+                self.project["id"], self.project["repository"], self.project["prefix"], pr
+            ):
+                raise Fail("PR changed. Check the latest revision and confirm the review again.")
         saved = None
         if retry is not None:
             self.check_retry(pr, retry)

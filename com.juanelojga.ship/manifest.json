@@ -20,7 +20,8 @@
         "project": "string",
         "repository": "string",
         "number": "integer",
-        "refresh": "boolean"
+        "refresh": "boolean",
+        "approval": "string"
       },
       "handler": "scripts/run.sh"
     },
@@ -62,12 +63,18 @@
         "revision": "integer",
         "workflow": "string",
         "retry": "integer",
-        "notify": "boolean"
+        "notify": "boolean",
+        "approval": "string"
       },
       "handler": "scripts/run.sh"
     },
     "publication_decided": {
-      "schema": { "review": "integer", "publish": "boolean", "body": "string" },
+      "schema": {
+        "review": "integer",
+        "publish": "boolean",
+        "body": "string",
+        "draft_revision": "string"
+      },
       "handler": "scripts/run.sh"
     },
     "paco_send_requested": { "schema": { "review": "integer" }, "handler": "scripts/run.sh" },

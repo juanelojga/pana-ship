@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import board
 import worker
 from app import trick
 from pana_trick import Fail
@@ -416,7 +417,12 @@ class Ship(ShipCase):
         with patch("services.github", side_effect=host.github), patch("subprocess.Popen"):
             self.assertTrue(self.call("paco_request_prepared", review=1)["ok"])
             started = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=8, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=8,
+                refresh=False,
             )
             self.assertTrue(started["ok"])
             for event in ("paco_request_prepared", "paco_request_confirmed"):
@@ -508,12 +514,14 @@ class Ship(ShipCase):
         host.scan(error="PR changed during review. Review this PR again.")
         self.assertEqual(host.writes, [])
 
-    def test_review_requires_only_selected_pr_and_refresh(self) -> None:
+    def test_selected_review_requires_approval(self) -> None:
         self.setup_project()
         with patch("subprocess.Popen") as start:
-            result = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
-            )
+            fields = {"project": "a", "repository": "acme/app", "number": 7, "refresh": False}
+            self.assertFalse(self.call("pr_review_started", **fields)["ok"])
+            self.assertFalse(self.call("pr_review_started", approval="", **fields)["ok"])
+            start.assert_not_called()
+            result = self.call("pr_review_started", approval="a" * 64, **fields)
             self.assertTrue(result["ok"])
             start.assert_called_once()
 
@@ -868,7 +876,7 @@ class Ship(ShipCase):
         self.setup_project()
         self.assertTrue(self.call("project_saved", project="a", repository="other/app")["ok"])
         with patch("subprocess.Popen") as start:
-            args = {"project": "a", "number": 7, "refresh": False}
+            args = {"project": "a", "number": 7, "refresh": False, "approval": "a" * 64}
             self.assertFalse(self.call("pr_review_started", **args, repository="acme/app")["ok"])
             start.assert_not_called()
             self.assertTrue(self.call("pr_review_started", **args, repository="other/app")["ok"])
@@ -884,6 +892,7 @@ class Ship(ShipCase):
             ):
                 reply = self.call(
                     "pr_review_started",
+                    approval="a" * 64,
                     project=project,
                     repository=repo,
                     number=number,
@@ -1224,6 +1233,7 @@ class Ship(ShipCase):
                     {
                         "number": 7,
                         "title": "Fix wallet",
+                        "approval": board.approval("a", "acme/app", "APP", host.pr),
                         "draft": False,
                         "ticket": "APP-1",
                         "head": "a" * 40,
@@ -1311,7 +1321,12 @@ class Ship(ShipCase):
             patch("board.query", side_effect=host.board),
             patch("services.github", side_effect=host.github),
         ):
-            action = {"review": 1, "publish": True, "body": "Revised wording"}
+            action = {
+                "review": 1,
+                "publish": True,
+                "body": "Revised wording",
+                "draft_revision": result["draft_revision"],
+            }
             self.assertTrue(self.call("publication_decided", **action)["ok"])
             self.assertFalse(self.call("publication_decided", **action)["ok"])
         self.assertEqual(host.writes[0][1]["body"], "Revised wording")
@@ -1339,6 +1354,7 @@ class Ship(ShipCase):
         ):
             run = self.call(
                 "workflow_started",
+                approval=board.approval("a", "acme/app", "APP", host.pr),
                 project="a",
                 repository="acme/app",
                 number=7,
@@ -1419,7 +1435,13 @@ class Ship(ShipCase):
             patch("board.query", side_effect=host.board),
             patch("services.github", side_effect=host.github),
         ):
-            reply = self.call("publication_decided", review=1, publish=True, body="Edited")
+            reply = self.call(
+                "publication_decided",
+                review=1,
+                publish=True,
+                body="Edited",
+                draft_revision=self.pending_draft()["draft_revision"],
+            )
             self.assertIn("unconfirmed", reply["error"])
         host.reject_comment = False
         host.scan()
@@ -1435,17 +1457,46 @@ class Ship(ShipCase):
             self.call("settings_saved", revision=0, settings=json.dumps(settings))["ok"]
         )
         host.scan()
+        original = self.pending_draft()
         host.ci = "missing"
         host.scan(refresh=True)
+        updated = self.pending_draft()
+        self.assertIn("NOT PASS", updated["draft_body"])
+        self.assertNotEqual(updated["draft_revision"], original["draft_revision"])
+        with (
+            patch("board.query", side_effect=host.board),
+            patch("services.github", side_effect=host.github),
+        ):
+            for publish in (True, False):
+                reply = self.call(
+                    "publication_decided",
+                    review=1,
+                    publish=publish,
+                    body="Edited",
+                    draft_revision=original["draft_revision"],
+                )
+                self.assertIn("changed", reply["error"])
+            self.assertTrue(
+                self.call(
+                    "publication_decided",
+                    review=1,
+                    publish=False,
+                    body="",
+                    draft_revision=updated["draft_revision"],
+                )["ok"]
+            )
+        self.assertEqual(host.jobs, 2)
+        self.assertFalse(host.writes)
+
+    def pending_draft(self) -> dict[str, Any]:
         history = trick.call(
             "review_history",
             app_support=self.folder,
             env={"TRICK_CALLER_ROLE": "owner"},
             params={"review": "1"},
         )
-        self.assertIn("NOT PASS", history["reviews"][0]["result"]["draft_body"])
-        self.assertEqual(host.jobs, 2)
-        self.assertFalse(host.writes)
+        result: dict[str, Any] = history["reviews"][0]["result"]
+        return result
 
     def test_optional_failure_threshold_and_private_cache(self) -> None:
         self.setup_project()
@@ -1724,6 +1775,12 @@ class Host:
                     "pr_review_started",
                     project="a",
                     repository=self.pr["head"]["repo"]["full_name"],
+                    approval=board.approval(
+                        "a",
+                        self.pr["head"]["repo"]["full_name"],
+                        self.ticket.split("-")[0],
+                        {**self.pr, "number": number},
+                    ),
                     number=number,
                     refresh=refresh,
                 )["ok"]

@@ -49,6 +49,9 @@ class ChatCase(ShipCase):
                 "revision": 0,
                 "retry": retry,
                 "notify": notify,
+                "approval": changes["approval"]
+                if "approval" in changes
+                else self.preflight()["approval"],
                 **changes,
             }
             reply = self.call("workflow_started", **fields)
@@ -119,7 +122,12 @@ class RunStatus(ChatCase):
     def test_running_then_abandoned(self) -> None:
         with patch("subprocess.Popen"):
             run = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=7,
+                refresh=False,
             )["run"]
         self.sql("UPDATE projects SET phase='reviewing 2/3' WHERE run=?", run)
         status = self.ask("run_status", run=run)
@@ -139,7 +147,12 @@ class RunStatus(ChatCase):
     def test_worker_that_cannot_start_is_a_failed_run(self) -> None:
         with patch("subprocess.Popen", side_effect=OSError):
             reply = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=7,
+                refresh=False,
             )
         self.assertFalse(reply["ok"])
         self.assertEqual(
@@ -208,6 +221,29 @@ class WakeUp(ChatCase):
 
 
 class Preflight(ChatCase):
+    def test_changed_pull_cannot_use_an_earlier_approval(self) -> None:
+        original = self.host.pr
+        approved = self.preflight()["approval"]
+        for change in (
+            {"head": {**original["head"], "sha": "b" * 40}},
+            {"base": {**original["base"], "sha": "d" * 40}},
+            {"base": {**original["base"], "ref": "main"}},
+            {"head": {**original["head"], "ref": "feature/app-2"}},
+            {"head": {**original["head"], "ref": "fix/app-1"}},
+            {"title": "Updated wallet"},
+            {"draft": True},
+        ):
+            with self.subTest(change=change):
+                self.host.pr = {**original, **change}
+                run = self.start(approval=approved)
+                status = self.ask("run_status", run=run)
+                self.assertEqual((status["state"], status["review"]), ("failed", None))
+                self.assertEqual((self.host.jobs, self.host.writes), (0, []))
+        current = self.preflight()
+        status = self.ask("run_status", run=self.start(approval=current["approval"]))
+        self.assertEqual(status["state"], "done")
+        self.assertEqual((self.host.jobs, len(self.host.writes)), (2, 1))
+
     def test_everything_needed_to_start(self) -> None:
         reply = self.preflight()
         self.assertTrue(reply["ok"], reply)
@@ -292,7 +328,12 @@ class Preflight(ChatCase):
     def test_names_the_running_review(self) -> None:
         with patch("subprocess.Popen"):
             self.call(
-                "pr_review_started", project="a", repository="acme/app", number=9, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=9,
+                refresh=False,
             )
         self.assertEqual(
             self.preflight()["blockers"],

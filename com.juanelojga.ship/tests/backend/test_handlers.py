@@ -89,6 +89,7 @@ class Handlers(unittest.TestCase):
         reply = self.run_handler(
             "EVENT",
             "pr_review_started",
+            approval="a" * 64,
             project="a",
             repository="acme/app",
             number=7,
@@ -189,6 +190,7 @@ class Handlers(unittest.TestCase):
         reply = self.run_handler(
             "EVENT",
             "workflow_started",
+            approval="a" * 64,
             project="a",
             repository="demo/app",
             number=1,
@@ -203,7 +205,12 @@ class Handlers(unittest.TestCase):
 
     def test_publication_decided_replies(self) -> None:
         reply = self.run_handler(
-            "EVENT", "publication_decided", review=1, publish=True, body="Review"
+            "EVENT",
+            "publication_decided",
+            review=1,
+            publish=True,
+            body="Review",
+            draft_revision="stale",
         )
         self.assertEqual(
             reply,

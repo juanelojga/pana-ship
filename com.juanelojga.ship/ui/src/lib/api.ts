@@ -78,6 +78,7 @@ export interface Review {
     policy?: Policy;
     publication?: 'sending' | 'pending' | 'private' | 'unconfirmed' | 'posted';
     draft_body?: string;
+    draft_revision?: string;
     published_body?: string;
     warnings?: string[];
     extra?: (Report & { label: string })[];
@@ -123,6 +124,7 @@ export type DashboardReply = Result & { projects: Project[]; revision?: number }
 export type ReviewHistoryReply = Result & { reviews: Review[] };
 
 export type Pull = {
+  approval: string;
   number: number;
   head: string;
   base: string;
@@ -162,6 +164,7 @@ export function createApi(trick: TrickSdk) {
       repository: string;
       number: number;
       refresh: boolean;
+      approval: string;
     }) => call(trick.sendEvent<Result & { run: string }>('pr_review_started', input)),
     ciRefreshed: (input: { review: number }) =>
       call(trick.sendEvent<Result & { run: string }>('ci_refreshed', input)),
@@ -177,7 +180,7 @@ export function createApi(trick: TrickSdk) {
       try {
         await trick.notify(message, { spawnSession: true, showChat: true });
       } catch {
-        throw new Error(
+        throw new HandlerError(
           'Could not open Pana chat. Ask Pana about Ship review ' + input.review + '.',
         );
       }
@@ -205,13 +208,12 @@ export function createApi(trick: TrickSdk) {
       revision: number;
       workflow: string;
       retry: number;
+      approval: string;
       // The screen shows progress, so only reviews started from chat wake Pana when they end.
     }) =>
       call(
         trick.sendEvent<Result & { run: string }>('workflow_started', { ...input, notify: false }),
       ),
-    publicationDecided: (input: { review: number; publish: boolean; body: string }) =>
-      call(trick.sendEvent<Result>('publication_decided', input)),
     reviewEstimate: (input: {
       project: string;
       repository: string;
@@ -228,11 +230,17 @@ export function createApi(trick: TrickSdk) {
           { spawnSession: true, showChat: false },
         );
       } catch {
-        throw new Error(
+        throw new HandlerError(
           'Could not confirm Pana received the request. Check Pana chat and Slack before trying again.',
         );
       }
     },
+    publicationDecided: (input: {
+      review: number;
+      publish: boolean;
+      body: string;
+      draft_revision: string;
+    }) => call(trick.sendEvent<Result>('publication_decided', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

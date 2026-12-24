@@ -30,18 +30,26 @@ it('sends typed parameters for a review with a CI refresh', async () => {
     repository: 'example/workspace',
     number: 208,
     refresh: true,
+    approval: 'shown',
   });
   expect(sendEvent).toHaveBeenCalledWith('pr_review_started', {
     project: 'demo',
     repository: 'example/workspace',
     number: 208,
     refresh: true,
+    approval: 'shown',
   });
 });
 
 it('binds the review to the selected repository', async () => {
   const api = createApi(Trick({ id: 'com.test' }));
   await expect(
-    api.prReviewStarted({ project: 'demo', repository: 'other/app', number: 211, refresh: false }),
+    api.prReviewStarted({
+      project: 'demo',
+      repository: 'other/app',
+      number: 211,
+      refresh: false,
+      approval: 'shown',
+    }),
   ).rejects.toThrow('Choose a connected project with no review running.');
 });

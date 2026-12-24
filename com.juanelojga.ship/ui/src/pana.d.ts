@@ -14,7 +14,12 @@ interface Window {
       options: { value: string; label: string }[],
       value: string,
       onChange: (value: string) => void,
-    ): unknown;
+    ): {
+      el: HTMLElement;
+      value: string;
+      setValue(value: string): void;
+      close(refocus?: boolean): void;
+    };
   };
   PanaToast?: { show(options: PanaToastOptions): { dismiss(): void; el: HTMLElement } };
   PanaIcons?: { svg(name: string, cls?: string): string; names: string[] };

@@ -1,5 +1,6 @@
 import { severityLabels } from './settings';
 import type { Project, Pull, Review } from './api';
+type Revision = Omit<Pull, 'approval'>;
 
 export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['skipped'] = []) {
   const groups = new Map<string, string[]>();
@@ -22,7 +23,7 @@ export function skippedGroups(skipped: NonNullable<Review['result']['scope']>['s
   });
 }
 
-function revisionChange(saved: Review, pr: Pull) {
+function revisionChange(saved: Review, pr: Revision) {
   if (saved.head !== pr.head) return 'The PR commit changed.';
   if (saved.base !== pr.base) return 'The target branch changed.';
   if (saved.result.ticket !== pr.ticket) return 'The Board ticket changed.';
@@ -31,11 +32,11 @@ function revisionChange(saved: Review, pr: Pull) {
   return '';
 }
 
-export function outdated(saved: Review, pr: Pull) {
+export function outdated(saved: Review, pr: Revision) {
   return !!revisionChange(saved, pr);
 }
 
-export function previousReview(saved: Review, pr: Pull, verdict: string) {
+export function previousReview(saved: Review, pr: Revision, verdict: string) {
   if (saved.head === pr.head) {
     const change = revisionChange(saved, pr);
     if (saved.paco && saved.paco !== 'pending' && saved.paco !== 'earlier_draft')

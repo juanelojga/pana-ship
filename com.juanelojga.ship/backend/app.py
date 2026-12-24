@@ -247,6 +247,12 @@ def dashboard() -> Result:
         return {"projects": projects, "revision": revision}
 
 
+def comment_draft(review: board.Data) -> tuple[str, str]:
+    """Bind a decision to the generated text that was available to edit."""
+    body = review_comment.render(review["head"], review["result"])
+    return body, board.fingerprint({"review": review["id"], "body": body})
+
+
 @trick.handler("review_history")
 def review_history() -> Result:
     owner()
@@ -266,7 +272,7 @@ def review_history() -> Result:
     # Render from the latest CI evidence, including failed rechecks.
     result = reviews[0]["result"]
     if result.get("publication") == "pending":
-        result["draft_body"] = review_comment.render(reviews[0]["head"], result)
+        result["draft_body"], result["draft_revision"] = comment_draft(reviews[0])
     return {"reviews": reviews}
 
 
@@ -298,6 +304,7 @@ def open_pulls() -> Result:
             "title": pr["title"],
             "draft": pr["draft"],
             "ticket": board.ticket_key(row["prefix"], pr),
+            "approval": board.approval(project, repo, row["prefix"], pr),
         }
         for pr in items
         if pr["state"] == "open" and pr["base"]["ref"] == BASE
@@ -351,7 +358,10 @@ def start_review(
             ).fetchone()
         ):
             raise Fail("Review changed. Refresh the queue.")
-        config.capture(conn, run, project, workflow, revision)
+        approval = trick.payload("approval")
+        if not re.fullmatch("[0-9a-f]{64}", approval):
+            raise Fail("Refresh PRs and confirm the review again.")
+        config.capture(conn, run, project, workflow, revision, approval=approval)
         track(conn, run, notify=notify)
     return launch(run, number, f"retry:{retry}" if retry else str(int(refresh)))
 
@@ -734,6 +744,9 @@ def publication_decided() -> Result:
     body = trick.payload("body")
     with trick.db() as conn:
         row = pending_review(conn, review)
+        _, current = comment_draft(saved_review(row))
+        if trick.payload("draft_revision") != current:
+            raise Fail("The generated comment changed. Check the latest draft and decide again.")
         if not publish:
             conn.execute(
                 """UPDATE reviews SET result=json_remove(
@@ -1094,6 +1107,7 @@ def review_preflight() -> Result:
         "head": pr["head"]["sha"],
         "base": pr["base"]["sha"],
         "ticket": key,
+        "approval": board.approval(project["id"], project["repository"], project["prefix"], pr),
         "workflow": workflow,
         "revision": state["revision"],
         "models": models,

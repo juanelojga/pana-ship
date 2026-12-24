@@ -2,7 +2,26 @@
 // Freshness rules from docs/frontend.md §4: the agent can change data from chat at any
 // moment, so refetch on `mano-trick-data-changed`, on becoming visible, and on a light
 // poll while visible; skip unchanged data so focus and scroll survive.
-import type { Api, Project } from './api';
+import { HandlerError, type Api, type Project } from './api';
+
+const failures = {
+  review: 'Could not confirm the review started. Check the queue and GitHub before trying again.',
+  merge: 'Could not confirm the merge. Check GitHub and refresh PRs before trying again.',
+  repository:
+    'Could not confirm the repository change. Check the saved repository in the project picker before trying again.',
+  sync: 'Could not sync Board. Check your connection and choose Sync Board again.',
+  comment:
+    'Could not confirm the comment decision. Check GitHub and the saved review before trying again.',
+  private:
+    'Could not confirm the review stayed private. Check the saved review before trying again.',
+  ci: 'Could not confirm the CI recheck. Check the latest results before trying again.',
+  paco: 'Could not confirm the request. Check Pana chat and Slack before trying again.',
+};
+type Action = keyof typeof failures;
+export type PullTarget = Pick<
+  Parameters<Api['workflowStarted']>[0],
+  'project' | 'repository' | 'number'
+>;
 
 export type Status = 'loading' | 'ready' | 'error';
 
@@ -17,27 +36,27 @@ export class Queue {
   #api: Api;
   #last = '';
   #inflight: Promise<void> | null = null;
-  #again = false;
-  busy = $state(false);
-  error = $state('');
+  #queued: Promise<void> | null = null;
+  action = $state<Action>();
+  busy = $derived(!!this.action);
+  target = $state<PullTarget>();
+  failure = $state<{ action: Action; message: string; target?: PullTarget }>();
   #generation = 0;
 
   constructor(api: Api) {
     this.#api = api;
   }
 
-  /** One load at a time; a request during a load runs once more after it. */
+  /** Wait for a read started after this request. Overlapping callers share one follow-up. */
   refresh = (): Promise<void> => {
     if (this.#inflight) {
-      this.#again = true;
-      return this.#inflight;
+      return (this.#queued ??= this.#inflight.then(() => {
+        this.#queued = null;
+        return this.refresh();
+      }));
     }
     this.#inflight = this.#load().finally(() => {
       this.#inflight = null;
-      if (this.#again) {
-        this.#again = false;
-        void this.refresh();
-      }
     });
     return this.#inflight;
   };
@@ -51,10 +70,7 @@ export class Queue {
     const generation = this.#generation;
     try {
       const { projects: items, revision } = await this.#api.dashboard();
-      if (generation !== this.#generation) {
-        this.#again = true; // outdated: load once more instead
-        return;
-      }
+      if (generation !== this.#generation) return;
       this.revision = revision;
       const key = JSON.stringify(items);
       if (key !== this.#last) {
@@ -64,24 +80,30 @@ export class Queue {
       this.stale = false;
       this.status = 'ready';
     } catch {
+      if (generation !== this.#generation) return;
       if (this.status === 'ready') this.stale = true;
       else this.status = 'error';
     }
   }
 
-  async act(action: () => Promise<unknown>) {
-    if (this.busy) return;
-    this.busy = true;
-    this.error = '';
+  async act(action: Action, send: () => Promise<unknown>, target?: PullTarget) {
+    if (this.busy || this.stale) return false;
+    this.action = action;
+    this.target = target;
+    this.failure = undefined;
     try {
-      await action();
+      await send();
+      return true;
     } catch (error) {
-      this.error = error instanceof Error ? error.message : 'Please try again.';
+      const message = error instanceof HandlerError ? error.message : failures[action];
+      this.failure = { action, message, target };
+      return false;
     } finally {
       // An event may have persisted even when opening Pana chat failed.
       this.#generation++;
       await this.refresh();
-      this.busy = false;
+      this.action = undefined;
+      this.target = undefined;
     }
   }
 
@@ -96,7 +118,9 @@ export class Queue {
     const onVisible = () => {
       if (!document.hidden) void this.refresh();
     };
-    const timer = setInterval(onVisible, pollMs);
+    const timer = setInterval(() => {
+      if (!this.#inflight) onVisible();
+    }, pollMs);
     window.addEventListener('message', onMessage);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

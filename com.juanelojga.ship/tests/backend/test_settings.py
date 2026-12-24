@@ -34,7 +34,12 @@ class Settings(unittest.TestCase):
         self.assertEqual(state["settings"]["provider"], "")
         with patch("subprocess.Popen") as start:
             result = self.call(
-                "pr_review_started", project="a", repository="acme/app", number=7, refresh=False
+                "pr_review_started",
+                approval="a" * 64,
+                project="a",
+                repository="acme/app",
+                number=7,
+                refresh=False,
             )
             self.assertIn("Choose a default provider", result["error"])
             start.assert_not_called()

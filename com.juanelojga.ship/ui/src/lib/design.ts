@@ -13,6 +13,51 @@ export function toast(message: string, options: Omit<PanaToastOptions, 'message'
   console.info('[toast]', message);
 }
 
+// Native modal dialogs keep the page inert. Wrap the two Tab boundaries too,
+// so the browser toolbar never interrupts a keyboard-only decision.
+export function cycleDialogFocus(dialog: HTMLDialogElement) {
+  function cycle(event: KeyboardEvent) {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const controls = dialog.querySelectorAll<HTMLElement>(
+      'button:enabled, select:enabled, input:enabled, textarea:enabled, [tabindex="0"]',
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
+  dialog.addEventListener('keydown', cycle);
+  return { destroy: () => dialog.removeEventListener('keydown', cycle) };
+}
+
+type Selection = {
+  options: { value: string; label: string }[];
+  value: string;
+  choose: (value: string) => void;
+};
+
+/** Options are keyed by the caller. Keep the trigger mounted for changes of value. */
+export function projectSelector(node: HTMLButtonElement, selection: Selection) {
+  const { options, value, choose } = selection;
+  const selector = window.PanaSelector?.attach(node, options, value, choose);
+  if (!selector) return;
+  // The design system places this listbox outside the main landmark.
+  selector.el.setAttribute('role', 'region');
+  selector.el.setAttribute('aria-label', 'Project choices');
+  return {
+    update(next: Selection) {
+      if (selector.value !== next.value) selector.setValue(next.value);
+    },
+    destroy() {
+      // Pana places the popover on document.body, outside the Svelte component.
+      selector.close(false);
+      selector.el.remove();
+    },
+  };
+}
+
 type Attachable = {
   attach?: (el: Element, ...args: never[]) => void;
   bind?: (el: Element) => void;

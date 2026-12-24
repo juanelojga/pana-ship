@@ -12,19 +12,21 @@
     skippedGroups,
   } from './lib/review';
   import Settings from './lib/Settings.svelte';
+  import Status from './lib/Status.svelte';
   import { type Configuration, preview, projectWorkflow, severityLabels } from './lib/settings';
-  import { Queue } from './lib/queue.svelte';
-  import { pana } from './lib/design';
+  import { Queue, type PullTarget } from './lib/queue.svelte';
+  import { cycleDialogFocus, pana, projectSelector } from './lib/design';
   import Icon from './lib/Icon.svelte';
   let confirmation: Confirm;
   let { api }: { api: Api } = $props();
   // svelte-ignore state_referenced_locally
   const store = new Queue(api);
   let config = $state<Configuration>();
+  let settingsView = $state<Settings>();
   let configuring = $state(false);
   let configError = $state(false);
   let loadingConfig = $state(false);
-  let savedList: { scroll: number; project: string } | undefined;
+  let savedList: { scroll: number; project: string; opener: string } | undefined;
   async function loadConfig() {
     if (loadingConfig) return;
     loadingConfig = true;
@@ -40,7 +42,7 @@
   }
   $effect(() => {
     if (
-      !configuring &&
+      !settingsView?.updating() &&
       !pending &&
       !configError &&
       config &&
@@ -49,27 +51,39 @@
       void loadConfig();
   });
 
-  function openSettings() {
-    savedList = { scroll: window.scrollY, project: selected };
+  function focusHeading(node: HTMLElement) {
+    node.focus();
+  }
+  function openSettings(opener: string) {
+    syncCount = undefined;
+    savedList = { scroll: window.scrollY, project: project?.id ?? selected, opener };
     history.replaceState({ ...history.state, shipSettings: false, ...savedList }, '');
     history.pushState({ shipSettings: true }, '');
     configuring = true;
-    config = undefined;
-    void loadConfig();
+    if (!config || configError) void loadConfig();
     document.documentElement.scrollTop = 0;
   }
 
   function restoreView() {
     configuring = !!history.state?.shipSettings;
     if (configuring) {
-      config = undefined;
-      void loadConfig();
+      if (!config || configError) void loadConfig();
+      document.documentElement.scrollTop = 0;
       return;
     }
     selected = history.state?.project ?? selected;
     void tick().then(() => {
-      document.getElementById('ship-settings')?.focus({ preventScroll: true });
+      if (configuring) return;
+      const trigger = document.getElementById(history.state?.opener ?? 'ship-settings');
+      const target =
+        trigger && !trigger.matches(':disabled')
+          ? trigger
+          : document.getElementById('ship-settings');
       document.documentElement.scrollTop = history.state?.scroll ?? 0;
+      target?.focus({ preventScroll: true });
+      const rect = target?.getBoundingClientRect();
+      if (rect && (rect.top < 0 || rect.bottom > window.innerHeight))
+        target?.scrollIntoView?.({ block: 'center' });
     });
   }
   function closeSettings() {
@@ -81,24 +95,83 @@
       restoreView();
     }
   }
-  async function publish(review: number, publish: boolean, body: string, number: number) {
+  function targetFor(number: number): PullTarget {
+    return { project: project.id, repository: project.repository, number };
+  }
+  // Two projects can show the same PR number while a request is in flight.
+  function onProject(target?: PullTarget) {
+    if (target && target.project === project?.id && target.repository === project.repository)
+      return target.number;
+  }
+  const activeNumber = $derived(onProject(store.target));
+  function actionFor(number: number) {
+    return activeNumber === number ? store.action : undefined;
+  }
+  function commentFailure(number: number) {
+    return store.failure?.action === 'comment' && onProject(store.failure.target) === number;
+  }
+  function clearCommentFailure(number: number) {
+    if (commentFailure(number)) store.failure = undefined;
+  }
+  async function publish(row: Review, publish: boolean, body: string) {
+    const { id: review, number } = row;
+    const target = targetFor(number);
+    const details = histories.get(review);
+    const { draft_revision, draft_body } = details?.data?.[0]?.result ?? {};
+    if (busy || !draft_revision || !draft_body || !details || details.loading || details.failed)
+      return;
+    const invalid = (message: string) => {
+      comments.set(review, { text: body, original: draft_body, error: message });
+      void tick().then(() => document.getElementById('ship-github-comment-' + review)?.focus());
+    };
+    if (publish && !body.trim()) return invalid('Enter a GitHub comment.');
+    if (publish && new TextEncoder().encode(body).length > 60_000)
+      return invalid('Shorten the comment to 60 KB or less.');
     if (
       !(await confirmation.ask(
-        publish
-          ? 'Publish to ' + project.repository + ' #' + number + '?'
-          : 'Keep this review private?',
-        publish
-          ? 'Everyone who can read the pull request will see the edited GitHub comment.'
-          : 'Ship will discard this draft and keep the original assessment in history.',
+        publish ? 'Publish GitHub comment?' : 'Keep this review private?',
+        target.repository +
+          ' #' +
+          number +
+          ' · ' +
+          (publish
+            ? 'Everyone who can read the pull request will see the edited GitHub comment.'
+            : 'Ship will discard this draft and keep the original assessment in history.'),
         publish ? 'Publish comment' : 'Keep private',
         !publish,
       ))
     )
       return;
-    await store.act(async () => {
-      await api.publicationDecided({ review, publish, body });
-      loadReview(review);
-    });
+    if (
+      !onProject(target) ||
+      histories.get(review) !== details ||
+      !reviews.some((r) => r.id === review && r.result.publication === 'pending')
+    ) {
+      store.failure = {
+        action: 'comment',
+        target,
+        message: 'The review changed. Check the latest draft before deciding again.',
+      };
+      return;
+    }
+    await store.act(
+      publish ? 'comment' : 'private',
+      async () => {
+        try {
+          await api.publicationDecided({ review, publish, body, draft_revision });
+          comments.delete(review);
+        } finally {
+          await loadReview(review);
+        }
+      },
+      target,
+    );
+    // Link the handler's explanation to this editor without guessing whether
+    // a failed request means the text itself was invalid.
+    if (commentFailure(number)) {
+      await tick();
+      document.getElementById('ship-github-comment-' + review)?.focus();
+    }
   }
   onMount(() => {
     void loadConfig();
@@ -128,7 +201,7 @@
   let reviews = $derived(project?.reviews.filter((r) => r.current) ?? []);
   let running = $derived(store.projects.find((p) => p.run));
   $effect(() => store.watch(running ? 2000 : 10000));
-  let busy = $derived(store.busy || !!running);
+  let busy = $derived(store.busy || store.stale || !!running);
   let listing = $state<{
     project: string;
     repository: string;
@@ -234,7 +307,7 @@
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'start' });
   }
-  let error = $derived(store.error || project?.error);
+  const error = $derived(store.failure?.action === 'sync' ? store.failure.message : project?.error);
   const when = (seconds: number) =>
     new Date(seconds * 1000).toLocaleString(undefined, {
       month: 'short',
@@ -286,17 +359,35 @@
   ];
   const severities = ['critical', 'high', 'medium', 'low'] as const;
   const severityColors = { critical: 'red', high: 'red', medium: 'orange', low: 'blue' };
-  let histories = $state<Partial<Record<number, Promise<{ reviews: Review[] }>>>>({});
+  type History = {
+    checked?: number;
+    data?: Review[];
+    loading: boolean;
+    failed: boolean;
+  };
+  const histories = new SvelteMap<number, History>();
+  const comments = new SvelteMap<number, { original: string; text: string; error?: string }>();
   const expanded = new SvelteSet<number>();
-  const loadedAt = new SvelteMap<number, number | undefined>();
   $effect(() => {
     for (const r of reviews) {
-      if (loadedAt.has(r.id) && loadedAt.get(r.id) !== r.result.ci?.checked) loadReview(r.id);
+      const details = histories.get(r.id);
+      if (details && !details.loading && details.checked !== r.result.ci?.checked)
+        void loadReview(r.id);
+      if (r.result.publication !== 'pending') comments.delete(r.id);
     }
   });
-  function loadReview(id: number) {
-    loadedAt.set(id, reviews.find((r) => r.id === id)?.result.ci?.checked);
-    histories[id] = api.reviewHistory({ review: String(id) });
+  async function loadReview(id: number) {
+    const previous = histories.get(id);
+    if (previous?.loading) return;
+    const checked = reviews.find((r) => r.id === id)?.result.ci?.checked;
+    // Keep the editor and the active selection mounted during background CI refreshes.
+    histories.set(id, { checked, data: previous?.data, loading: true, failed: false });
+    try {
+      const data = await api.reviewHistory({ review: String(id) });
+      histories.set(id, { checked, data: data.reviews, loading: false, failed: false });
+    } catch {
+      histories.set(id, { checked, data: previous?.data, loading: false, failed: true });
+    }
   }
   function choose(value: string) {
     merged = null;
@@ -304,15 +395,26 @@
     notOpen = undefined;
     badLink = false;
     selected = value;
-    store.error = '';
   }
+  // A detached worker can reject the approval after the start event has returned.
+  // Only refresh the GitHub list for this attempt, never on routine polls.
+  let requestedReview = $state('');
+  $effect(() => {
+    if (!requestedReview || store.busy || store.stale || running) return;
+    if (project?.id === requestedReview && project.error && currentList) {
+      if (currentList.loading) return;
+      void listPulls(currentList.page);
+    }
+    requestedReview = '';
+  });
   let dialog: HTMLDialogElement;
   type MergeRequest = Parameters<Api['prSquashMerged']>[0];
   type Pending =
     | {
         kind: 'review';
         title: string;
-        request: Pick<Parameters<Api['workflowStarted']>[0], 'project' | 'repository' | 'number'>;
+        pull: Pull;
+        request: PullTarget;
         retry?: Pick<Review, 'id' | 'head'>;
       }
     | { kind: 'merge'; request: MergeRequest; title: string; verdict: string };
@@ -337,7 +439,9 @@
       currentList.failed ||
       !reviews.some((r) => pending?.kind === 'review' && r.id === pending.retry?.id && canRetry(r)),
   );
-  let merged = $state<{ repository: string; number: number; sha: string } | null>(null);
+  let merged = $state<{ repository: string; number: number; sha: string; target?: number } | null>(
+    null,
+  );
 
   let estimate = $state<number>();
   $effect(() => {
@@ -359,25 +463,35 @@
       valid = false;
     };
   });
-  function ask(action: Pending) {
+  let opener: HTMLButtonElement;
+  function ask(action: Pending, trigger: HTMLButtonElement) {
+    if (pending) return;
+    syncCount = undefined;
+    opener = trigger;
     retrySelected = false;
     pending = action;
     dialog.returnValue = '';
-    dialog.showModal();
+    void tick().then(() => {
+      dialog.showModal();
+      dialog.querySelector('.pana-dialog__content')!.scrollTop = 0;
+    });
   }
 
-  function askMerge(pr: Pull, saved?: Review) {
+  function askMerge(trigger: HTMLButtonElement, pr: Pull, saved?: Review) {
     const { number, head, base, title } = pr;
-    ask({
-      kind: 'merge',
-      request: { project: project.id, repository: project.repository, number, head, base },
-      title,
-      verdict: !saved
-        ? 'No Ship review'
-        : outdated(saved, pr)
-          ? 'Ship reviewed an earlier revision'
-          : verdict(saved)[0],
-    });
+    ask(
+      {
+        kind: 'merge',
+        request: { project: project.id, repository: project.repository, number, head, base },
+        title,
+        verdict: !saved
+          ? 'No Ship review'
+          : outdated(saved, pr)
+            ? 'Ship reviewed an earlier revision'
+            : verdict(saved)[0],
+      },
+      trigger,
+    );
   }
 
   async function squash(request: MergeRequest) {
@@ -398,11 +512,17 @@
     )
       throw new Error('Refresh PRs and confirm the merge again.');
     merged = null;
+    const index = list.data.pulls.indexOf(pr);
     list.merging = request.number;
     try {
       const { sha } = await api.prSquashMerged(request);
-      merged = { repository: request.repository, number: request.number, sha };
       list.data.pulls = list.data.pulls.filter((p) => p.number !== request.number);
+      if (currentList === list) await listPulls(list.page);
+      if (currentList?.project !== request.project || currentList.repository !== request.repository)
+        return;
+      const pulls = currentList.data?.pulls ?? [];
+      const target = (pulls[index] ?? pulls.at(-1))?.number;
+      merged = { repository: request.repository, number: request.number, sha, target };
     } catch {
       list.mergeError =
         'Could not confirm the merge of PR #' +
@@ -412,7 +532,10 @@
     } finally {
       list.merging = undefined;
     }
-    if (currentList === list) await listPulls(list.page);
+    await tick();
+    const next = document.getElementById(merged.target ? 'pr-' + merged.target : 'empty-prs');
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView?.({ block: 'start' });
   }
 
   function confirmAction() {
@@ -422,46 +545,100 @@
     const workflow = plan?.workflow.id;
     pending = null;
     if (action?.kind === 'review' && dialog.returnValue === 'settings') {
-      openSettings();
+      openSettings(opener.id);
       return;
     }
-    if (dialog.returnValue !== 'confirm' || !action || busy) return;
-    if (action.kind === 'merge') void store.act(() => squash(action.request));
+    if (dialog.returnValue !== 'confirm' || !action || busy) {
+      opener?.focus();
+      return;
+    }
+    if (action.kind === 'merge')
+      void store.act('merge', () => squash(action.request), action.request);
     else if (config && workflow) {
       if (retry && (!action.retry || unavailable)) return;
       const request = {
         project: action.request.project,
         repository: action.request.repository,
         number: action.request.number,
+        approval: action.pull.approval,
         workflow,
         revision: config.revision,
         retry: retry && action.retry ? action.retry.id : 0,
       };
-      void store.act(async () => {
-        try {
-          await api.workflowStarted(request);
-        } catch (error) {
-          void loadConfig();
-          throw error;
-        }
-      });
+      void store.act(
+        'review',
+        async () => {
+          try {
+            await api.workflowStarted(request);
+            requestedReview = request.project;
+          } catch (error) {
+            void loadConfig();
+            throw error;
+          }
+        },
+        action.request,
+      );
     }
   }
 
-  function save(e: SubmitEvent) {
+  let syncCount = $state<number>();
+  const syncing = $derived(store.action === 'sync');
+  function syncBoard() {
+    if (busy) return;
+    syncCount = undefined;
+    void store.act('sync', async () => {
+      const result = await api.projectsSynced();
+      syncCount = result.count;
+    });
+  }
+
+  type RepositoryEdit = { open: boolean; value?: string; error?: string };
+  const repositories = new SvelteMap<string, RepositoryEdit>();
+  const repositoryEdit = $derived(repositories.get(project?.id));
+  async function save(e: SubmitEvent) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget as HTMLFormElement);
-    const input = {
-      project: project.id,
-      repository: String(data.get('repo')),
-    };
-    void store.act(() => api.projectSaved(input));
+    if (store.busy || store.stale || project.run) return;
+    const id = project.id;
+    const value = repositoryEdit?.value ?? project.repository;
+    const repository = value.trim();
+    const invalid =
+      !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository);
+    let message = 'Enter a GitHub repository as owner/name.';
+    if (!invalid) {
+      repositories.set(id, { open: true, value });
+      const saved = await store.act('repository', () =>
+        api.projectSaved({ project: id, repository }),
+      );
+      // A reply must not replace text typed while the save was pending.
+      const latest = repositories.get(id);
+      if (latest?.value !== undefined && latest.value !== value) return;
+      if (saved) {
+        repositories.set(id, {
+          open: latest?.open ?? true,
+          value: store.stale ? repository : undefined,
+        });
+        return;
+      }
+      message = store.failure?.message ?? message;
+    }
+    repositories.set(id, { open: true, value, error: message });
+    await tick();
+    if (project?.id === id && !configuring) document.getElementById('repo')?.focus();
   }
 </script>
 
+{#snippet mergeResult()}
+  {#if merged}
+    <p role="status" id="merge-result">
+      Squash merged PR #{merged.number} into <code>release/next</code> ·
+      <code>{merged.sha.slice(0, 8)}</code>
+    </p>
+  {/if}
+{/snippet}
+
 {#snippet savedReview(r: Review, pr: Pull, progress: string)}
   {@const earlier = outdated(r, pr)}
-  {@const historyRequest = histories[r.id]}
+  {@const details = histories.get(r.id)}
   {@const scope = r.result.scope}
   <details
     class="review"
@@ -469,7 +646,7 @@
     ontoggle={(event) => {
       if (event.currentTarget.open) {
         expanded.add(r.id);
-        if (!histories[r.id]) loadReview(r.id);
+        if (!details) void loadReview(r.id);
       } else expanded.delete(r.id);
     }}
   >
@@ -559,77 +736,146 @@
         )[0]}
       </p>
     {/if}
-    {#if historyRequest}
-      {#await historyRequest}
-        <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
-      {:then data}
-        {@const history = data.reviews.slice(1)}
-        {#if !earlier && r.result.publication === 'pending' && data.reviews[0].result.draft_body}
-          <form
-            class="stack panel"
-            onsubmit={(e) => {
-              e.preventDefault();
-              void publish(r.id, true, String(new FormData(e.currentTarget).get('body')), r.number);
-            }}
-          >
-            <h3>Publish on {project.repository} #{r.number}</h3>
-            <div class="pana-field setting-field">
-              <div class="pana-field__labels">
-                <label class="pana-field__label" for="ship-github-comment-{r.id}">
-                  GitHub comment
-                </label>
-              </div>
-              <div class="pana-field__control">
-                <div class="pana-text-area">
-                  <textarea
-                    id="ship-github-comment-{r.id}"
-                    class="pana-text-area__control"
-                    rows="10"
-                    name="body"
-                    required
-                    value={data.reviews[0].result.draft_body}></textarea>
-                </div>
+    {#if details?.loading && !details.data}
+      <p role="status" aria-busy="true" aria-label="Loading review">Loading review…</p>
+    {/if}
+    {#if details?.data}
+      {@const [latest, ...history] = details.data}
+      {@const generated = latest.result.draft_body}
+      {#if !earlier && r.result.publication === 'pending' && generated}
+        {@const draft = comments.get(r.id)}
+        {@const conflict = draft && draft.original !== generated}
+        {@const locked = busy || details.loading || details.failed}
+        {@const action = actionFor(r.number)}
+        <form
+          novalidate
+          class="stack panel"
+          onsubmit={(e) => {
+            e.preventDefault();
+            if (!locked && !conflict) void publish(r, true, draft?.text ?? generated);
+          }}
+        >
+          <h3>Publish on {project.repository} #{r.number}</h3>
+          <div class="pana-field setting-field">
+            <div class="pana-field__labels">
+              <label class="pana-field__label" for="ship-github-comment-{r.id}">
+                GitHub comment
+              </label>
+            </div>
+            <div class="pana-field__control">
+              <div class="pana-text-area">
+                <textarea
+                  id="ship-github-comment-{r.id}"
+                  class="pana-text-area__control"
+                  rows="10"
+                  name="body"
+                  required
+                  readonly={action === 'comment' || action === 'private'}
+                  aria-invalid={draft?.error ? true : undefined}
+                  aria-describedby={draft?.error
+                    ? 'comment-error-' + r.id
+                    : commentFailure(r.number)
+                      ? 'action-error-' + r.number
+                      : undefined}
+                  value={draft?.text ?? generated}
+                  oninput={(event) => {
+                    clearCommentFailure(r.number);
+                    const text = event.currentTarget.value;
+                    if (text === generated) comments.delete(r.id);
+                    else comments.set(r.id, { text, original: draft?.original ?? generated });
+                  }}></textarea>
               </div>
             </div>
-            <p class="meta">
-              Everyone with PR access can see this comment. Edits leave the original findings and
-              verdict in Ship unchanged.
+            {#if draft?.error}
+              <div
+                class="pana-field__status pana-field__status--error"
+                role="alert"
+                id="comment-error-{r.id}"
+              >
+                {draft.error}
+              </div>
+            {/if}
+          </div>
+          {#if conflict}
+            <p role="alert">
+              The generated comment changed. Compare it with your edits before publishing.
             </p>
+            <details open>
+              <summary>Updated comment</summary>
+              <p class="assessment">{generated}</p>
+            </details>
             <div class="row">
-              <button class="pana-button pana-button--primary" disabled={busy} type="submit">
-                Publish comment
-              </button><button
+              <button
                 type="button"
                 class="pana-button pana-button--secondary"
-                disabled={busy}
-                onclick={() => publish(r.id, false, '', r.number)}
+                disabled={locked}
+                onclick={() => {
+                  clearCommentFailure(r.number);
+                  comments.set(r.id, { text: draft.text, original: generated });
+                }}
               >
-                Keep private
+                Keep my edits
+              </button>
+              <button
+                type="button"
+                class="pana-button pana-button--secondary"
+                disabled={locked}
+                onclick={() => {
+                  clearCommentFailure(r.number);
+                  comments.delete(r.id);
+                }}
+              >
+                Use updated comment
               </button>
             </div>
-          </form>
-        {/if}
-        {@render evidence(data.reviews[0], r.result.comment_id, !earlier)}
-        {#if history.length}
-          <div class="history">
-            <h3>Previous reviews</h3>
-            {#each history as h (h.id)}<details>
-                <summary>
-                  <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {verdict(h)[0]}
-                </summary>{@render evidence(h, h.result.comment_id)}
-              </details>{/each}
+          {/if}
+          <p class="meta">
+            Everyone with PR access can see this comment. Edits leave the original findings and
+            verdict in Ship unchanged.
+          </p>
+          <div class="row">
+            <button
+              class="pana-button pana-button--primary"
+              disabled={locked || !!conflict}
+              aria-busy={action === 'comment'}
+              type="submit"
+            >
+              {action === 'comment' ? 'Publishing…' : 'Publish comment'}
+            </button><button
+              type="button"
+              class="pana-button pana-button--secondary"
+              disabled={locked}
+              aria-busy={action === 'private'}
+              onclick={() => publish(r, false, '')}
+            >
+              {action === 'private' ? 'Keeping private…' : 'Keep private'}
+            </button>
           </div>
-        {/if}
-      {:catch}
-        <p role="alert">Could not load this review.</p>
-        <button
-          type="button"
-          class="pana-button pana-button--secondary"
-          onclick={() => loadReview(r.id)}
-        >
-          Try again
-        </button>
-      {/await}
+        </form>
+      {/if}
+      {@render evidence(latest, r.result.comment_id, !earlier)}
+      {#if history.length}
+        <div class="history">
+          <h3>Previous reviews</h3>
+          {#each history as h (h.id)}<details>
+              <summary>
+                <code>{h.head.slice(0, 8)}</code> · {when(h.created)} · {verdict(h)[0]}
+              </summary>{@render evidence(h, h.result.comment_id)}
+            </details>{/each}
+        </div>
+      {/if}
+    {/if}
+    {#if details?.failed}
+      <p role="alert">
+        Could not load this review.{details.data ? ' Showing the previous details.' : ''}
+      </p>
+      <button
+        type="button"
+        class="pana-button pana-button--secondary"
+        onclick={() => loadReview(r.id)}
+      >
+        Try again
+      </button>
     {/if}
   </details>
 {/snippet}
@@ -724,7 +970,7 @@
       </details>{/if}
     {#if r.result.scope?.incomplete || r.result.status === 'partial'}
       <div class="pana-banner-frame">
-        <div class="pana-banner pana-banner--warning">
+        <div class="pana-banner pana-banner--neutral">
           <div class="pana-banner__icon-wrap" aria-hidden="true">
             <span class="pana-banner__icon"><Icon name="alert-02" /></span>
           </div>
@@ -846,9 +1092,11 @@
                   class="pana-button pana-button--secondary pana-button--sm"
                   type="button"
                   disabled={busy}
-                  onclick={() => store.act(() => api.ciRefreshed({ review: r.id }))}
+                  aria-busy={actionFor(r.number) === 'ci'}
+                  onclick={() =>
+                    store.act('ci', () => api.ciRefreshed({ review: r.id }), targetFor(r.number))}
                 >
-                  Recheck CI
+                  {actionFor(r.number) === 'ci' ? 'Checking CI…' : 'Recheck CI'}
                 </button>
                 <span class="meta">Updates Ship only · No AI calls</span>
               </div>
@@ -895,6 +1143,35 @@
 <Confirm bind:this={confirmation} />
 <main class="page">
   {#if configuring}
+    <header class="row spread">
+      <div>
+        <h1 tabindex="-1" use:focusHeading>Settings</h1>
+        <p class="meta">Ship · Review configuration</p>
+      </div>
+      <button
+        type="button"
+        class="pana-button pana-button--secondary"
+        disabled={settingsView?.isBusy()}
+        onclick={async () => {
+          if (!settingsView || (await settingsView.discard())) closeSettings();
+        }}
+      >
+        <Icon name="arrow-left-01" />Open PRs
+      </button>
+    </header>
+  {/if}
+  {#if config}
+    <!-- Keep editor state in memory across history navigation. Only the active view renders. -->
+    <Settings
+      bind:this={settingsView}
+      {api}
+      active={configuring}
+      projects={store.projects}
+      initial={config}
+      updated={(data) => (config = data)}
+    />
+  {/if}
+  {#if configuring}
     {#if configError}
       <div role="alert">
         Could not load settings. <button
@@ -902,24 +1179,20 @@
           onclick={loadConfig}
         >
           Try again
-        </button><button class="pana-button pana-button--secondary" onclick={closeSettings}>
-          Open PRs
         </button>
       </div>
-    {:else if config}
-      {#if (store.revision ?? 0) > config.revision}<p role="alert">
-          Settings changed elsewhere. Reopen Settings to load the latest version.
-        </p>{/if}
-      <Settings
-        {api}
-        projects={store.projects}
-        initial={config}
-        updated={(data) => (config = data)}
-        close={closeSettings}
-      />
-    {:else}<p role="status" aria-busy="true" aria-label="Loading settings">
+    {:else if !config}
+      <div class="stack" role="status" aria-busy="true" aria-label="Loading settings">
         Loading settings…
-      </p>{/if}
+        {#each [1, 2, 3] as item (item)}
+          <div
+            class="pana-skeleton"
+            aria-hidden="true"
+            style="--pana-skeleton-height: 44px; --pana-skeleton-index: {item}"
+          ></div>
+        {/each}
+      </div>
+    {/if}
   {:else}
     <header class="row spread">
       <div>
@@ -931,22 +1204,30 @@
           class="pana-button pana-button--secondary"
           id="ship-settings"
           type="button"
-          onclick={openSettings}
+          onclick={(e) => openSettings(e.currentTarget.id)}
         >
           <Icon name="settings-01" />Settings
         </button>
-        {#if store.status === 'ready' && project}
-          <button
-            class="pana-button pana-button--secondary"
-            type="button"
-            disabled={busy}
-            onclick={() => store.act(api.projectsSynced)}
-          >
-            <Icon name="refresh-01" />Sync Board
-          </button>
-        {/if}
+        <!-- Reserve the action's width so loading the queue cannot move Settings mid-click. -->
+        <button
+          class="pana-button pana-button--secondary"
+          class:reserve-space={!project}
+          type="button"
+          disabled={!project || busy}
+          aria-hidden={!project}
+          aria-busy={syncing}
+          aria-label={syncing ? 'Syncing Board…' : undefined}
+          onclick={syncBoard}
+        >
+          <Icon name="refresh-01" />Sync Board
+        </button>
       </div>
     </header>
+    <Status
+      message={syncCount !== undefined && !syncing
+        ? 'Board synced · ' + syncCount + (syncCount === 1 ? ' project' : ' projects')
+        : ''}
+    />
     {#if configError}<p role="alert">
         Could not load configuration. <button
           class="pana-button pana-button--secondary"
@@ -963,7 +1244,12 @@
           review.
         </p>
         <div>
-          <button class="pana-button pana-button--primary" type="button" onclick={openSettings}>
+          <button
+            id="ship-provider"
+            class="pana-button pana-button--primary"
+            type="button"
+            onclick={(e) => openSettings(e.currentTarget.id)}
+          >
             Configure provider
           </button>
         </div>
@@ -991,6 +1277,7 @@
                   : store.status === 'error'
                     ? 'Could not load your review queue.'
                     : error}
+                {#if store.stale && error}<p>{error}</p>{/if}
               </div>
             </div>
             {#if store.status === 'error' || store.stale}<div class="pana-banner__end">
@@ -1021,9 +1308,10 @@
               class="pana-button pana-button--primary"
               type="button"
               disabled={busy}
-              onclick={() => store.act(api.projectsSynced)}
+              aria-busy={syncing}
+              onclick={syncBoard}
             >
-              {busy ? 'Syncing…' : 'Sync Board'}
+              {syncing ? 'Syncing Board…' : 'Sync Board'}
             </button>
           </div>
         </div>
@@ -1031,7 +1319,7 @@
         {#if badLink}<p role="status">Ship could not find the PR in that link.</p>{/if}
         <div class="panel stack">
           <div class="toolbar">
-            {#key JSON.stringify(options) + project.id}
+            {#key JSON.stringify(options)}
               <div class="picker">
                 <label class="pana-field__label" for="project">Project & repository</label>
                 <div class="pana-selector">
@@ -1043,9 +1331,13 @@
                     aria-disabled={!!currentList?.merging}
                     aria-expanded="false"
                     aria-controls="project-options"
-                    use:pana={['PanaSelector', options, project.id, choose]}
+                    aria-describedby="project-value"
+                    title={project.repository || project.prefix}
+                    use:projectSelector={{ options, value: project.id, choose }}
                   >
-                    <span>{options.find((o) => o.value === project.id)?.label}</span>
+                    <span id="project-value">
+                      {options.find((o) => o.value === project.id)?.label}
+                    </span>
                   </button>
                   <Icon name="arrow-down-01" class="pana-icon pana-icon--sm pana-icon--secondary" />
                 </div>
@@ -1062,32 +1354,55 @@
               </button>
             {/if}
           </div>
-          {#key JSON.stringify([project.id, project.repository])}
-            <details open={!project.repository}>
+          {#key project.id}
+            {@const id = project.id}
+            <details
+              bind:open={
+                () => repositoryEdit?.open ?? !project.repository,
+                (open) => repositories.set(id, { ...repositories.get(id), open })
+              }
+            >
               <summary class="settings">Repository settings</summary>
-              <form class="stack" onsubmit={save}>
+              <form class="stack" onsubmit={save} novalidate>
                 <div class="pana-field">
                   <div class="pana-field__labels">
                     <label class="pana-field__label" for="repo">GitHub repository</label>
                   </div>
-                  <div class="pana-text-input">
+                  <div
+                    class="pana-text-input"
+                    class:pana-text-input--error={!!repositoryEdit?.error}
+                  >
                     <input
                       class="pana-text-input__input"
                       id="repo"
+                      aria-invalid={repositoryEdit?.error ? 'true' : undefined}
+                      aria-describedby={repositoryEdit?.error ? 'repo-error' : undefined}
                       name="repo"
                       required
                       placeholder="owner/repository"
-                      value={project.repository}
+                      value={repositoryEdit?.value ?? project.repository}
+                      oninput={(e) =>
+                        repositories.set(id, { open: true, value: e.currentTarget.value })}
                     />
                   </div>
+                  {#if repositoryEdit?.error}
+                    <div
+                      id="repo-error"
+                      class="pana-field__status pana-field__status--error"
+                      role="alert"
+                    >
+                      {repositoryEdit.error}
+                    </div>
+                  {/if}
                 </div>
                 <div class="row">
                   <button
                     class="pana-button pana-button--secondary"
                     type="submit"
-                    disabled={store.busy || !!project.run}
+                    disabled={store.busy || store.stale || !!project.run}
+                    aria-busy={store.action === 'repository'}
                   >
-                    Save settings
+                    {store.action === 'repository' ? 'Saving…' : 'Save settings'}
                   </button>
                 </div>
               </form>
@@ -1100,12 +1415,6 @@
               {phaseLabel(running)} · {running.repository}{running.active_pr
                 ? ' #' + running.active_pr
                 : ''}
-            </p>
-          {/if}
-          {#if merged && merged.repository === project.repository}
-            <p role="status">
-              Squash merged PR #{merged.number} into <code>release/next</code> ·
-              <code>{merged.sha.slice(0, 8)}</code>
             </p>
           {/if}
           {#if notOpen && !currentList?.data?.pulls.some((p) => p.number === notOpen)}
@@ -1151,6 +1460,7 @@
                   <div class="queue">
                     {#each data.pulls as pr (pr.number)}
                       {@const saved = reviews.find((r) => r.number === pr.number)}
+                      {@const action = actionFor(pr.number)}
                       {@const progress =
                         project.run && project.active_pr === pr.number && project.phase
                           ? phaseLabel(project)
@@ -1173,13 +1483,17 @@
                           ? 'This PR changed. Review the latest revision first.'
                           : disabledReason}
                       {@const noteId = 'next-' + pr.number}
+                      {@const resultHere =
+                        merged?.repository === project.repository && merged.target === pr.number}
                       <article
                         class="pull panel"
+                        aria-describedby={resultHere ? 'merge-result' : undefined}
                         id={'pr-' + pr.number}
                         tabindex="-1"
                         aria-labelledby={'pr-title-' + pr.number}
                       >
                         <div class="identity">
+                          {#if resultHere}{@render mergeResult()}{/if}
                           <div class="references meta">
                             <a
                               class="pana-link stat"
@@ -1232,6 +1546,11 @@
                             {/if}
                           </p>
                         {/if}
+                        {#if store.failure && onProject(store.failure.target) === pr.number}
+                          <p role="alert" id="action-error-{pr.number}" class="request-note">
+                            {store.failure.message}
+                          </p>
+                        {/if}
                         <div
                           class="pull-actions"
                           role="group"
@@ -1242,28 +1561,30 @@
                               ? 'pana-button--primary'
                               : 'pana-button--secondary'}"
                             type="button"
-                            disabled={busy || currentList.loading}
+                            disabled={busy || currentList.loading || currentList.failed}
                             aria-describedby="review-info"
+                            id="review-pr-{pr.number}"
+                            aria-busy={action === 'review'}
                             aria-label="Review PR #{pr.number}"
-                            onclick={() =>
-                              ask({
-                                kind: 'review',
-                                title: pr.title,
-                                retry:
-                                  current &&
-                                  canRetry(current) &&
-                                  !store.stale &&
-                                  !currentList.failed
-                                    ? { id: current.id, head: current.head }
-                                    : undefined,
-                                request: {
-                                  project: project.id,
-                                  repository: project.repository,
-                                  number: pr.number,
+                            onclick={(event) =>
+                              ask(
+                                {
+                                  kind: 'review',
+                                  pull: { ...pr },
+                                  title: pr.title,
+                                  retry:
+                                    current &&
+                                    canRetry(current) &&
+                                    !store.stale &&
+                                    !currentList.failed
+                                      ? { id: current.id, head: current.head }
+                                      : undefined,
+                                  request: targetFor(pr.number),
                                 },
-                              })}
+                                event.currentTarget,
+                              )}
                           >
-                            Review
+                            {action === 'review' ? 'Starting…' : 'Review'}
                           </button>
                           {#key hint}
                             <button
@@ -1272,6 +1593,7 @@
                                 ? 'pana-button--secondary'
                                 : 'pana-button--primary'}"
                               aria-label="Ask Paco about PR #{pr.number} via Slack"
+                              aria-busy={action === 'paco'}
                               aria-disabled={!!disabledReason}
                               aria-describedby={progress ? undefined : noteId}
                               data-pana-tooltip={hint || undefined}
@@ -1279,30 +1601,35 @@
                               use:pana={['PanaTooltip', hint]}
                               onclick={() => {
                                 if (disabledReason || !current) return;
-                                void store.act(() =>
-                                  direct
-                                    ? api.pacoSendRequested({ review: current.id })
-                                    : api.pacoRequestPrepared({ review: current.id }),
+                                void store.act(
+                                  'paco',
+                                  () =>
+                                    direct
+                                      ? api.pacoSendRequested({ review: current.id })
+                                      : api.pacoRequestPrepared({ review: current.id }),
+                                  targetFor(pr.number),
                                 );
                               }}
                             >
-                              <Icon name="message-01" />Ask Paco
+                              <Icon name="message-01" />{action === 'paco'
+                                ? 'Requesting…'
+                                : 'Ask Paco'}
                             </button>
                           {/key}
                           <button
                             type="button"
                             class="pana-button pana-button--ghost merge pana-button--sm"
                             aria-label="Merge PR #{pr.number}"
-                            aria-busy={currentList.merging === pr.number}
+                            aria-busy={action === 'merge'}
                             disabled={busy ||
                               store.stale ||
                               currentList.loading ||
                               currentList.failed ||
                               !!currentList.mergeError ||
                               pr.draft}
-                            onclick={() => askMerge(pr, saved)}
+                            onclick={(event) => askMerge(event.currentTarget, pr, saved)}
                           >
-                            Merge
+                            {action === 'merge' ? 'Merging…' : 'Merge'}
                           </button>
                         </div>
                       </article>
@@ -1311,7 +1638,15 @@
                 {:else}
                   <div class="pana-empty-state" role="status">
                     <div class="pana-empty-state__text">
-                      <h3 class="pana-empty-state__title">
+                      {#if merged?.repository === project.repository}{@render mergeResult()}{/if}
+                      <h3
+                        class="pana-empty-state__title"
+                        id="empty-prs"
+                        tabindex="-1"
+                        aria-describedby={merged?.repository === project.repository
+                          ? 'merge-result'
+                          : undefined}
+                      >
                         {currentList.page === 1
                           ? 'No open PRs targeting release/next'
                           : 'No more open PRs'}
@@ -1358,12 +1693,15 @@
 <dialog
   bind:this={dialog}
   onclose={confirmAction}
-  class="pana-dialog pana-dialog--alert"
+  use:cycleDialogFocus
+  class="pana-dialog"
+  class:pana-dialog--alert={pending?.kind === 'merge'}
   id="review-confirm"
-  role="alertdialog"
+  data-purpose={pending?.kind === 'review' ? 'form' : undefined}
+  role={pending?.kind === 'merge' ? 'alertdialog' : undefined}
   aria-labelledby="review-title"
-  aria-describedby="review-description"
-  style="--pana-dialog-width:400px"
+  aria-describedby={pending?.kind === 'merge' ? 'review-description' : undefined}
+  style="--pana-dialog-width:480px"
 >
   <form method="dialog" class="pana-dialog__form">
     <div class="pana-dialog__header">
@@ -1373,7 +1711,14 @@
         </h2>
       </div>
     </div>
-    <div class="pana-dialog__content">
+    <!-- A keyboard user needs to be able to scroll the terms even without a retry control. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      class="pana-dialog__content"
+      role="region"
+      aria-label={pending?.kind === 'merge' ? 'Merge details' : 'Review details and estimated cost'}
+      tabindex="0"
+    >
       <div class="stack" id="review-description">
         {#if pending}
           <span>
@@ -1394,6 +1739,12 @@
           {:else if !config.settings.provider}
             <p>Choose a default provider in Settings before reviewing this PR.</p>
           {:else if pending && config && plan}
+            <span>
+              {pending.pull.ticket || 'No ticket'} · {pending.pull.draft ? 'Draft · ' : ''}<code>
+                {pending.pull.head.slice(0, 12)}
+              </code>
+              into release/next at <code>{pending.pull.base.slice(0, 12)}</code>
+            </span>
             <label class="setting-field">
               Workflow for this review
               <select bind:value={choice}>
@@ -1415,6 +1766,7 @@
                   <span class="pana-checkbox-input__labels">
                     <span class="pana-checkbox-input__label" id="retry-label">Retry review</span>
                     <span class="pana-checkbox-input__description" id="retry-description">
+                      <span aria-hidden="true">{retrySelected ? 'On' : 'Off'} · </span>
                       Run a fresh review of <code>{pending.retry.head.slice(0, 12)}</code> even if nothing
                       changed.
                     </span>
