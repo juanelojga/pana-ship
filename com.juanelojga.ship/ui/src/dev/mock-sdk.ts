@@ -449,9 +449,22 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           }
         : { ok: false, error: 'Select a saved workflow.' };
     },
-    // Only the agent calls these two. The mock keeps no runs and answers like an empty Ship.
     run_status: () => ({ ok: false, error: 'Unknown review run.' }),
-    review_preflight: () => ({ ok: false, error: 'Choose a connected project.' }),
+    review_preflight: (db, { project, number }) => {
+      const p = db.projects.find((item) => item.id === project);
+      if (!p?.repository) return { ok: false, error: 'Choose a connected project.' };
+      const pr = availablePulls(db, p.repository).find((item) => item.number === Number(number));
+      if (!pr) return { ok: false, error: 'Choose an open PR targeting release/next.' };
+      const saved = p.reviews.find((r) => r.current && r.number === pr.number);
+      return {
+        ok: true,
+        project,
+        repository: p.repository,
+        ...approvedPull(p, pr),
+        current: saved ? { id: saved.id, retryable: !outdated(saved, pr) } : null,
+        blockers: [],
+      };
+    },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
