@@ -396,11 +396,18 @@ def launch_saved_review(*, retry: bool) -> Result:
 
 def fix_review(conn: Connection, review: int) -> Row:
     row: Row | None = conn.execute(
-        """SELECT r.*,p.prefix FROM reviews r JOIN queue q ON q.review=r.id
+        """SELECT r.*,p.prefix,p.run,p.updated,p.active_pr
+        FROM reviews r JOIN queue q ON q.review=r.id
         JOIN projects p ON p.id=r.project AND p.repository=r.repository
-        WHERE r.id=? AND p.active=1 AND (p.run='' OR p.updated<=?)""",
-        (review, time.time() - LEASE),
+        WHERE r.id=? AND p.active=1""",
+        (review,),
     ).fetchone()
+    if row and row["run"] and row["updated"] > time.time() - LEASE:
+        active = f"reviewing PR #{row['active_pr']}" if row["active_pr"] else "running a review"
+        raise Fail(
+            f"Ship is {active}. Wait for it to finish, "
+            f"then ask Pana for the Paco draft for PR #{row['number']}."
+        )
     if row:
         result = json.loads(row["result"])
         if (

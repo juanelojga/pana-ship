@@ -238,7 +238,14 @@ function fixRequest(db: Db, review: unknown, action: 'confirm' | 'prepare') {
   if (review === undefined) return { ok: false, error: 'Missing review.' };
   if (!Number.isInteger(review)) return { ok: false, error: 'review must be a whole number.' };
   const { project, row } = currentReview(db, review);
-  if (!project || project.run || !row || !hasFixes(row))
+  if (project?.run && row) {
+    const active = project.active_pr ? 'reviewing PR #' + project.active_pr : 'running a review';
+    return {
+      ok: false,
+      error: `Ship is ${active}. Wait for it to finish, then ask Pana for the Paco draft for PR #${row.number}.`,
+    };
+  }
+  if (!project || !row || !hasFixes(row))
     return {
       ok: false,
       error: 'Choose a posted review with blocking findings.',
