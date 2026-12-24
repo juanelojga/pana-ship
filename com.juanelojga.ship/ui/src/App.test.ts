@@ -1,5 +1,5 @@
 import { within, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/svelte';
-import { afterEach, it, expect, vi } from 'vitest';
+import { afterEach, it, expect, vi, onTestFinished } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
 import { Trick, writeMockDb } from './dev/mock-sdk';
@@ -136,6 +136,55 @@ it('shows Board setup before scanning', async () => {
   render(App, { api });
   expect(await screen.findByText('Connect Board')).toBeTruthy();
 });
+it('keeps Review on the chosen PR until the owner explicitly opens provider setup', async () => {
+  const api = setup();
+  const configuration = await api.configuration();
+  configuration.settings.provider = '';
+  writeMockDb({ projects: (await api.dashboard()).projects, configuration });
+  const start = vi.spyOn(api, 'workflowStarted');
+  const estimate = vi.spyOn(api, 'reviewEstimate');
+  render(App, { api });
+  const review = await screen.findByRole('button', { name: 'Review PR #211' });
+  const dialog = reviewDialog();
+  await fireEvent.click(review);
+  expect(dialog.open).toBe(true);
+  expect(dialog.textContent).toContain('example/workspace #211');
+  expect(dialog.textContent).toContain('default provider');
+  expect(within(dialog).queryByRole('button', { name: /Review and post|Start review/ })).toBeNull();
+  await closeDialog(dialog, 'cancel');
+  expect(review.isConnected).toBe(true);
+  await fireEvent.click(review);
+  const setupButton = within(dialog).getByRole<HTMLButtonElement>('button', {
+    name: 'Configure provider',
+  });
+  await closeDialog(dialog, setupButton.value);
+  expect(await screen.findByLabelText('Default provider')).toBeTruthy();
+  expect(start).not.toHaveBeenCalled();
+  expect(estimate).not.toHaveBeenCalled();
+});
+
+it('keeps the PR dialog open while settings load and lets the owner retry a failed load', async () => {
+  const api = setup();
+  let fail!: (reason: Error) => void;
+  const loading = new Promise<never>((_, reject) => (fail = reject));
+  vi.spyOn(api, 'configuration').mockReturnValueOnce(loading);
+  const start = vi.spyOn(api, 'workflowStarted');
+  render(App, { api });
+  const review = await screen.findByRole('button', { name: 'Review PR #211' });
+  const dialog = reviewDialog();
+  await fireEvent.click(review);
+  expect(within(dialog).getByRole('status').textContent).toContain('Loading settings');
+  fail(new Error('Offline'));
+  await fireEvent.click(await within(dialog).findByRole('button', { name: 'Reload settings' }));
+  expect(await within(dialog).findByRole('button', { name: 'Review and post' })).toBeTruthy();
+  expect(start).not.toHaveBeenCalled();
+  await closeDialog(dialog, 'confirm');
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({ number: 211, workflow: 'standard' }),
+  );
+  await screen.findByText('Reviewed d8f3b240');
+});
+
 it('reviews only on request and displays evidence as text', async () => {
   const api = setup();
   const history = vi.spyOn(api, 'reviewHistory');
@@ -954,38 +1003,96 @@ it('saves workflow overrides without changing global review policy', async () =>
   expect(result.settings.defaults.posting).toBe('always');
 });
 
-it('only sends a direct key after confirming the named endpoint and keeps it out of settings', async () => {
-  const api = setup();
-  const send = vi.spyOn(api, 'providerSaved');
+async function openNewConnection(api: ReturnType<typeof setup>) {
   const show = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
-  try {
-    render(App, { api });
-    await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
-    const key = screen.getByLabelText<HTMLInputElement>('API key');
-    expect(key.type).toBe('password');
-    await fireEvent.input(key, { target: { value: 'dummy-provider-key' } });
-    await fireEvent.input(screen.getByLabelText('Model ID'), { target: { value: 'test-model' } });
-    const save = screen.getByRole('button', { name: 'Verify and save' });
-    await fireEvent.click(save);
-    const dialog = await screen.findByRole<HTMLDialogElement>('alertdialog');
-    expect(dialog.textContent).toContain('https://api.openai.com/v1');
-    expect(dialog.textContent).not.toContain(key.value);
-    await closeDialog(dialog, 'cancel');
-    expect(send).not.toHaveBeenCalled();
-    await fireEvent.click(save);
-    await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
-    await screen.findByText(/Connection saved/);
-    expect(send).toHaveBeenCalledTimes(1);
-    const state = await api.configuration();
-    expect(state.providers[0].model).toBe('test-model');
-    expect(JSON.stringify(state)).not.toContain('dummy-provider-key');
-    expect(screen.queryByLabelText('API key')).toBeNull();
-  } finally {
+  onTestFinished(() => {
     HTMLDialogElement.prototype.showModal = show;
+  });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+}
+
+it('saves all discovered models and a custom choice with one default on a connection', async () => {
+  const api = setup();
+  await openNewConnection(api);
+  await fireEvent.input(screen.getByLabelText('API key'), {
+    target: { value: 'dummy-provider-key' },
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Find models' }));
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+  await fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all' }));
+  await fireEvent.input(screen.getByLabelText('Model ID'), { target: { value: 'custom' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Add model' }));
+  await fireEvent.change(screen.getByLabelText('Default model'), {
+    target: { value: 'demo-pro' },
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
+  const dialog = await screen.findByRole<HTMLDialogElement>('alertdialog');
+  expect(dialog.textContent).toContain('demo-pro');
+  await closeDialog(dialog, 'confirm');
+  await screen.findByText(/Connection saved/);
+  await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Default model').value).toBe('demo-pro');
+  for (const name of ['demo-fast', 'demo-pro', 'custom']) {
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name }).checked).toBe(true);
   }
+});
+
+it('lets a workflow step use a saved alternative without changing the connection default', async () => {
+  const api = setup();
+  const configuration = await api.configuration();
+  configuration.providers = [
+    {
+      id: 'team',
+      name: 'Team',
+      format: 'openai',
+      base: 'https://example.com/v1',
+      model: 'fast',
+      models: ['fast', 'pro'],
+    },
+  ];
+  writeMockDb({ projects: [], configuration });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Workflows' }));
+  await fireEvent.click(screen.getByText('1. Technical review'));
+  await fireEvent.change(screen.getAllByLabelText('Connection')[0], { target: { value: 'team' } });
+  const picker = screen.getByRole('combobox', { name: 'Model override' });
+  const option = within(picker).getByRole<HTMLOptionElement>('option', { name: 'pro' });
+  await fireEvent.change(picker, { target: { value: option.value } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await screen.findByText('Settings saved.');
+  const saved = await api.configuration();
+  expect(saved.settings.workflows[0].steps[0].model).toBe('pro');
+  expect(saved.providers[0].model).toBe('fast');
+});
+
+it('only sends a direct key after confirming the named endpoint and keeps it out of settings', async () => {
+  const api = setup();
+  const send = vi.spyOn(api, 'providerSaved');
+  await openNewConnection(api);
+  const key = screen.getByLabelText<HTMLInputElement>('API key');
+  expect(key.type).toBe('password');
+  await fireEvent.input(key, { target: { value: 'dummy-provider-key' } });
+  await fireEvent.input(screen.getByLabelText('Model ID'), { target: { value: 'test-model' } });
+  const save = screen.getByRole('button', { name: 'Verify and save' });
+  await fireEvent.click(save);
+  const dialog = await screen.findByRole<HTMLDialogElement>('alertdialog');
+  expect(dialog.textContent).toContain('https://api.openai.com/v1');
+  expect(dialog.textContent).not.toContain(key.value);
+  await closeDialog(dialog, 'cancel');
+  expect(send).not.toHaveBeenCalled();
+  await fireEvent.click(save);
+  await closeDialog(await screen.findByRole<HTMLDialogElement>('alertdialog'), 'confirm');
+  await screen.findByText(/Connection saved/);
+  expect(send).toHaveBeenCalledTimes(1);
+  const state = await api.configuration();
+  expect(state.providers[0].model).toBe('test-model');
+  expect(JSON.stringify(state)).not.toContain('dummy-provider-key');
+  expect(screen.queryByLabelText('API key')).toBeNull();
 });

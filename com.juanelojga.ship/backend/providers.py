@@ -6,10 +6,11 @@ import os
 import re
 import socket
 import ssl
+import time
 import uuid
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import services
 from board import Data
@@ -56,11 +57,27 @@ def headers(p: Data, key: str) -> dict[str, str]:
 
 def models(p: Data, key: str) -> list[str]:
     conn, path = endpoint(p["base"], 12)
+    ids: set[str] = set()
+    cursors: set[str] = set()
+    query = ""
+    deadline = time.monotonic() + 15
     try:
-        reply = services.request(conn, path + "/models", None, headers(p, key), "Provider")
-        return sorted(
-            {m["id"] for m in reply["data"] if text(m["id"], MAX_MODEL) and key not in m["id"]}
-        )
+        while True:
+            reply = services.request(
+                conn, path + "/models" + query, None, headers(p, key), "Provider"
+            )
+            check(isinstance(reply, dict) and isinstance(reply["data"], list))
+            ids.update(
+                m["id"] for m in reply["data"] if text(m["id"], MAX_MODEL) and key not in m["id"]
+            )
+            if not reply.get("has_more"):
+                return sorted(ids)
+            cursor = reply["last_id"]
+            check(text(cursor, MAX_MODEL) and key not in cursor and cursor not in cursors)
+            check(time.monotonic() < deadline)
+            cursors.add(cursor)
+            param = "after_id" if p["format"] == "anthropic" else "after"
+            query = "?" + urlencode({param: cursor})
     except (ValueError, KeyError, TypeError, HTTPException, OSError, Fail):
         raise Fail(
             "Model discovery failed. Check the connection or enter a model ID manually."
@@ -119,6 +136,11 @@ def store_key(folder: Path, p: Data, key: str) -> None:
 
 
 def prepare(folder: Path, state: Data, data: Data, key: str) -> tuple[Data, str, Data | None]:
+    choices = data.pop("models", [])
+    check(
+        isinstance(choices, list) and all(text(model, MAX_MODEL) for model in choices),
+        "Enter valid model IDs.",
+    )
     check(
         data.keys() == {"id", "name", "model", "base", "format"}
         and all(isinstance(v, str) for v in data.values()),
@@ -139,5 +161,11 @@ def prepare(folder: Path, state: Data, data: Data, key: str) -> tuple[Data, str,
     if not key and old and old["base"] == data["base"] and old["format"] == data["format"]:
         key = read_key(folder, old)
     check(re.fullmatch(r"[!-~]{1,4096}", key), "Enter a key for this endpoint.")
+    if data["model"]:
+        data["models"] = list(dict.fromkeys([data["model"], *choices]))
+        check(
+            all(key not in model for model in data["models"]),
+            "Keep the key out of connection details.",
+        )
     check(key not in json.dumps(data), "Keep the key out of connection details.")
     return {**data, "id": data["id"] or uuid.uuid4().hex, "credential": uuid.uuid4().hex}, key, old

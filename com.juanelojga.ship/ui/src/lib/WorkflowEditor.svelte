@@ -2,6 +2,7 @@
   import { type Provider, type Settings, type Step, type Workflow, providerName } from './settings';
   import PolicyFields from './PolicyFields.svelte';
   import Icon from './Icon.svelte';
+  import StepModel from './StepModel.svelte';
   let {
     settings,
     workflow,
@@ -114,24 +115,9 @@
               </select>
             </label>
             {#if step.provider && provider}
-              <div class="pana-field setting-field">
-                <div class="pana-field__labels">
-                  <label class="pana-field__label" for="ship-model-override-{i}">
-                    Model override
-                  </label>
-                </div>
-                <div class="pana-field__control">
-                  <div class="pana-text-input">
-                    <input
-                      id="ship-model-override-{i}"
-                      class="pana-text-input__input"
-                      maxlength="180"
-                      bind:value={step.model}
-                      placeholder={provider.model}
-                    />
-                  </div>
-                </div>
-              </div>
+              {#key step.provider}
+                <StepModel {provider} {step} />
+              {/key}
             {/if}
           </div>
           <div class="policy-fields">

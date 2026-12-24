@@ -16,9 +16,7 @@
   let config = $state<Configuration>();
   let configuring = $state(false);
   let configError = $state(false);
-  let choice = $state('');
-  const plan = $derived(config && preview(config, choice));
-  let loadingConfig = false;
+  let loadingConfig = $state(false);
   let savedList: { scroll: number; project: string } | undefined;
   async function loadConfig() {
     if (loadingConfig) return;
@@ -273,6 +271,12 @@
     retry: { title: 'Retry review for', confirm: 'Retry and post' },
   };
   let pending = $state<Pending | null>(null);
+  let choice = $derived(
+    pending?.kind === 'review' && config
+      ? projectWorkflow(config.settings, pending.request.project)
+      : '',
+  );
+  const plan = $derived(config && !configError && !loadingConfig ? preview(config, choice) : null);
   let retrySelected = $state(false);
   const labels = $derived(dialogLabels[retrySelected ? 'retry' : (pending?.kind ?? 'review')]);
   const retryUnavailable = $derived(
@@ -287,11 +291,11 @@
   let estimate = $state<number>();
   $effect(() => {
     estimate = undefined;
-    if (!pending || pending.kind === 'merge' || !choice) return;
+    if (!pending || pending.kind === 'merge' || !plan) return;
     let valid = true;
     void api
       .reviewEstimate({
-        project: project.id,
+        project: pending.request.project,
         repository: pending.request.repository,
         number: String(pending.request.number),
         workflow: choice,
@@ -306,13 +310,6 @@
   });
   function ask(action: Pending) {
     retrySelected = false;
-    if (action.kind !== 'merge') {
-      if (!config?.settings.provider || configError) {
-        openSettings();
-        return;
-      }
-      choice = projectWorkflow(config.settings, project.id);
-    }
     pending = action;
     dialog.returnValue = '';
     dialog.showModal();
@@ -371,16 +368,21 @@
     const action = pending;
     const retry = retrySelected;
     const unavailable = retryUnavailable;
+    const workflow = plan?.workflow.id;
     pending = null;
+    if (action?.kind === 'review' && dialog.returnValue === 'settings') {
+      openSettings();
+      return;
+    }
     if (dialog.returnValue !== 'confirm' || !action || busy) return;
     if (action.kind === 'merge') void store.act(() => squash(action.request));
-    else if (config && plan) {
+    else if (config && workflow) {
       if (retry && (!action.retry || unavailable)) return;
       const request = {
         project: action.request.project,
         repository: action.request.repository,
         number: action.request.number,
-        workflow: choice,
+        workflow,
         revision: config.revision,
         retry: retry && action.retry ? action.retry.id : 0,
       };
@@ -1314,7 +1316,13 @@
           </span>
           <span>Review status · {pending.verdict}</span>
         {:else}
-          {#if pending && config && plan}
+          {#if configError}
+            <p role="alert">Could not load review settings.</p>
+          {:else if !config || loadingConfig}
+            <p role="status" aria-busy="true" aria-label="Loading settings">Loading settings…</p>
+          {:else if !config.settings.provider}
+            <p>Choose a default provider in Settings before reviewing this PR.</p>
+          {:else if pending && config && plan}
             <label class="setting-field">
               Workflow for this review
               <select bind:value={choice}>
@@ -1381,19 +1389,31 @@
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="pana-button pana-button--secondary" value="cancel" autofocus>Cancel</button>
-      <button
-        class="pana-button {pending?.kind === 'merge'
-          ? 'pana-button--destructive'
-          : 'pana-button--primary'}"
-        value="confirm"
-        disabled={!pending || busy || (retrySelected && retryUnavailable)}
-      >
-        {pending?.kind !== 'merge' && plan?.policy.posting !== 'always'
-          ? retrySelected
-            ? 'Retry review'
-            : 'Start review'
-          : labels.confirm}
-      </button>
+      {#if pending?.kind === 'review' && !plan}
+        {#if configError}
+          <button type="button" class="pana-button pana-button--primary" onclick={loadConfig}>
+            Reload settings
+          </button>
+        {:else if config && !loadingConfig}
+          <button class="pana-button pana-button--primary" value="settings">
+            Configure provider
+          </button>
+        {/if}
+      {:else}
+        <button
+          class="pana-button {pending?.kind === 'merge'
+            ? 'pana-button--destructive'
+            : 'pana-button--primary'}"
+          value="confirm"
+          disabled={!pending || busy || (retrySelected && retryUnavailable)}
+        >
+          {pending?.kind !== 'merge' && plan?.policy.posting !== 'always'
+            ? retrySelected
+              ? 'Retry review'
+              : 'Start review'
+            : labels.confirm}
+        </button>
+      {/if}
     </div>
   </form>
 </dialog>

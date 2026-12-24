@@ -5,6 +5,7 @@ export type Provider = {
   base: string;
   format: 'openai' | 'anthropic';
   model: string;
+  models?: string[];
   available?: boolean;
 };
 export type Policy = {
